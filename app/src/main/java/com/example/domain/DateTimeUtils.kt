@@ -1,0 +1,229 @@
+package com.example.domain
+
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.abs
+
+object DateTimeUtils {
+    private val chinaLocale = Locale.SIMPLIFIED_CHINESE
+
+    private class CachedCalendar {
+        var tzId: String = TimeZone.getDefault().id
+        val cal: Calendar = Calendar.getInstance().apply {
+            firstDayOfWeek = Calendar.MONDAY
+        }
+    }
+
+    private class CachedFormat(private val pattern: String, private val locale: Locale) {
+        private var tzId: String = TimeZone.getDefault().id
+        private val sdf: SimpleDateFormat = SimpleDateFormat(pattern, locale)
+        private val date = Date()
+
+        fun format(millis: Long): String {
+            val currentTz = TimeZone.getDefault()
+            if (tzId != currentTz.id) {
+                tzId = currentTz.id
+                sdf.timeZone = currentTz
+            }
+            date.time = millis
+            return sdf.format(date)
+        }
+    }
+
+    private val localCalendar = ThreadLocal<CachedCalendar>()
+    private val fmtTime = ThreadLocal<CachedFormat>()
+    private val fmtDateShort = ThreadLocal<CachedFormat>()
+    private val fmtMonthDay = ThreadLocal<CachedFormat>()
+    private val fmtYearMonth = ThreadLocal<CachedFormat>()
+    private val fmtFullDate = ThreadLocal<CachedFormat>()
+    private val fmtDateTimeCompact = ThreadLocal<CachedFormat>()
+
+    private fun formatWith(
+        holder: ThreadLocal<CachedFormat>,
+        pattern: String,
+        locale: Locale,
+        millis: Long
+    ): String {
+        val cached = holder.get() ?: CachedFormat(pattern, locale).also { holder.set(it) }
+        return cached.format(millis)
+    }
+
+    /** Returns a thread-local Calendar positioned at [millis]. Callers must consume immediately. */
+    private fun calendar(millis: Long): Calendar {
+        val cached = localCalendar.get() ?: CachedCalendar().also { localCalendar.set(it) }
+        val currentTz = TimeZone.getDefault()
+        if (cached.tzId != currentTz.id) {
+            cached.tzId = currentTz.id
+            cached.cal.timeZone = currentTz
+        }
+        return cached.cal.apply {
+            firstDayOfWeek = Calendar.MONDAY
+            timeInMillis = millis
+        }
+    }
+
+    fun startOfDay(millis: Long): Long = calendar(millis).apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    fun addDays(dayStartMillis: Long, days: Int): Long = calendar(dayStartMillis).apply {
+        add(Calendar.DAY_OF_YEAR, days)
+    }.timeInMillis
+
+    fun daysBetween(startMillis: Long, endMillis: Long): Int {
+        val s = startOfDay(startMillis)
+        val e = startOfDay(endMillis)
+        // Add 12h buffer before dividing to survive DST transitions safely
+        val diff = e - s
+        val sign = if (diff >= 0) 1 else -1
+        return sign * ((abs(diff) + 12 * 3_600_000L) / 86_400_000L).toInt()
+    }
+
+    fun startOfWeekMonday(millis: Long, weekOffset: Int = 0): Long {
+        val dayStart = startOfDay(millis)
+        return calendar(dayStart).apply {
+            firstDayOfWeek = Calendar.MONDAY
+            val dow = get(Calendar.DAY_OF_WEEK)
+            val shift = if (dow == Calendar.SUNDAY) -6 else Calendar.MONDAY - dow
+            add(Calendar.DAY_OF_YEAR, shift + weekOffset * 7)
+        }.timeInMillis
+    }
+
+    fun startOfMonth(millis: Long, monthOffset: Int = 0): Long {
+        val dayStart = startOfDay(millis)
+        return calendar(dayStart).apply {
+            set(Calendar.DAY_OF_MONTH, 1)
+            add(Calendar.MONTH, monthOffset)
+        }.timeInMillis
+    }
+
+    fun daysInMonth(monthStartMillis: Long): Int =
+        calendar(monthStartMillis).getActualMaximum(Calendar.DAY_OF_MONTH)
+
+    fun dayOfMonth(millis: Long): Int = calendar(millis).get(Calendar.DAY_OF_MONTH)
+
+    /** Returns 1 for Monday .. 7 for Sunday */
+    fun dayOfWeekMon1Sun7(millis: Long): Int {
+        val dow = calendar(millis).get(Calendar.DAY_OF_WEEK)
+        return if (dow == Calendar.SUNDAY) 7 else dow - Calendar.MONDAY + 1
+    }
+
+    fun hourOfDay(millis: Long): Int = calendar(millis).get(Calendar.HOUR_OF_DAY)
+
+    fun yearOf(millis: Long): Int = calendar(millis).get(Calendar.YEAR)
+
+    fun monthZeroBased(millis: Long): Int = calendar(millis).get(Calendar.MONTH)
+
+    fun dayKey(millis: Long): String {
+        val c = calendar(millis)
+        val y = c.get(Calendar.YEAR)
+        val m = c.get(Calendar.MONTH) + 1
+        val d = c.get(Calendar.DAY_OF_MONTH)
+        return StringBuilder(10)
+            .append(y).append('-')
+            .apply { if (m < 10) append('0') }.append(m).append('-')
+            .apply { if (d < 10) append('0') }.append(d)
+            .toString()
+    }
+
+    fun weekdayShortLabel(mon1Sun7: Int): String = when (mon1Sun7) {
+        1 -> "周一"
+        2 -> "周二"
+        3 -> "周三"
+        4 -> "周四"
+        5 -> "周五"
+        6 -> "周六"
+        else -> "周日"
+    }
+
+    fun formatTime(millis: Long): String =
+        formatWith(fmtTime, "HH:mm", Locale.US, millis)
+
+    fun formatDateShort(millis: Long): String =
+        formatWith(fmtDateShort, "M/d", Locale.US, millis)
+
+    fun formatMonthDay(millis: Long): String =
+        formatWith(fmtMonthDay, "M月d日", chinaLocale, millis)
+
+    fun formatYearMonth(millis: Long): String =
+        formatWith(fmtYearMonth, "yyyy年M月", chinaLocale, millis)
+
+    fun formatFullDate(millis: Long): String =
+        formatWith(fmtFullDate, "yyyy年M月d日", chinaLocale, millis)
+
+    fun formatFullDateWithWeekday(millis: Long): String {
+        val wd = weekdayShortLabel(dayOfWeekMon1Sun7(millis))
+        return "${formatFullDate(millis)} $wd"
+    }
+
+    fun formatDateTimeCompact(millis: Long): String =
+        formatWith(fmtDateTimeCompact, "yyyy/MM/dd HH:mm", Locale.US, millis)
+
+    fun formatDayHeader(dayStartMillis: Long, nowMillis: Long, todayLabel: String, yesterdayLabel: String): String {
+        val diff = daysBetween(dayStartMillis, nowMillis)
+        val wd = weekdayShortLabel(dayOfWeekMon1Sun7(dayStartMillis))
+        return when (diff) {
+            0 -> "$todayLabel · ${formatMonthDay(dayStartMillis)}"
+            1 -> "$yesterdayLabel · ${formatMonthDay(dayStartMillis)}"
+            else -> {
+                if (yearOf(dayStartMillis) == yearOf(nowMillis)) {
+                    "${formatMonthDay(dayStartMillis)} $wd"
+                } else {
+                    "${formatFullDate(dayStartMillis)} $wd"
+                }
+            }
+        }
+    }
+
+    fun formatElapsedTimer(elapsedMillis: Long): String {
+        val safe = elapsedMillis.coerceAtLeast(0L)
+        val totalSeconds = safe / 1000L
+        val days = totalSeconds / 86_400L
+        val hours = (totalSeconds % 86_400L) / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return StringBuilder(14).apply {
+            if (days > 0L) append(days).append("天 ")
+            if (hours < 10L) append('0')
+            append(hours).append(':')
+            if (minutes < 10L) append('0')
+            append(minutes).append(':')
+            if (seconds < 10L) append('0')
+            append(seconds)
+        }.toString()
+    }
+
+    fun formatIntervalCompact(intervalMillis: Long): String {
+        val safe = intervalMillis.coerceAtLeast(0L)
+        val totalMinutes = safe / 60_000L
+        val days = totalMinutes / (60 * 24)
+        val hours = (totalMinutes % (60 * 24)) / 60
+        val minutes = totalMinutes % 60
+        return when {
+            days > 0L -> if (hours > 0L) "${days}天${hours}小时" else "${days}天"
+            hours > 0L -> if (minutes > 0L) "${hours}小时${minutes}分" else "${hours}小时"
+            totalMinutes > 0L -> "${totalMinutes}分钟"
+            else -> "不到1分钟"
+        }
+    }
+
+    fun formatStopwatch(elapsedMillis: Long): String {
+        val totalSeconds = (elapsedMillis.coerceAtLeast(0L)) / 1000L
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return StringBuilder(8).apply {
+            if (hours > 0L) append(hours).append(':')
+            if (minutes < 10L) append('0')
+            append(minutes).append(':')
+            if (seconds < 10L) append('0')
+            append(seconds)
+        }.toString()
+    }
+}

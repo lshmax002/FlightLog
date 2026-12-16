@@ -1,0 +1,6 @@
+{
+  "name": "航迹",
+  "description": "离线私密的个人计数与节律分析应用，不依赖谷歌服务，零权限运行，默认防截屏与 AES-256 本地加密，支持多尺寸桌面小组件一键起飞动画、历史记录备注与周/月趋势图表。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

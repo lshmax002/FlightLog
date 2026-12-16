@@ -1,0 +1,393 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.BatchEntryUpdate
+import com.example.model.BatchFieldUpdate
+import com.example.model.EntryConstraints
+import com.example.model.MoodTag
+import com.example.ui.theme.LocalFlightLogColors
+import com.example.ui.theme.MonoReadoutStyle
+
+private enum class BatchNoteMode {
+    UNCHANGED,
+    REPLACE,
+    CLEAR
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun BatchEditSheet(
+    selectedCount: Int,
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onApply: (BatchEntryUpdate) -> Unit
+) {
+    val view = LocalView.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var favoriteUpdate by remember { mutableStateOf<BatchFieldUpdate<Boolean>>(BatchFieldUpdate.Unchanged) }
+    var moodUpdate by remember { mutableStateOf<BatchFieldUpdate<MoodTag?>>(BatchFieldUpdate.Unchanged) }
+    var intensityUpdate by remember { mutableStateOf<BatchFieldUpdate<Int?>>(BatchFieldUpdate.Unchanged) }
+    var noteMode by remember { mutableStateOf(BatchNoteMode.UNCHANGED) }
+    var noteText by remember { mutableStateOf("") }
+
+    val draftUpdate = BatchEntryUpdate(
+        mood = moodUpdate,
+        intensity = intensityUpdate,
+        isFavorite = favoriteUpdate,
+        note = when (noteMode) {
+            BatchNoteMode.UNCHANGED -> BatchFieldUpdate.Unchanged
+            BatchNoteMode.REPLACE -> BatchFieldUpdate.Set(noteText.trim().takeIf { it.isNotEmpty() })
+            BatchNoteMode.CLEAR -> BatchFieldUpdate.Set(null)
+        }
+    )
+
+    val chipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        selectedLeadingIconColor = MaterialTheme.colorScheme.primary
+    )
+    val unchangedLabel = stringResource(R.string.batch_edit_unchanged)
+    val clearLabel = stringResource(R.string.batch_edit_clear_field)
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.batch_edit_title, selectedCount),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                TactileIconButton(
+                    onClick = { if (!isSaving) onDismiss() },
+                    modifier = Modifier.testTag("batch_edit_close_button")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.detail_cancel),
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            Text(
+                text = stringResource(R.string.batch_edit_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Favorite state
+            Text(
+                text = stringResource(R.string.batch_edit_favorite_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FilterChip(
+                    selected = favoriteUpdate is BatchFieldUpdate.Unchanged,
+                    onClick = { favoriteUpdate = BatchFieldUpdate.Unchanged },
+                    label = { Text(unchangedLabel) },
+                    colors = chipColors
+                )
+                FilterChip(
+                    selected = favoriteUpdate == BatchFieldUpdate.Set(true),
+                    onClick = { favoriteUpdate = BatchFieldUpdate.Set(true) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = AppIcons.Star,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text(stringResource(R.string.batch_edit_favorite_on)) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.tertiary
+                    ),
+                    modifier = Modifier.testTag("batch_edit_fav_on")
+                )
+                FilterChip(
+                    selected = favoriteUpdate == BatchFieldUpdate.Set(false),
+                    onClick = { favoriteUpdate = BatchFieldUpdate.Set(false) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = AppIcons.StarOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text(stringResource(R.string.batch_edit_favorite_off)) },
+                    colors = chipColors,
+                    modifier = Modifier.testTag("batch_edit_fav_off")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Mood tags
+            Text(
+                text = stringResource(R.string.editor_mood_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FilterChip(
+                    selected = moodUpdate is BatchFieldUpdate.Unchanged,
+                    onClick = { moodUpdate = BatchFieldUpdate.Unchanged },
+                    label = { Text(unchangedLabel) },
+                    colors = chipColors
+                )
+                FilterChip(
+                    selected = moodUpdate == BatchFieldUpdate.Set<MoodTag?>(null),
+                    onClick = { moodUpdate = BatchFieldUpdate.Set(null) },
+                    label = { Text(clearLabel) },
+                    colors = chipColors
+                )
+                MoodTag.entries.forEach { mood ->
+                    FilterChip(
+                        selected = moodUpdate == BatchFieldUpdate.Set<MoodTag?>(mood),
+                        onClick = { moodUpdate = BatchFieldUpdate.Set(mood) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = mood.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = { Text(stringResource(mood.labelRes)) },
+                        colors = chipColors
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Intensity
+            Text(
+                text = stringResource(R.string.editor_intensity_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FilterChip(
+                    selected = intensityUpdate is BatchFieldUpdate.Unchanged,
+                    onClick = { intensityUpdate = BatchFieldUpdate.Unchanged },
+                    label = { Text(unchangedLabel) },
+                    colors = chipColors
+                )
+                FilterChip(
+                    selected = intensityUpdate == BatchFieldUpdate.Set<Int?>(null),
+                    onClick = { intensityUpdate = BatchFieldUpdate.Set(null) },
+                    label = { Text(clearLabel) },
+                    colors = chipColors
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            val currentBatchIntensity = (intensityUpdate as? BatchFieldUpdate.Set<Int?>)?.value
+            IntensityStarBar(
+                selectedIntensity = currentBatchIntensity,
+                onSelect = { level ->
+                    intensityUpdate = if (level == null) BatchFieldUpdate.Set(null) else BatchFieldUpdate.Set(level)
+                },
+                allowToggleOff = false,
+                showCaption = true,
+                testTagPrefix = "batch_edit_intensity_"
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Note mode
+            Text(
+                text = stringResource(R.string.editor_note_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FilterChip(
+                    selected = noteMode == BatchNoteMode.UNCHANGED,
+                    onClick = { noteMode = BatchNoteMode.UNCHANGED },
+                    label = { Text(unchangedLabel) },
+                    colors = chipColors
+                )
+                FilterChip(
+                    selected = noteMode == BatchNoteMode.REPLACE,
+                    onClick = { noteMode = BatchNoteMode.REPLACE },
+                    label = { Text(stringResource(R.string.batch_edit_note_replace)) },
+                    colors = chipColors,
+                    modifier = Modifier.testTag("batch_edit_note_replace")
+                )
+                FilterChip(
+                    selected = noteMode == BatchNoteMode.CLEAR,
+                    onClick = { noteMode = BatchNoteMode.CLEAR },
+                    label = { Text(clearLabel) },
+                    colors = chipColors
+                )
+            }
+            AnimatedVisibility(
+                visible = noteMode == BatchNoteMode.REPLACE,
+                enter = expandVertically(tween(240, easing = FlightMotion.EmphasizedDecelerate)) + fadeIn(tween(200)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = noteText,
+                        onValueChange = { raw -> noteText = raw.take(EntryConstraints.MAX_NOTE_LENGTH) },
+                        placeholder = { Text(stringResource(R.string.editor_note_hint)) },
+                        supportingText = {
+                            Text("${noteText.length}/${EntryConstraints.MAX_NOTE_LENGTH}")
+                        },
+                        minLines = 2,
+                        maxLines = 4,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("batch_edit_note_input")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            val applyInteraction = remember { MutableInteractionSource() }
+            Button(
+                onClick = {
+                    view.performConfirmHaptic()
+                    onApply(draftUpdate)
+                },
+                enabled = !isSaving && draftUpdate.hasAnyChange && selectedCount > 0,
+                interactionSource = applyInteraction,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .pressScale(applyInteraction, 0.97f)
+                    .testTag("batch_edit_apply_button"),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                AnimatedContent(
+                    targetState = isSaving,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                    label = "batch_apply_label"
+                ) { saving ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (saving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(stringResource(R.string.editor_saving))
+                        } else {
+                            Text(
+                                text = stringResource(R.string.batch_edit_apply, selectedCount),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

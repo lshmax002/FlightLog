@@ -1,0 +1,360 @@
+package com.example.viewmodel
+
+import android.os.SystemClock
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.FlightEntryRepository
+import com.example.model.BatchEntryUpdate
+import com.example.model.EntryConstraints
+import com.example.model.EntryDraft
+import com.example.model.FlightEntry
+import com.example.model.HistoryRangeFilter
+import com.example.model.MoodTag
+import com.example.model.StopwatchResult
+import com.example.model.TrendPeriodMode
+import com.example.model.UiState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed interface FlightUiEvent {
+    data class EntryQuickAdded(val entryId: String) : FlightUiEvent
+    data object EntrySaved : FlightUiEvent
+    data object EntryDeleted : FlightUiEvent
+    data class EntrySwipeDeleted(val deleted: FlightEntry) : FlightUiEvent
+    data object EntryRestored : FlightUiEvent
+    data object EntryUndone : FlightUiEvent
+    data class FavoriteToggled(val isFavorite: Boolean) : FlightUiEvent
+    data class BatchUpdated(val count: Int) : FlightUiEvent
+    data class BatchDeleted(val count: Int) : FlightUiEvent
+    data object AllCleared : FlightUiEvent
+    data object Error : FlightUiEvent
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class FlightLogViewModel(
+    private val repository: FlightEntryRepository
+) : ViewModel() {
+
+    private val retryTrigger = MutableStateFlow(0)
+
+    val entriesState: StateFlow<UiState<List<FlightEntry>>> = retryTrigger
+        .flatMapLatest {
+            repository.observeEntries()
+                .map<List<FlightEntry>, UiState<List<FlightEntry>>> { UiState.Success(it) }
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    emit(UiState.Error(error.localizedMessage ?: "无法读取本地加密记录"))
+                }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Lazily,
+            initialValue = UiState.Loading
+        )
+
+    private val _isMutating = MutableStateFlow(false)
+    val isMutating: StateFlow<Boolean> = _isMutating.asStateFlow()
+
+    private val _historyRange = MutableStateFlow(HistoryRangeFilter.ALL)
+    val historyRange: StateFlow<HistoryRangeFilter> = _historyRange.asStateFlow()
+
+    private val _historyMood = MutableStateFlow<MoodTag?>(null)
+    val historyMood: StateFlow<MoodTag?> = _historyMood.asStateFlow()
+
+    private val _historyFavoritesOnly = MutableStateFlow(false)
+    val historyFavoritesOnly: StateFlow<Boolean> = _historyFavoritesOnly.asStateFlow()
+
+    private val _historySelectedDayKey = MutableStateFlow<String?>(null)
+    val historySelectedDayKey: StateFlow<String?> = _historySelectedDayKey.asStateFlow()
+
+    private val _historySelectedDayMillis = MutableStateFlow<Long?>(null)
+    val historySelectedDayMillis: StateFlow<Long?> = _historySelectedDayMillis.asStateFlow()
+
+    private val _historyCalendarExpanded = MutableStateFlow(false)
+    val historyCalendarExpanded: StateFlow<Boolean> = _historyCalendarExpanded.asStateFlow()
+
+    private val _historyCalendarMonthOffset = MutableStateFlow(0)
+    val historyCalendarMonthOffset: StateFlow<Int> = _historyCalendarMonthOffset.asStateFlow()
+
+    private val _trendMode = MutableStateFlow(TrendPeriodMode.WEEK)
+    val trendMode: StateFlow<TrendPeriodMode> = _trendMode.asStateFlow()
+
+    private val _trendPeriodOffset = MutableStateFlow(0)
+    val trendPeriodOffset: StateFlow<Int> = _trendPeriodOffset.asStateFlow()
+
+    private val _stopwatchStartMillis = MutableStateFlow<Long?>(null)
+    val stopwatchStartMillis: StateFlow<Long?> = _stopwatchStartMillis.asStateFlow()
+
+    private val _events = MutableSharedFlow<FlightUiEvent>(extraBufferCapacity = 8)
+    val events: SharedFlow<FlightUiEvent> = _events.asSharedFlow()
+
+    fun retryLoad() {
+        retryTrigger.value += 1
+    }
+
+    fun quickAdd() {
+        if (_isMutating.value) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            val result = try {
+                repository.quickAdd()
+            } finally {
+                _isMutating.value = false
+            }
+            result.fold(
+                onSuccess = { id -> _events.tryEmit(FlightUiEvent.EntryQuickAdded(id)) },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
+    fun addDetailed(draft: EntryDraft, onSuccess: () -> Unit = {}) {
+        if (_isMutating.value) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            val result = try {
+                repository.addDetailed(draft)
+            } finally {
+                _isMutating.value = false
+            }
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit(FlightUiEvent.EntrySaved)
+                    onSuccess()
+                },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
+    fun updateEntry(
+        entryId: String,
+        draft: EntryDraft,
+        occurredAtChanged: Boolean,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (_isMutating.value) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            val result = try {
+                repository.updateEntry(entryId, draft, occurredAtChanged)
+            } finally {
+                _isMutating.value = false
+            }
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit(FlightUiEvent.EntrySaved)
+                    onSuccess()
+                },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
+    fun toggleFavorite(entryId: String, notify: Boolean = true) {
+        viewModelScope.launch {
+            val result = repository.toggleFavorite(entryId)
+            result.fold(
+                onSuccess = { isFav ->
+                    if (notify) _events.tryEmit(FlightUiEvent.FavoriteToggled(isFav))
+                },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
+    fun swipeDeleteEntry(entry: FlightEntry) {
+        if (_isMutating.value) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            val result = try {
+                repository.deleteEntry(entry.id)
+            } finally {
+                _isMutating.value = false
+            }
+            result.fold(
+                onSuccess = { _events.tryEmit(FlightUiEvent.EntrySwipeDeleted(entry)) },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
+    fun restoreEntry(entry: FlightEntry) {
+        viewModelScope.launch {
+            val result = repository.restoreEntry(entry)
+            result.fold(
+                onSuccess = { _events.tryEmit(FlightUiEvent.EntryRestored) },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
+    fun batchUpdateEntries(ids: Collection<String>, update: BatchEntryUpdate, onSuccess: () -> Unit = {}) {
+        if (_isMutating.value || ids.isEmpty() || !update.hasAnyChange) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            val result = try {
+                repository.batchUpdate(ids, update)
+            } finally {
+                _isMutating.value = false
+            }
+            result.fold(
+                onSuccess = { count ->
+                    _events.tryEmit(FlightUiEvent.BatchUpdated(count))
+                    onSuccess()
+                },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
+    fun batchDeleteEntries(ids: Collection<String>, onSuccess: () -> Unit = {}) {
+        if (_isMutating.value || ids.isEmpty()) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            val result = try {
+                repository.deleteEntries(ids)
+            } finally {
+                _isMutating.value = false
+            }
+            result.fold(
+                onSuccess = { count ->
+                    _events.tryEmit(FlightUiEvent.BatchDeleted(count))
+                    onSuccess()
+                },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
+    fun deleteEntry(entryId: String, isUndo: Boolean = false, onSuccess: () -> Unit = {}) {
+        if (_isMutating.value) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            val result = try {
+                repository.deleteEntry(entryId)
+            } finally {
+                _isMutating.value = false
+            }
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit(if (isUndo) FlightUiEvent.EntryUndone else FlightUiEvent.EntryDeleted)
+                    onSuccess()
+                },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
+    fun clearAllEntries(onSuccess: () -> Unit = {}) {
+        if (_isMutating.value) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            val result = try {
+                repository.deleteAll()
+            } finally {
+                _isMutating.value = false
+            }
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit(FlightUiEvent.AllCleared)
+                    onSuccess()
+                },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
+    fun startStopwatch() {
+        _stopwatchStartMillis.value = SystemClock.elapsedRealtime()
+    }
+
+    fun stopStopwatchAndConsume(): StopwatchResult? {
+        val start = _stopwatchStartMillis.value ?: return null
+        _stopwatchStartMillis.value = null
+        val elapsedMillis = (SystemClock.elapsedRealtime() - start).coerceAtLeast(0L)
+        val elapsedSeconds = (elapsedMillis / 1_000L).toInt().coerceIn(0, EntryConstraints.MAX_DURATION_MINUTES * 60)
+        val roundedMinutes = ((elapsedMillis + 30_000L) / 60_000L).toInt()
+            .coerceIn(EntryConstraints.MIN_DURATION_MINUTES, EntryConstraints.MAX_DURATION_MINUTES)
+        return StopwatchResult(
+            elapsedSeconds = elapsedSeconds,
+            durationMinutes = roundedMinutes
+        )
+    }
+
+    fun setHistoryRange(filter: HistoryRangeFilter) {
+        _historyRange.value = filter
+        _historySelectedDayKey.value = null
+        _historySelectedDayMillis.value = null
+    }
+
+    fun toggleHistoryMood(mood: MoodTag) {
+        _historyMood.value = if (_historyMood.value == mood) null else mood
+    }
+
+    fun toggleHistoryFavoritesOnly() {
+        _historyFavoritesOnly.value = !_historyFavoritesOnly.value
+    }
+
+    fun selectHistoryDay(dayKey: String?, dayStartMillis: Long?) {
+        if (_historySelectedDayKey.value == dayKey) {
+            _historySelectedDayKey.value = null
+            _historySelectedDayMillis.value = null
+        } else {
+            _historySelectedDayKey.value = dayKey
+            _historySelectedDayMillis.value = dayStartMillis
+            _historyRange.value = HistoryRangeFilter.ALL
+        }
+    }
+
+    fun focusHistoryOnDay(dayKey: String, dayStartMillis: Long) {
+        _historySelectedDayKey.value = dayKey
+        _historySelectedDayMillis.value = dayStartMillis
+        _historyRange.value = HistoryRangeFilter.ALL
+        _historyMood.value = null
+        _historyFavoritesOnly.value = false
+    }
+
+    fun clearHistoryFilters() {
+        _historyRange.value = HistoryRangeFilter.ALL
+        _historyMood.value = null
+        _historyFavoritesOnly.value = false
+        _historySelectedDayKey.value = null
+        _historySelectedDayMillis.value = null
+    }
+
+    fun toggleHistoryCalendar() {
+        _historyCalendarExpanded.value = !_historyCalendarExpanded.value
+    }
+
+    fun stepHistoryCalendarMonth(delta: Int) {
+        _historyCalendarMonthOffset.value = (_historyCalendarMonthOffset.value + delta).coerceAtMost(0)
+    }
+
+    fun setTrendMode(mode: TrendPeriodMode) {
+        if (_trendMode.value != mode) {
+            _trendMode.value = mode
+            _trendPeriodOffset.value = 0
+        }
+    }
+
+    fun stepTrendPeriod(delta: Int) {
+        _trendPeriodOffset.value = (_trendPeriodOffset.value + delta).coerceAtMost(0)
+    }
+
+    fun resetTrendPeriod() {
+        _trendPeriodOffset.value = 0
+    }
+}

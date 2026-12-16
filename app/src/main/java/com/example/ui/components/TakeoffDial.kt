@@ -1,0 +1,1007 @@
+package com.example.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.ui.theme.LocalFlightLogColors
+import com.example.ui.theme.MonoMetricStyle
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+
+private class StarSeed(
+    val xFrac: Float,
+    val yFrac: Float,
+    val radiusDp: Float,
+    val phase: Float,
+    val speed: Float,
+    val isCross: Boolean,
+    val isEmerald: Boolean
+)
+
+private class SparkSeed(
+    val cosA: Float,
+    val sinA: Float,
+    val speedMul: Float,
+    val sizeDp: Float,
+    val tintKind: Int, // 0 = primary, 1 = secondary, 2 = tertiary/gold
+    val isStreak: Boolean,
+    val delayFrac: Float
+)
+
+private class WakeGlint(
+    val curveU: Float,
+    val offsetPerpDp: Float,
+    val radiusDp: Float,
+    val isEmerald: Boolean
+)
+
+private val DIAL_TICK_TRIG = FloatArray(96).also { arr ->
+    for (i in 0 until 48) {
+        val angle = (i * 360.0 / 48.0 - 90.0) * (PI / 180.0)
+        arr[i * 2] = cos(angle).toFloat()
+        arr[i * 2 + 1] = sin(angle).toFloat()
+    }
+}
+
+private val DIAL_STARS = arrayOf(
+    StarSeed(0.07f, 0.16f, 1.5f, 0.2f, 1.0f, true, false),
+    StarSeed(0.16f, 0.07f, 1.0f, 1.4f, 1.3f, false, true),
+    StarSeed(0.28f, 0.20f, 1.2f, 2.7f, 0.8f, false, false),
+    StarSeed(0.39f, 0.08f, 0.9f, 4.1f, 1.2f, false, false),
+    StarSeed(0.61f, 0.09f, 1.0f, 1.9f, 1.1f, false, true),
+    StarSeed(0.73f, 0.13f, 1.6f, 0.9f, 1.2f, true, false),
+    StarSeed(0.87f, 0.08f, 1.1f, 3.1f, 1.0f, false, false),
+    StarSeed(0.93f, 0.26f, 1.7f, 4.2f, 0.9f, true, true),
+    StarSeed(0.11f, 0.54f, 1.1f, 2.1f, 1.4f, false, false),
+    StarSeed(0.05f, 0.77f, 1.6f, 5.0f, 0.7f, true, false),
+    StarSeed(0.21f, 0.88f, 1.2f, 3.8f, 1.1f, false, true),
+    StarSeed(0.35f, 0.94f, 0.9f, 2.6f, 1.3f, false, false),
+    StarSeed(0.66f, 0.93f, 1.0f, 0.8f, 0.9f, false, false),
+    StarSeed(0.82f, 0.75f, 1.5f, 1.8f, 1.2f, true, true),
+    StarSeed(0.94f, 0.61f, 1.0f, 4.7f, 1.0f, false, false),
+    StarSeed(0.75f, 0.90f, 1.3f, 0.5f, 1.3f, false, false),
+    StarSeed(0.49f, 0.03f, 1.2f, 2.4f, 0.9f, false, true),
+    StarSeed(0.55f, 0.96f, 1.1f, 5.4f, 1.1f, false, false),
+    StarSeed(0.22f, 0.35f, 0.9f, 1.1f, 1.5f, false, false),
+    StarSeed(0.79f, 0.39f, 1.0f, 3.6f, 0.8f, false, false),
+    StarSeed(0.14f, 0.69f, 1.0f, 5.9f, 1.0f, false, true),
+    StarSeed(0.88f, 0.48f, 1.1f, 1.5f, 1.2f, false, false)
+)
+
+private val DIAL_SPARKS = Array(26) { i ->
+    val angleDeg = i * (360f / 26f) + ((i * 31) % 11) - 5f
+    val rad = angleDeg * (PI / 180.0)
+    SparkSeed(
+        cosA = cos(rad).toFloat(),
+        sinA = sin(rad).toFloat(),
+        speedMul = 0.58f + (i % 5) * 0.21f,
+        sizeDp = 1.9f + (i % 3) * 1.1f,
+        tintKind = when {
+            i % 7 == 0 -> 2
+            i % 2 == 1 -> 1
+            else -> 0
+        },
+        isStreak = i % 3 != 0,
+        delayFrac = (i % 4) * 0.022f
+    )
+}
+
+private val WAKE_GLINTS = arrayOf(
+    WakeGlint(0.14f, -7f, 2.2f, true),
+    WakeGlint(0.24f, 6f, 1.7f, false),
+    WakeGlint(0.35f, -9f, 2.6f, false),
+    WakeGlint(0.46f, 8f, 2.0f, true),
+    WakeGlint(0.57f, -6f, 2.8f, true),
+    WakeGlint(0.68f, 7f, 1.9f, false),
+    WakeGlint(0.79f, -5f, 2.3f, false),
+    WakeGlint(0.88f, 5f, 1.8f, true)
+)
+
+/**
+ * High-refresh-rate orbital takeoff launch dial.
+ * All per-frame animation reads stay strictly inside drawWithCache / Canvas / graphicsLayer
+ * with pre-cached shaders, paths, and trigonometry (0 idle or mid-launch recompositions).
+ */
+@Composable
+fun OrbitalTakeoffDial(
+    weekCount: Int,
+    weeklyGoal: Int,
+    isMutating: Boolean,
+    pulseTrigger: Int,
+    onQuickAdd: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressProgressState = animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+        label = "dial_press"
+    )
+
+    // Master takeoff choreography [0f -> 1f], strictly read in draw/graphicsLayer phases
+    val launchProgress = remember { Animatable(1f) }
+    LaunchedEffect(pulseTrigger) {
+        if (pulseTrigger > 0) {
+            launchProgress.snapTo(0f)
+            launchProgress.animateTo(1f, animationSpec = tween(durationMillis = 1_120, easing = LinearEasing))
+        }
+    }
+    // Only recomposes twice per launch (start and end)
+    val isLaunching by remember(pulseTrigger) {
+        derivedStateOf { pulseTrigger > 0 && launchProgress.value < 0.999f }
+    }
+
+    val infinite = rememberInfiniteTransition(label = "dial_ambient")
+    val breatheState = infinite.animateFloat(
+        initialValue = 0.14f,
+        targetValue = 0.30f,
+        animationSpec = infiniteRepeatable(tween(2_800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "breathe"
+    )
+    val orbitAngleState = infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(20_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "orbit_cw"
+    )
+    val counterOrbitState = infinite.animateFloat(
+        initialValue = 360f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(tween(38_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "orbit_ccw"
+    )
+    val starPhaseState = infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(6_200, easing = LinearEasing), RepeatMode.Restart),
+        label = "star_phase"
+    )
+    val progressRatioState = animateFloatAsState(
+        targetValue = if (weeklyGoal > 0) (weekCount.toFloat() / weeklyGoal.toFloat()).coerceIn(0f, 1f) else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "dial_goal_arc"
+    )
+
+    val extended = LocalFlightLogColors.current
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val surface = MaterialTheme.colorScheme.surface
+    val borderColor = extended.hairlineBorder
+    val onBackground = MaterialTheme.colorScheme.onBackground
+    val bright = if (extended.isDark) Color(0xFFF0F9FF) else Color.White
+    val isOverGoal = weeklyGoal > 0 && weekCount > weeklyGoal
+    val goalColor by animateColorAsState(
+        targetValue = if (isOverGoal) tertiary else primary,
+        animationSpec = tween(280),
+        label = "goal_arc_color"
+    )
+    val goalTipColor by animateColorAsState(
+        targetValue = if (isOverGoal) lerp(tertiary, bright, 0.45f) else secondary,
+        animationSpec = tween(280),
+        label = "goal_tip_color"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(282.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        // 1. Background starfield, dual orbital radar, compass ticks, goal arc & shockwaves
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val dialMaxR = (minOf(size.width, size.height) / 2f) - 8.dp.toPx()
+                    val glowRadius = (dialMaxR * 1.18f).coerceAtLeast(1f)
+                    val idleGlowBrush = Brush.radialGradient(
+                        colors = listOf(primary, primary.copy(alpha = 0.25f), Color.Transparent),
+                        center = center,
+                        radius = glowRadius
+                    )
+                    val boostGlowBrush = Brush.radialGradient(
+                        colors = listOf(secondary, primary.copy(alpha = 0.35f), Color.Transparent),
+                        center = center,
+                        radius = glowRadius
+                    )
+                    val orbitR = dialMaxR - 11.dp.toPx()
+                    val innerOrbitR = dialMaxR - 25.dp.toPx()
+                    val orbitStroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                    val dashedStroke = Stroke(
+                        width = 1.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 10.dp.toPx()), 0f)
+                    )
+                    val orbitSweepBrush = Brush.sweepGradient(
+                        0.0f to Color.Transparent,
+                        0.66f to Color.Transparent,
+                        0.88f to primary.copy(alpha = 0.42f),
+                        0.98f to secondary.copy(alpha = 0.78f),
+                        1.0f to bright.copy(alpha = 0.92f)
+                    )
+                    val radarConeBrush = Brush.sweepGradient(
+                        0.0f to Color.Transparent,
+                        0.82f to Color.Transparent,
+                        1.0f to primary.copy(alpha = if (extended.isDark) 0.085f else 0.055f)
+                    )
+                    val cometHaloR = 8.dp.toPx().coerceAtLeast(1f)
+                    val cometHaloBrush = Brush.radialGradient(
+                        colors = listOf(secondary.copy(alpha = 0.72f), Color.Transparent),
+                        center = Offset.Zero,
+                        radius = cometHaloR
+                    )
+                    val tickOuter = dialMaxR - 1.dp.toPx()
+                    val majorInner = tickOuter - 7.5.dp.toPx()
+                    val minorInner = tickOuter - 3.5.dp.toPx()
+                    val majorColor = primary.copy(alpha = 0.50f)
+                    val minorColor = borderColor.copy(alpha = 0.72f)
+                    val majorStroke = 1.7.dp.toPx()
+                    val minorStroke = 1.dp.toPx()
+                    val ringR = dialMaxR - 18.dp.toPx()
+                    val ringTrackColor = borderColor.copy(alpha = 0.68f)
+                    val ringTrackStroke = Stroke(width = 3.dp.toPx())
+                    val goalArcStroke = Stroke(width = 3.8.dp.toPx(), cap = StrokeCap.Round)
+                    val goalGlowStroke = Stroke(width = 9.5.dp.toPx(), cap = StrokeCap.Round)
+                    val goalArcTopLeft = Offset(center.x - ringR, center.y - ringR)
+                    val goalArcSize = Size(ringR * 2f, ringR * 2f)
+                    val driftAmp = 3.2.dp.toPx()
+                    val starRadii = FloatArray(DIAL_STARS.size) { DIAL_STARS[it].radiusDp.dp.toPx() }
+                    val starPath = Path()
+                    val dashTrackColor = primary.copy(alpha = if (extended.isDark) 0.22f else 0.16f)
+
+                    onDrawBehind {
+                        val breathe = breatheState.value
+                        val press = pressProgressState.value
+                        val orbitAngle = orbitAngleState.value
+                        val counterAngle = counterOrbitState.value
+                        val starPhase = starPhaseState.value
+                        val progressRatio = progressRatioState.value
+                        val drawT = launchProgress.value
+                        val drawLaunching = pulseTrigger > 0 && drawT < 0.999f
+
+                        // Twinkling multi-tone starfield (bright stars render as 4-point sparkles)
+                        for (i in DIAL_STARS.indices) {
+                            val star = DIAL_STARS[i]
+                            val drift = sin(starPhase * star.speed + star.phase) * driftAmp
+                            val twinkle = 0.30f + 0.70f * ((sin(starPhase * star.speed * 1.45f + star.phase) + 1f) * 0.5f)
+                            val launchSparkle = if (drawLaunching && drawT < 0.55f) {
+                                1f + sin((drawT / 0.55f) * PI).toFloat() * 0.45f
+                            } else 1f
+                            val baseColor = if (star.isEmerald) secondary else primary
+                            val pos = Offset(size.width * star.xFrac, size.height * star.yFrac + drift)
+                            val a = (0.34f * twinkle * launchSparkle).coerceAtMost(0.9f)
+                            if (star.isCross) {
+                                drawFourPointStar(
+                                    path = starPath,
+                                    center = pos,
+                                    outerRadius = starRadii[i] * (1.85f + twinkle * 0.85f),
+                                    color = baseColor.copy(alpha = a),
+                                    innerRatio = 0.24f
+                                )
+                            } else {
+                                drawCircle(
+                                    color = baseColor.copy(alpha = a * 0.9f),
+                                    radius = starRadii[i],
+                                    center = pos
+                                )
+                            }
+                        }
+
+                        // Ambient radial glow (intensifies on press charge & flares emerald on launch)
+                        val launchBoost = if (drawLaunching && drawT < 0.48f) {
+                            sin((drawT / 0.48f) * PI).toFloat() * 0.34f
+                        } else 0f
+                        val pressBoost = press * 0.14f
+                        val totalGlow = (breathe + pressBoost + launchBoost).coerceAtMost(0.66f)
+                        val boostMix = ((launchBoost * 2.3f) + press * 0.25f).coerceIn(0f, 1f)
+                        drawCircle(
+                            brush = idleGlowBrush,
+                            radius = glowRadius,
+                            center = center,
+                            alpha = totalGlow * (1f - boostMix * 0.62f)
+                        )
+                        if (boostMix > 0.005f) {
+                            drawCircle(
+                                brush = boostGlowBrush,
+                                radius = glowRadius * (1f + launchBoost * 0.18f),
+                                center = center,
+                                alpha = totalGlow * boostMix
+                            )
+                        }
+
+                        // Soft rotating radar sweep cone + primary orbital arc + comet head
+                        rotate(orbitAngle, pivot = center) {
+                            drawCircle(brush = radarConeBrush, radius = orbitR, center = center)
+                            drawCircle(brush = orbitSweepBrush, radius = orbitR, center = center, style = orbitStroke)
+                            translate(center.x + orbitR, center.y) {
+                                drawCircle(brush = cometHaloBrush, radius = cometHaloR, center = Offset.Zero)
+                                drawCircle(color = bright.copy(alpha = 0.95f), radius = 2.4.dp.toPx(), center = Offset.Zero)
+                            }
+                        }
+
+                        // Counter-rotating dashed inner telemetry track
+                        rotate(counterAngle, pivot = center) {
+                            drawCircle(
+                                color = dashTrackColor,
+                                radius = innerOrbitR,
+                                center = center,
+                                style = dashedStroke
+                            )
+                        }
+
+                        // 48 precision compass tick marks with sweeping launch shimmer wave
+                        val waveAngleFrac = if (drawLaunching && drawT < 0.65f) drawT / 0.65f else -1f
+                        for (i in 0 until 48) {
+                            val isMajor = i % 6 == 0
+                            var tickColor = if (isMajor) majorColor else minorColor
+                            var extraLen = 0f
+                            if (waveAngleFrac >= 0f) {
+                                // Wave originates near top-right takeoff azimuth and splits symmetrically
+                                val frac = ((i - 6 + 48) % 48) / 48f
+                                val dist = minOf(frac, 1f - frac) * 2f
+                                val band = 1f - (abs(dist - waveAngleFrac) / 0.22f).coerceIn(0f, 1f)
+                                if (band > 0.01f) {
+                                    val pulse = band * band * (1f - waveAngleFrac * 0.35f)
+                                    tickColor = lerp(tickColor, secondary.copy(alpha = 0.95f), pulse)
+                                    extraLen = pulse * 3.dp.toPx()
+                                }
+                            }
+                            val tickInner = if (isMajor) majorInner else minorInner
+                            val cx = DIAL_TICK_TRIG[i * 2]
+                            val sy = DIAL_TICK_TRIG[i * 2 + 1]
+                            drawLine(
+                                color = tickColor,
+                                start = Offset(center.x + cx * tickInner, center.y + sy * tickInner),
+                                end = Offset(center.x + cx * (tickOuter + extraLen), center.y + sy * (tickOuter + extraLen)),
+                                strokeWidth = if (isMajor) majorStroke else minorStroke,
+                                cap = StrokeCap.Round
+                            )
+                        }
+
+                        // Track ring & luminous weekly goal arc with glowing endpoint bead
+                        drawCircle(
+                            color = ringTrackColor,
+                            radius = ringR,
+                            center = center,
+                            style = ringTrackStroke
+                        )
+                        if (weeklyGoal > 0 && progressRatio > 0.005f) {
+                            val sweep = 360f * progressRatio
+                            drawArc(
+                                color = goalColor.copy(alpha = 0.22f),
+                                startAngle = -90f,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                topLeft = goalArcTopLeft,
+                                size = goalArcSize,
+                                style = goalGlowStroke
+                            )
+                            drawArc(
+                                color = goalColor,
+                                startAngle = -90f,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                topLeft = goalArcTopLeft,
+                                size = goalArcSize,
+                                style = goalArcStroke
+                            )
+                            val endRad = ((sweep - 90f) * PI / 180.0)
+                            val tip = Offset(
+                                center.x + (cos(endRad) * ringR).toFloat(),
+                                center.y + (sin(endRad) * ringR).toFloat()
+                            )
+                            drawCircle(color = goalTipColor.copy(alpha = 0.42f), radius = 6.5.dp.toPx(), center = tip)
+                            drawCircle(color = bright, radius = 2.6.dp.toPx(), center = tip)
+                        }
+
+                        // Triple staggered sonic shockwave rings on launch
+                        if (drawLaunching) {
+                            drawShockwave(center, dialMaxR, drawT, 0.00f, 0.62f, 0.66f, 0.62f, 3.4.dp.toPx(), primary, 0.84f)
+                            drawShockwave(center, dialMaxR, drawT, 0.08f, 0.64f, 0.62f, 0.56f, 2.5.dp.toPx(), secondary, 0.74f)
+                            drawShockwave(center, dialMaxR, drawT, 0.17f, 0.66f, 0.60f, 0.68f, 1.3.dp.toPx(), bright, 0.48f)
+                        }
+                    }
+                }
+        )
+
+        // 2. Center tactile launch button (all border/flash/recoil rendered in draw/graphicsLayer)
+        LaunchDialButton(
+            isMutating = isMutating,
+            interactionSource = interactionSource,
+            pressProgressState = pressProgressState,
+            launchProgress = launchProgress,
+            pulseTrigger = pulseTrigger,
+            primary = primary,
+            secondary = secondary,
+            primaryContainer = primaryContainer,
+            surface = surface,
+            bright = bright,
+            isDark = extended.isDark,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onQuickAdd()
+            }
+        )
+
+        // 3. Foreground takeoff choreography: flash, sparks, triple contrail, wake glints, 3-facet plane
+        if (isLaunching) {
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val upperPath = Path()
+                        val lowerPath = Path()
+                        val creasePath = Path()
+                        val starPath = Path()
+                        val flashR = 88.dp.toPx().coerceAtLeast(1f)
+                        val flashCoreBrush = Brush.radialGradient(
+                            colors = listOf(bright, secondary.copy(alpha = 0.55f), Color.Transparent),
+                            center = Offset.Zero,
+                            radius = flashR
+                        )
+                        val planeHaloR = 32.dp.toPx().coerceAtLeast(1f)
+                        val planeHaloBrush = Brush.radialGradient(
+                            colors = listOf(bright.copy(alpha = 0.75f), primary.copy(alpha = 0.35f), Color.Transparent),
+                            center = Offset.Zero,
+                            radius = planeHaloR
+                        )
+                        val thrusterR = 16.dp.toPx().coerceAtLeast(1f)
+                        val thrusterBrush = Brush.radialGradient(
+                            colors = listOf(bright, secondary.copy(alpha = 0.85f), Color.Transparent),
+                            center = Offset.Zero,
+                            radius = thrusterR
+                        )
+                        val badgeAuraR = 30.dp.toPx().coerceAtLeast(1f)
+                        val badgeAuraBrush = Brush.radialGradient(
+                            colors = listOf(secondary.copy(alpha = 0.48f), Color.Transparent),
+                            center = Offset.Zero,
+                            radius = badgeAuraR
+                        )
+                        onDrawBehind {
+                            drawTakeoffChoreography(
+                                t = launchProgress.value,
+                                primary = primary,
+                                secondary = secondary,
+                                tertiary = tertiary,
+                                bright = bright,
+                                creaseColor = lerp(primary, onBackground, 0.38f),
+                                flashCoreBrush = flashCoreBrush,
+                                flashR = flashR,
+                                planeHaloBrush = planeHaloBrush,
+                                planeHaloR = planeHaloR,
+                                thrusterBrush = thrusterBrush,
+                                thrusterR = thrusterR,
+                                badgeAuraBrush = badgeAuraBrush,
+                                badgeAuraR = badgeAuraR,
+                                upperPath = upperPath,
+                                lowerPath = lowerPath,
+                                creasePath = creasePath,
+                                starPath = starPath
+                            )
+                        }
+                    }
+            )
+        }
+
+        // 4. Floating glowing "+1" badge (pure graphicsLayer kinematics, 0 recompositions)
+        if (isLaunching) {
+            Text(
+                text = "+1",
+                style = MonoMetricStyle.copy(fontSize = 28.sp, fontWeight = FontWeight.ExtraBold),
+                color = secondary,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .graphicsLayer {
+                        val t = launchProgress.value
+                        val badgeT = ((t - 0.05f) / 0.78f).coerceIn(0f, 1f)
+                        val a = when {
+                            badgeT <= 0f || badgeT >= 1f -> 0f
+                            badgeT < 0.14f -> badgeT / 0.14f
+                            badgeT > 0.62f -> (1f - (badgeT - 0.62f) / 0.38f).coerceIn(0f, 1f)
+                            else -> 1f
+                        }
+                        // Crisp overshoot pop on entry
+                        val s = when {
+                            badgeT < 0.16f -> {
+                                val u = badgeT / 0.16f
+                                0.55f + 0.72f * (1f - (1f - u).pow(3))
+                            }
+                            badgeT < 0.32f -> {
+                                val u = (badgeT - 0.16f) / 0.16f
+                                1.27f - 0.24f * (1f - (1f - u).pow(2))
+                            }
+                            else -> 1.03f - (badgeT - 0.32f) * 0.08f
+                        }
+                        val lift = (-12f - 88f * (1f - (1f - badgeT).pow(2.2f))).dp.toPx()
+                        alpha = a
+                        scaleX = s
+                        scaleY = s
+                        translationY = lift
+                    }
+            )
+        }
+    }
+}
+
+@Composable
+private fun LaunchDialButton(
+    isMutating: Boolean,
+    interactionSource: MutableInteractionSource,
+    pressProgressState: State<Float>,
+    launchProgress: Animatable<Float, *>,
+    pulseTrigger: Int,
+    primary: Color,
+    secondary: Color,
+    primaryContainer: Color,
+    surface: Color,
+    bright: Color,
+    isDark: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(186.dp)
+            .graphicsLayer {
+                val press = pressProgressState.value
+                val t = launchProgress.value
+                val recoil = if (pulseTrigger > 0 && t < 0.26f) {
+                    sin((t / 0.26f) * PI).toFloat() * 0.042f
+                } else 0f
+                val s = (1f - press * 0.085f + recoil).coerceIn(0.88f, 1.06f)
+                scaleX = s
+                scaleY = s
+            }
+            .clip(CircleShape)
+            .drawWithCache {
+                val r = size.minDimension / 2f
+                val center = Offset(r, r)
+                val restingBrush = Brush.radialGradient(
+                    colors = listOf(primaryContainer, surface),
+                    center = Offset(r * 0.88f, r * 0.76f),
+                    radius = (r * 1.18f).coerceAtLeast(1f)
+                )
+                val flashBrush = Brush.radialGradient(
+                    colors = listOf(secondary.copy(alpha = 0.42f), primary.copy(alpha = 0.18f), Color.Transparent),
+                    center = center,
+                    radius = r.coerceAtLeast(1f)
+                )
+                val specularRimBrush = Brush.linearGradient(
+                    colors = listOf(
+                        bright.copy(alpha = if (isDark) 0.34f else 0.72f),
+                        Color.Transparent,
+                        primary.copy(alpha = if (isDark) 0.14f else 0.10f)
+                    ),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, size.height)
+                )
+                val borderStroke = Stroke(width = 2.dp.toPx())
+                val innerRimStroke = Stroke(width = 1.2.dp.toPx())
+                val chargeStroke = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                onDrawBehind {
+                    val press = pressProgressState.value
+                    val t = launchProgress.value
+                    val flash = if (pulseTrigger > 0 && t < 0.38f) (1f - t / 0.38f).pow(1.4f) else 0f
+
+                    drawCircle(brush = restingBrush, radius = r, center = center)
+                    val overlayAlpha = (flash * 0.9f + press * 0.32f).coerceIn(0f, 1f)
+                    if (overlayAlpha > 0.005f) {
+                        drawCircle(brush = flashBrush, radius = r, center = center, alpha = overlayAlpha)
+                    }
+                    // Machined inner glass specular highlight
+                    drawCircle(
+                        brush = specularRimBrush,
+                        radius = r - 3.dp.toPx(),
+                        center = center,
+                        style = innerRimStroke
+                    )
+                    // Outer crisp ring shifting emerald on launch / brightening on press
+                    val rimColor = lerp(primary.copy(alpha = 0.65f + press * 0.35f), secondary, flash * 0.9f)
+                    drawCircle(
+                        color = rimColor,
+                        radius = r - 1.dp.toPx(),
+                        center = center,
+                        style = borderStroke
+                    )
+                    // Tightening charge-up halo while pressing
+                    if (press > 0.02f) {
+                        drawCircle(
+                            color = primary.copy(alpha = press * 0.48f),
+                            radius = r - (6f + (1f - press) * 14f).dp.toPx(),
+                            center = center,
+                            style = chargeStroke
+                        )
+                    }
+                }
+            }
+            .clickable(
+                enabled = !isMutating,
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true, color = primary),
+                onClick = onClick
+            )
+            .testTag("quick_add_button"),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(top = 2.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Send,
+                contentDescription = stringResource(R.string.counter_launch_action),
+                modifier = Modifier
+                    .size(38.dp)
+                    .graphicsLayer {
+                        val t = launchProgress.value
+                        val press = pressProgressState.value
+                        val launching = pulseTrigger > 0 && t < 0.999f
+                        val planeAlpha = when {
+                            !launching -> 1f
+                            t < 0.035f -> 1f - (t / 0.035f)
+                            t < 0.70f -> 0f
+                            else -> ((t - 0.70f) / 0.30f).coerceIn(0f, 1f)
+                        }
+                        val returnU = if (launching && t >= 0.70f) {
+                            val u = ((t - 0.70f) / 0.30f).coerceIn(0f, 1f)
+                            1f - (1f - u).pow(3)
+                        } else 1f
+                        val returnShift = (1f - returnU) * 28.dp.toPx()
+                        val crouch = if (!launching) press * 4.5.dp.toPx() else 0f
+                        alpha = planeAlpha
+                        translationX = -returnShift - crouch
+                        translationY = returnShift + crouch
+                        rotationZ = if (!launching) -press * 6f else 0f
+                        val s = (0.68f + 0.32f * returnU) * (1f - (if (!launching) press * 0.06f else 0f))
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .rotate(-35f),
+                tint = primary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.counter_launch_action),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.counter_launch_sub),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawShockwave(
+    center: Offset,
+    dialMaxR: Float,
+    t: Float,
+    start: Float,
+    duration: Float,
+    fromMul: Float,
+    spanMul: Float,
+    strokePx: Float,
+    color: Color,
+    peakAlpha: Float
+) {
+    val w = ((t - start) / duration).coerceIn(0f, 1f)
+    if (w > 0f && w < 1f) {
+        val eased = 1f - (1f - w).pow(2.2f)
+        drawCircle(
+            color = color.copy(alpha = (1f - w).pow(1.6f) * peakAlpha),
+            radius = dialMaxR * (fromMul + spanMul * eased),
+            center = center,
+            style = Stroke(width = (strokePx * (1f - w * 0.62f)).coerceAtLeast(0.6f))
+        )
+    }
+}
+
+private fun DrawScope.drawTakeoffChoreography(
+    t: Float,
+    primary: Color,
+    secondary: Color,
+    tertiary: Color,
+    bright: Color,
+    creaseColor: Color,
+    flashCoreBrush: Brush,
+    flashR: Float,
+    planeHaloBrush: Brush,
+    planeHaloR: Float,
+    thrusterBrush: Brush,
+    thrusterR: Float,
+    badgeAuraBrush: Brush,
+    badgeAuraR: Float,
+    upperPath: Path,
+    lowerPath: Path,
+    creasePath: Path,
+    starPath: Path
+) {
+    val start = Offset(size.width / 2f, size.height / 2f - 22.dp.toPx())
+    val ctrl = Offset(size.width / 2f + 46.dp.toPx(), size.height / 2f - 62.dp.toPx())
+    val end = Offset(size.width / 2f + 162.dp.toPx(), size.height / 2f - 158.dp.toPx())
+    val maxBurstR = 128.dp.toPx()
+
+    // 1. Ignition core bloom (0..0.28)
+    if (t < 0.28f) {
+        val ft = (t / 0.28f).coerceIn(0f, 1f)
+        val eased = 1f - (1f - ft).pow(2.4f)
+        val flashAlpha = (1f - ft).pow(1.7f) * 0.78f
+        val r = flashR * (0.28f + 0.92f * eased)
+        translate(start.x, start.y) {
+            drawCircle(brush = flashCoreBrush, radius = r, center = Offset.Zero, alpha = flashAlpha)
+        }
+    }
+
+    // 2. Soft halo traveling with the floating "+1" badge
+    val badgeT = ((t - 0.05f) / 0.78f).coerceIn(0f, 1f)
+    if (badgeT > 0.01f && badgeT < 0.99f) {
+        val ba = when {
+            badgeT < 0.14f -> badgeT / 0.14f
+            badgeT > 0.62f -> (1f - (badgeT - 0.62f) / 0.38f).coerceIn(0f, 1f)
+            else -> 1f
+        }
+        val lift = (-12f - 88f * (1f - (1f - badgeT).pow(2.2f))).dp.toPx()
+        translate(size.width / 2f, size.height / 2f + lift) {
+            drawCircle(brush = badgeAuraBrush, radius = badgeAuraR, center = Offset.Zero, alpha = ba * 0.85f)
+        }
+    }
+
+    // 3. Burst sparks: elongated velocity streaks + 4-point diamond stars (zero trig per frame)
+    for (spark in DIAL_SPARKS) {
+        val pt = ((t - spark.delayFrac) / 0.62f).coerceIn(0f, 1f)
+        if (pt > 0f && pt < 1f) {
+            val eased = 1f - (1f - pt).pow(2.4f)
+            val dist = maxBurstR * spark.speedMul * eased
+            val px = start.x + spark.cosA * dist
+            val py = start.y + spark.sinA * dist
+            val alpha = (1f - pt).pow(1.45f) * 0.95f
+            val baseColor = when (spark.tintKind) {
+                2 -> tertiary
+                1 -> secondary
+                else -> primary
+            }
+            if (spark.isStreak) {
+                val tailLen = (6f + spark.sizeDp * 4.2f).dp.toPx() * (1f - pt * 0.72f)
+                val tx = start.x + spark.cosA * (dist - tailLen).coerceAtLeast(0f)
+                val ty = start.y + spark.sinA * (dist - tailLen).coerceAtLeast(0f)
+                drawLine(
+                    color = baseColor.copy(alpha = alpha),
+                    start = Offset(tx, ty),
+                    end = Offset(px, py),
+                    strokeWidth = (spark.sizeDp * 0.95f * (1f - pt * 0.45f)).dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                drawCircle(
+                    color = bright.copy(alpha = alpha * 0.85f),
+                    radius = (spark.sizeDp * 0.42f * (1f - pt * 0.5f)).dp.toPx(),
+                    center = Offset(px, py)
+                )
+            } else {
+                val r = (spark.sizeDp * 1.9f * (1f - pt * 0.42f)).dp.toPx()
+                drawFourPointStar(
+                    path = starPath,
+                    center = Offset(px, py),
+                    outerRadius = r,
+                    color = baseColor.copy(alpha = alpha),
+                    innerRatio = 0.28f
+                )
+                drawCircle(
+                    color = bright.copy(alpha = alpha * 0.9f),
+                    radius = r * 0.28f,
+                    center = Offset(px, py)
+                )
+            }
+        }
+    }
+
+    // 4. Curved climb kinematics (smooth ease-in-out with energetic acceleration)
+    val flightT = ((t - 0.025f) / 0.60f).coerceIn(0f, 1f)
+    val eased = if (flightT < 0.45f) {
+        val u = flightT / 0.45f
+        0.45f * u * u * u
+    } else {
+        val u = (flightT - 0.45f) / 0.55f
+        0.45f + 0.55f * (1f - (1f - u).pow(3))
+    }
+    val tailT = (eased - 0.52f).coerceIn(0f, 1f)
+    val trailFade = if (t < 0.54f) 1f else (1f - (t - 0.54f) / 0.30f).coerceIn(0f, 1f)
+
+    // 5. Triple-layer luminous tapered contrail
+    if (eased > 0.02f && trailFade > 0.01f) {
+        val steps = 26
+        var prev = quadPoint(start, ctrl, end, tailT)
+        for (i in 1..steps) {
+            val frac = i.toFloat() / steps.toFloat()
+            val u = tailT + (eased - tailT) * frac
+            val curr = quadPoint(start, ctrl, end, u)
+            val a = frac.pow(1.55f) * trailFade
+            // Outer aurora ribbon
+            drawLine(
+                color = lerp(secondary, primary, frac).copy(alpha = a * 0.28f),
+                start = prev,
+                end = curr,
+                strokeWidth = (3.dp.toPx() + frac * 15.dp.toPx()),
+                cap = StrokeCap.Round
+            )
+            // Mid luminous stream
+            drawLine(
+                color = lerp(primary, secondary, 1f - frac * 0.6f).copy(alpha = a * 0.68f),
+                start = prev,
+                end = curr,
+                strokeWidth = (1.6.dp.toPx() + frac * 6.5.dp.toPx()),
+                cap = StrokeCap.Round
+            )
+            // Razor-sharp hot core
+            drawLine(
+                color = lerp(primary, bright, 0.45f + frac * 0.55f).copy(alpha = a * 0.96f),
+                start = prev,
+                end = curr,
+                strokeWidth = (0.8.dp.toPx() + frac * 2.8.dp.toPx()),
+                cap = StrokeCap.Round
+            )
+            prev = curr
+        }
+    }
+
+    // 6. Shimmering stardust glints left lingering along the contrail wake
+    if (trailFade > 0.02f) {
+        for (glint in WAKE_GLINTS) {
+            if (eased > glint.curveU) {
+                val age = ((eased - glint.curveU) / 0.55f).coerceIn(0f, 1f)
+                val ga = sin((1f - age) * PI).toFloat().coerceIn(0f, 1f) * trailFade * 0.92f
+                if (ga > 0.02f) {
+                    val base = quadPoint(start, ctrl, end, glint.curveU)
+                    val dx = 2f * (1f - glint.curveU) * (ctrl.x - start.x) + 2f * glint.curveU * (end.x - ctrl.x)
+                    val dy = 2f * (1f - glint.curveU) * (ctrl.y - start.y) + 2f * glint.curveU * (end.y - ctrl.y)
+                    val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
+                    val drift = glint.offsetPerpDp.dp.toPx() * (0.4f + age * 0.9f)
+                    val gx = base.x + (-dy / len) * drift
+                    val gy = base.y + (dx / len) * drift
+                    drawFourPointStar(
+                        path = starPath,
+                        center = Offset(gx, gy),
+                        outerRadius = glint.radiusDp.dp.toPx() * (1.25f - age * 0.5f),
+                        color = (if (glint.isEmerald) secondary else bright).copy(alpha = ga),
+                        innerRatio = 0.25f
+                    )
+                }
+            }
+        }
+    }
+
+    // 7. Soaring 3-facet shaded paper plane with cached afterburner & halo
+    if (flightT < 0.99f) {
+        val pos = quadPoint(start, ctrl, end, eased)
+        val dx = 2f * (1f - eased) * (ctrl.x - start.x) + 2f * eased * (end.x - ctrl.x)
+        val dy = 2f * (1f - eased) * (ctrl.y - start.y) + 2f * eased * (end.y - ctrl.y)
+        val angleDeg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+        val planeAlpha = if (flightT > 0.72f) {
+            (1f - (flightT - 0.72f) / 0.28f).coerceIn(0f, 1f)
+        } else 1f
+        val s = 19.dp.toPx() * (1f + 0.18f * sin(flightT * PI).toFloat())
+        val flicker = 0.85f + 0.25f * sin(t * 58f)
+
+        translate(pos.x, pos.y) {
+            rotate(angleDeg, pivot = Offset.Zero) {
+                // Soft aura around plane
+                drawCircle(
+                    brush = planeHaloBrush,
+                    radius = planeHaloR * (0.95f + 0.15f * sin(flightT * PI).toFloat()),
+                    center = Offset.Zero,
+                    alpha = planeAlpha * 0.75f
+                )
+                // Pulsing afterburner thruster bloom
+                translate(-s * 0.55f, 0f) {
+                    drawCircle(
+                        brush = thrusterBrush,
+                        radius = thrusterR * flicker,
+                        center = Offset.Zero,
+                        alpha = planeAlpha * 0.92f
+                    )
+                }
+                // Crisp 3-facet paper plane
+                upperPath.reset()
+                upperPath.moveTo(s * 1.24f, 0f)
+                upperPath.lineTo(-s * 0.92f, -s * 0.74f)
+                upperPath.lineTo(-s * 0.30f, -s * 0.04f)
+                upperPath.close()
+
+                lowerPath.reset()
+                lowerPath.moveTo(s * 1.24f, 0f)
+                lowerPath.lineTo(-s * 0.30f, s * 0.14f)
+                lowerPath.lineTo(-s * 0.92f, s * 0.74f)
+                lowerPath.close()
+
+                creasePath.reset()
+                creasePath.moveTo(s * 1.24f, 0f)
+                creasePath.lineTo(-s * 0.30f, -s * 0.04f)
+                creasePath.lineTo(-s * 0.52f, s * 0.30f)
+                creasePath.close()
+
+                drawPath(upperPath, color = bright.copy(alpha = planeAlpha))
+                drawPath(lowerPath, color = primary.copy(alpha = planeAlpha))
+                drawPath(creasePath, color = creaseColor.copy(alpha = planeAlpha * 0.82f))
+            }
+        }
+    }
+}
+
+private fun quadPoint(p0: Offset, p1: Offset, p2: Offset, t: Float): Offset {
+    val inv = 1f - t
+    return Offset(
+        x = inv * inv * p0.x + 2f * inv * t * p1.x + t * t * p2.x,
+        y = inv * inv * p0.y + 2f * inv * t * p1.y + t * t * p2.y
+    )
+}

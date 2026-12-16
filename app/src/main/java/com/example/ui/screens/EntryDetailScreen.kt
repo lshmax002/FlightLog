@@ -1,0 +1,532 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.domain.DateTimeUtils
+import com.example.ui.components.AnimatedFavoriteStarButton
+import com.example.ui.components.AppIcons
+import com.example.model.FlightEntry
+import com.example.ui.components.AvionicsCard
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.IntensityDots
+import com.example.ui.components.MoodBadge
+import com.example.ui.components.TactileIconButton
+import com.example.ui.components.performConfirmHaptic
+import com.example.ui.components.performTapHaptic
+import com.example.ui.components.pressScale
+import com.example.ui.components.staggeredEntrance
+import com.example.ui.theme.LocalFlightLogColors
+import com.example.ui.theme.MonoHeroTimerStyle
+import com.example.ui.theme.MonoReadoutStyle
+
+@Composable
+fun EntryDetailScreen(
+    entry: FlightEntry?,
+    intervalMillis: Long?,
+    isMutating: Boolean,
+    onBack: () -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onEditClick: (FlightEntry) -> Unit,
+    onDeleteConfirm: (String) -> Unit
+) {
+    BackHandler(onBack = onBack)
+    val view = LocalView.current
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var isDeleting by remember { mutableStateOf(false) }
+    var lastEntry by remember { mutableStateOf(entry) }
+    if (entry != null) {
+        lastEntry = entry
+    }
+    LaunchedEffect(isMutating, entry) {
+        if (!isMutating && entry != null && isDeleting) {
+            isDeleting = false
+        }
+    }
+    val displayEntry = entry ?: if (isDeleting) lastEntry else null
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Top bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 680.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TactileIconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("detail_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.cd_back)
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = stringResource(R.string.detail_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            if (displayEntry != null) {
+                AnimatedFavoriteStarButton(
+                    isFavorite = displayEntry.isFavorite,
+                    contentDescription = stringResource(
+                        if (displayEntry.isFavorite) R.string.cd_favorite_remove else R.string.cd_favorite_add
+                    ),
+                    onClick = { onToggleFavorite(displayEntry.id) },
+                    enabled = !isMutating && !isDeleting,
+                    iconSize = 23.dp,
+                    inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("detail_favorite_button")
+                )
+                TactileIconButton(
+                    onClick = { showDeleteDialog = true },
+                    enabled = !isMutating && !isDeleting,
+                    modifier = Modifier.testTag("detail_delete_icon")
+                ) {
+                    Icon(
+                        imageVector = AppIcons.DeleteOutline,
+                        contentDescription = stringResource(R.string.detail_delete),
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+
+        if (displayEntry == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                EmptyStateCard(
+                    title = stringResource(R.string.detail_not_found),
+                    subtitle = "",
+                    actionLabel = stringResource(R.string.cd_back),
+                    onActionClick = onBack,
+                    modifier = Modifier.widthIn(max = 400.dp)
+                )
+            }
+            return
+        }
+        val activeEntry = displayEntry
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 680.dp)
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Hero timestamp card
+            val heroPrimary = MaterialTheme.colorScheme.primary
+            val heroSecondary = MaterialTheme.colorScheme.secondary
+            val infinite = rememberInfiniteTransition(label = "detail_hero_bob")
+            val bobState = infinite.animateFloat(
+                initialValue = -1f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(2_200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                label = "detail_plane_bob"
+            )
+            AvionicsCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredEntrance(0),
+                cornerRadius = 24.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(22.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .drawWithCache {
+                                val auraR = (size.maxDimension * 0.78f).coerceAtLeast(1f)
+                                val auraBrush = Brush.radialGradient(
+                                    colors = listOf(heroPrimary.copy(alpha = 0.28f), heroSecondary.copy(alpha = 0.08f), Color.Transparent),
+                                    center = Offset(size.width / 2f, size.height / 2f),
+                                    radius = auraR
+                                )
+                                onDrawBehind {
+                                    val pulse = 0.88f + 0.12f * ((bobState.value + 1f) * 0.5f)
+                                    drawCircle(brush = auraBrush, radius = auraR * pulse, alpha = pulse)
+                                }
+                            }
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(26.dp)
+                                .graphicsLayer {
+                                    translationY = bobState.value * 3.dp.toPx()
+                                    rotationZ = -35f
+                                },
+                            tint = heroPrimary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column {
+                        Text(
+                            text = DateTimeUtils.formatTime(activeEntry.occurredAtMillis),
+                            style = MonoHeroTimerStyle,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = DateTimeUtils.formatFullDateWithWeekday(activeEntry.occurredAtMillis),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // 2x2 metric grid
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredEntrance(1),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                DetailMetricTile(
+                    icon = AppIcons.Timeline,
+                    label = stringResource(R.string.detail_interval_label),
+                    value = if (intervalMillis != null) DateTimeUtils.formatIntervalCompact(intervalMillis)
+                    else stringResource(R.string.counter_first_record),
+                    modifier = Modifier.weight(1f)
+                )
+                DetailMetricTile(
+                    icon = AppIcons.Schedule,
+                    label = stringResource(R.string.detail_duration_label),
+                    value = activeEntry.durationMinutes?.let { stringResource(R.string.history_duration_value, it) }
+                        ?: stringResource(R.string.detail_unset),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredEntrance(2),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AvionicsCard(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = stringResource(R.string.detail_mood_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val mood = activeEntry.moodTag
+                        if (mood != null) {
+                            MoodBadge(mood = mood)
+                        } else {
+                            Text(
+                                text = stringResource(R.string.detail_unset),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = LocalFlightLogColors.current.mutedText
+                            )
+                        }
+                    }
+                }
+
+                AvionicsCard(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Speed,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.tertiary
+                            )
+                            Text(
+                                text = stringResource(R.string.detail_intensity_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val intensity = activeEntry.intensity
+                        if (intensity != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "$intensity / 5",
+                                    style = MonoReadoutStyle,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                IntensityDots(intensity = intensity)
+                            }
+                        } else {
+                            Text(
+                                text = stringResource(R.string.detail_unset),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = LocalFlightLogColors.current.mutedText
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Note card
+            AvionicsCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredEntrance(3)
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Text(
+                        text = stringResource(R.string.detail_note_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val note = activeEntry.note?.trim().orEmpty()
+                    Text(
+                        text = note.ifEmpty { stringResource(R.string.detail_note_empty) },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (note.isNotEmpty()) MaterialTheme.colorScheme.onSurface
+                        else LocalFlightLogColors.current.mutedText
+                    )
+                }
+            }
+
+            // Audit timestamps
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredEntrance(4)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.detail_created_at, DateTimeUtils.formatDateTimeCompact(activeEntry.createdAtMillis)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LocalFlightLogColors.current.mutedText
+                )
+                Text(
+                    text = stringResource(R.string.detail_updated_at, DateTimeUtils.formatDateTimeCompact(activeEntry.updatedAtMillis)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LocalFlightLogColors.current.mutedText
+                )
+            }
+        }
+
+        // Bottom action buttons
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 680.dp)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val deleteInteraction = remember { MutableInteractionSource() }
+            OutlinedButton(
+                onClick = {
+                    view.performTapHaptic()
+                    showDeleteDialog = true
+                },
+                enabled = !isMutating && !isDeleting,
+                interactionSource = deleteInteraction,
+                modifier = Modifier
+                    .weight(0.9f)
+                    .height(50.dp)
+                    .pressScale(deleteInteraction, pressedScale = 0.96f)
+                    .testTag("detail_delete_button"),
+                shape = RoundedCornerShape(15.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) {
+                Icon(
+                    imageVector = AppIcons.DeleteOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.detail_delete))
+            }
+            val editInteraction = remember { MutableInteractionSource() }
+            Button(
+                onClick = {
+                    view.performTapHaptic()
+                    onEditClick(activeEntry)
+                },
+                enabled = !isMutating && !isDeleting,
+                interactionSource = editInteraction,
+                modifier = Modifier
+                    .weight(1.4f)
+                    .height(50.dp)
+                    .pressScale(editInteraction, pressedScale = 0.96f)
+                    .testTag("detail_edit_button"),
+                shape = RoundedCornerShape(15.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.detail_edit),
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+
+    val targetForDelete = displayEntry
+    if (showDeleteDialog && !isDeleting && targetForDelete != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text(stringResource(R.string.detail_delete_title)) },
+            text = { Text(stringResource(R.string.detail_delete_message)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        view.performConfirmHaptic()
+                        showDeleteDialog = false
+                        isDeleting = true
+                        onDeleteConfirm(targetForDelete.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_delete_button")
+                ) {
+                    Text(stringResource(R.string.detail_delete_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        view.performTapHaptic()
+                        showDeleteDialog = false
+                    }
+                ) {
+                    Text(stringResource(R.string.detail_cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DetailMetricTile(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    AvionicsCard(modifier = modifier) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}

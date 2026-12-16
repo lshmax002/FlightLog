@@ -1,0 +1,1469 @@
+package com.example.ui.screens
+
+import android.os.SystemClock
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.example.ui.components.AppIcons
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.R
+import com.example.data.CryptoManager
+import com.example.data.CryptoSecurityProfile
+import com.example.data.PreferencesRepository
+import com.example.model.DurationReferenceGroup
+import com.example.model.EntryConstraints
+import com.example.model.ThemeMode
+import com.example.model.UserPreferences
+import com.example.ui.components.AvionicsCard
+import com.example.ui.components.FlightMotion
+import com.example.ui.components.PinPadContent
+import com.example.ui.components.TactileIconButton
+import com.example.ui.components.performConfirmHaptic
+import com.example.ui.components.performRejectHaptic
+import com.example.ui.components.performTapHaptic
+import com.example.ui.components.performTickHaptic
+import com.example.ui.components.pressScale
+import com.example.ui.theme.LocalFlightLogColors
+import com.example.ui.theme.MonoReadoutStyle
+import com.example.widget.FlightWidgetUpdater
+import com.example.widget.PinRequestResult
+import com.example.widget.WidgetSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val SECURITY_BADGES = listOf(
+    R.string.settings_badge_no_net,
+    R.string.settings_badge_no_perm,
+    R.string.settings_badge_no_gms,
+    R.string.settings_badge_no_backup
+)
+
+private val WIDGET_PIN_ROWS = listOf(
+    listOf(
+        WidgetSize.W2X1 to R.string.settings_widget_pin_2x1,
+        WidgetSize.W4X1 to R.string.settings_widget_pin_4x1
+    ),
+    listOf(
+        WidgetSize.W2X2 to R.string.settings_widget_pin_2x2,
+        WidgetSize.W4X2 to R.string.settings_widget_pin_4x2
+    )
+)
+
+private fun widgetLabelResFor(size: WidgetSize): Int = when (size) {
+    WidgetSize.W2X1 -> R.string.settings_widget_pin_2x1
+    WidgetSize.W4X1 -> R.string.settings_widget_pin_4x1
+    WidgetSize.W2X2 -> R.string.settings_widget_pin_2x2
+    WidgetSize.W4X2 -> R.string.settings_widget_pin_4x2
+}
+
+private val THEME_MODE_OPTIONS = listOf(
+    ThemeMode.DARK to R.string.settings_theme_dark,
+    ThemeMode.LIGHT to R.string.settings_theme_light,
+    ThemeMode.SYSTEM to R.string.settings_theme_system
+)
+
+private enum class PinDialogMode {
+    ENABLE,
+    CHANGE,
+    DISABLE
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    preferences: UserPreferences,
+    isMutating: Boolean,
+    onBack: () -> Unit,
+    onNicknameChange: (String) -> Unit,
+    onReferenceGroupChange: (DurationReferenceGroup) -> Unit,
+    onThemeChange: (ThemeMode) -> Unit,
+    onWeeklyGoalChange: (Int) -> Unit,
+    onQuietGoalChange: (Int) -> Unit,
+    onScreenSecureChange: (Boolean) -> Unit,
+    onWidgetHideNumbersChange: (Boolean) -> Unit,
+    onVerifyPin: suspend (String) -> Boolean,
+    onSavePin: (String) -> Unit,
+    onDisablePin: () -> Unit,
+    onLockNow: () -> Unit,
+    onEnableShieldNow: () -> Unit,
+    onClearAllEntries: () -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val view = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val canPinWidget = remember(context) { FlightWidgetUpdater.isPinSupported(context) }
+    val isVivo = remember { FlightWidgetUpdater.isVivoOrIqoo() }
+    val currentOnShowMessage by rememberUpdatedState(onShowMessage)
+
+    val securityProfile by produceState<CryptoSecurityProfile?>(initialValue = null, context) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { CryptoManager.securityProfile(context) }.getOrNull()
+        }
+    }
+
+    var pinDialogMode by remember { mutableStateOf<PinDialogMode?>(null) }
+    var showNicknameDialog by remember { mutableStateOf(false) }
+    var showRefGroupDialog by remember { mutableStateOf(false) }
+    var showClearAllDialog by remember { mutableStateOf(false) }
+    var showPinGuide by remember { mutableStateOf(false) }
+    var lastPausedAtMs by remember { mutableLongStateOf(0L) }
+    var lastPinnedAtMs by remember { mutableLongStateOf(0L) }
+    var lastPinRequestAtMs by remember { mutableLongStateOf(0L) }
+    var pendingOemLabel by remember { mutableStateOf<String?>(null) }
+    var pinCheckJob by remember { mutableStateOf<Job?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                lastPausedAtMs = SystemClock.elapsedRealtime()
+                val oemLabel = pendingOemLabel
+                if (oemLabel != null) {
+                    pendingOemLabel = null
+                    currentOnShowMessage(context.getString(R.string.settings_widget_pin_requested, oemLabel))
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            pinCheckJob?.cancel()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        FlightWidgetUpdater.pinConfirmedEvents.collect { pinnedSize ->
+            val now = SystemClock.elapsedRealtime()
+            lastPinnedAtMs = now
+            pendingOemLabel = null
+            showPinGuide = false
+            if (lastPinRequestAtMs > 0L && now - lastPinRequestAtMs in 0L..60_000L) {
+                lastPinRequestAtMs = 0L
+                val pinnedLabel = context.getString(widgetLabelResFor(pinnedSize))
+                currentOnShowMessage(context.getString(R.string.settings_widget_pin_confirmed, pinnedLabel))
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 680.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TactileIconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("settings_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.cd_back)
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = stringResource(R.string.settings_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 680.dp)
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            // Offline encryption & privacy guarantee card
+            val shieldSecondary = MaterialTheme.colorScheme.secondary
+            val shieldInfinite = rememberInfiniteTransition(label = "shield_halo")
+            val shieldPulseState = shieldInfinite.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(2_400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                label = "shield_pulse"
+            )
+            val tierLabel = stringResource(
+                if (securityProfile?.isStrongBoxBacked == true) R.string.settings_security_tier_strongbox
+                else R.string.settings_security_tier_tee
+            )
+            val allBadges = remember(securityProfile) {
+                buildList {
+                    val prof = securityProfile
+                    if (prof != null) {
+                        add(
+                            if (prof.isStrongBoxBacked) R.string.settings_badge_strongbox
+                            else R.string.settings_badge_tee
+                        )
+                        add(
+                            if (prof.usesChaChaCascade) R.string.settings_badge_chacha_aes
+                            else R.string.settings_badge_dual_aes
+                        )
+                    }
+                    add(R.string.settings_badge_padding)
+                    add(R.string.settings_badge_pin_kdf)
+                    addAll(SECURITY_BADGES)
+                }
+            }
+            SettingsSection(title = stringResource(R.string.settings_security_section)) {
+                AvionicsCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    borderColor = shieldSecondary.copy(alpha = 0.35f)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .drawWithCache {
+                                        val maxR = (size.maxDimension * 0.78f).coerceAtLeast(1f)
+                                        val center = Offset(size.width / 2f, size.height / 2f)
+                                        val haloBrush = Brush.radialGradient(
+                                            colors = listOf(shieldSecondary.copy(alpha = 0.32f), Color.Transparent),
+                                            center = center,
+                                            radius = maxR
+                                        )
+                                        onDrawBehind {
+                                            val p = shieldPulseState.value
+                                            val r = maxR * (0.78f + 0.26f * p)
+                                            drawCircle(
+                                                brush = haloBrush,
+                                                radius = r,
+                                                center = center,
+                                                alpha = 0.55f + 0.45f * (1f - p)
+                                            )
+                                        }
+                                    }
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.EnhancedEncryption,
+                                    contentDescription = null,
+                                    tint = shieldSecondary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.settings_security_headline_dual),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = stringResource(R.string.settings_security_sub_fmt, tierLabel),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            allBadges.forEach { badgeRes ->
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                                    border = BorderStroke(1.dp, shieldSecondary.copy(alpha = 0.28f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.VerifiedUser,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(12.dp),
+                                            tint = shieldSecondary
+                                        )
+                                        Text(
+                                            text = stringResource(badgeRes),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Profile nickname & duration reference group
+            SettingsSection(title = stringResource(R.string.settings_profile_section)) {
+                AvionicsCard(modifier = Modifier.fillMaxWidth()) {
+                    val nicknameValue = preferences.nickname.trim().ifEmpty {
+                        stringResource(R.string.settings_nickname_unset)
+                    }
+                    ClickableSettingRow(
+                        icon = Icons.Rounded.Person,
+                        title = stringResource(R.string.settings_nickname_title),
+                        subtitle = nicknameValue,
+                        onClick = { showNicknameDialog = true },
+                        modifier = Modifier.testTag("settings_nickname_row")
+                    )
+                    HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
+                    val groupLabel = stringResource(preferences.referenceGroup.labelRes)
+                    val rangeBadge = stringResource(R.string.ref_group_range_badge)
+                    ClickableSettingRow(
+                        icon = AppIcons.Public,
+                        title = stringResource(R.string.settings_ref_group_title),
+                        subtitle = "$groupLabel · $rangeBadge",
+                        onClick = { showRefGroupDialog = true },
+                        modifier = Modifier.testTag("settings_ref_group_row")
+                    )
+                }
+            }
+
+            // Home screen widgets
+            SettingsSection(title = stringResource(R.string.settings_widgets_section)) {
+                AvionicsCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = stringResource(
+                                if (canPinWidget) R.string.settings_widgets_desc
+                                else R.string.settings_widgets_manual_hint
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (canPinWidget) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            WIDGET_PIN_ROWS.forEachIndexed { rowIdx, pair ->
+                                if (rowIdx > 0) Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    pair.forEach { (size, labelRes) ->
+                                        val label = stringResource(labelRes)
+                                        val interactionSource = remember { MutableInteractionSource() }
+                                        Surface(
+                                            onClick = {
+                                                view.performTapHaptic()
+                                                pinCheckJob?.cancel()
+                                                pendingOemLabel = null
+                                                val result = FlightWidgetUpdater.requestPin(
+                                                    context = context,
+                                                    size = size,
+                                                    hideNumbers = preferences.widgetHideNumbers
+                                                )
+                                                when (result) {
+                                                    PinRequestResult.UNSUPPORTED -> {
+                                                        showPinGuide = true
+                                                    }
+                                                    PinRequestResult.REQUESTED,
+                                                    PinRequestResult.REQUESTED_OEM_MAY_BLOCK -> {
+                                                        val reqAt = SystemClock.elapsedRealtime()
+                                                        lastPinRequestAtMs = reqAt
+                                                        val mayBlock = result == PinRequestResult.REQUESTED_OEM_MAY_BLOCK
+                                                        if (mayBlock) {
+                                                            pendingOemLabel = label
+                                                        } else {
+                                                            onShowMessage(
+                                                                context.getString(R.string.settings_widget_pin_requested, label)
+                                                            )
+                                                        }
+                                                        pinCheckJob = scope.launch {
+                                                            delay(if (mayBlock) 900L else 1500L)
+                                                            if (lastPausedAtMs < reqAt && lastPinnedAtMs < reqAt) {
+                                                                pendingOemLabel = null
+                                                                showPinGuide = true
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            interactionSource = interactionSource,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .pressScale(interactionSource)
+                                                .testTag("pin_widget_${size.name.lowercase()}"),
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier.padding(horizontal = 10.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = AppIcons.Widgets,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp),
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        TextButton(
+                            onClick = {
+                                view.performTapHaptic()
+                                showPinGuide = true
+                            },
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .testTag("widget_pin_help_button")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_widget_pin_help_button),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Privacy controls
+            SettingsSection(title = stringResource(R.string.settings_privacy_section)) {
+                AvionicsCard(modifier = Modifier.fillMaxWidth()) {
+                    SwitchSettingRow(
+                        icon = AppIcons.Security,
+                        title = stringResource(R.string.settings_screen_secure_title),
+                        subtitle = stringResource(R.string.settings_screen_secure_desc),
+                        checked = preferences.screenSecure,
+                        onCheckedChange = onScreenSecureChange,
+                        testTag = "switch_screen_secure"
+                    )
+                    HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
+                    SwitchSettingRow(
+                        icon = AppIcons.Widgets,
+                        title = stringResource(R.string.widget_hide_numbers_title),
+                        subtitle = stringResource(R.string.widget_hide_numbers_desc),
+                        checked = preferences.widgetHideNumbers,
+                        onCheckedChange = onWidgetHideNumbersChange,
+                        testTag = "switch_widget_hide_numbers"
+                    )
+                    HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
+                    SwitchSettingRow(
+                        icon = Icons.Rounded.Lock,
+                        title = stringResource(R.string.settings_pin_lock_title),
+                        subtitle = stringResource(R.string.settings_pin_lock_desc),
+                        checked = preferences.pinEnabled,
+                        onCheckedChange = { wantEnable ->
+                            pinDialogMode = if (wantEnable) PinDialogMode.ENABLE else PinDialogMode.DISABLE
+                        },
+                        testTag = "switch_pin_lock"
+                    )
+                    AnimatedVisibility(
+                        visible = preferences.pinEnabled,
+                        enter = expandVertically(tween(260, easing = FlightMotion.EmphasizedDecelerate)) + fadeIn(tween(200)),
+                        exit = shrinkVertically(tween(200)) + fadeOut(tween(150))
+                    ) {
+                        Column {
+                            HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
+                            ClickableSettingRow(
+                                icon = AppIcons.Key,
+                                title = stringResource(R.string.settings_pin_change),
+                                onClick = { pinDialogMode = PinDialogMode.CHANGE }
+                            )
+                            HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
+                            ClickableSettingRow(
+                                icon = AppIcons.PhonelinkLock,
+                                title = stringResource(R.string.settings_pin_lock_now),
+                                onClick = onLockNow
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
+                    ClickableSettingRow(
+                        icon = AppIcons.VisibilityOff,
+                        title = stringResource(R.string.settings_shield_now),
+                        onClick = onEnableShieldNow
+                    )
+                }
+            }
+
+            // Goals
+            SettingsSection(title = stringResource(R.string.settings_goals_section)) {
+                AvionicsCard(modifier = Modifier.fillMaxWidth()) {
+                    StepperSettingRow(
+                        title = stringResource(R.string.settings_weekly_goal_title),
+                        numericValue = preferences.weeklyGoal,
+                        valueText = if (preferences.weeklyGoal == 0) {
+                            stringResource(R.string.settings_weekly_goal_off)
+                        } else {
+                            stringResource(R.string.settings_weekly_goal_value, preferences.weeklyGoal)
+                        },
+                        canDecrease = preferences.weeklyGoal > 0,
+                        canIncrease = preferences.weeklyGoal < EntryConstraints.MAX_WEEKLY_GOAL,
+                        onDecrease = { onWeeklyGoalChange(preferences.weeklyGoal - 1) },
+                        onIncrease = { onWeeklyGoalChange(preferences.weeklyGoal + 1) }
+                    )
+                    HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
+                    StepperSettingRow(
+                        title = stringResource(R.string.settings_quiet_goal_title),
+                        numericValue = preferences.quietGoalDays,
+                        valueText = if (preferences.quietGoalDays == 0) {
+                            stringResource(R.string.settings_weekly_goal_off)
+                        } else {
+                            stringResource(R.string.settings_quiet_goal_value, preferences.quietGoalDays)
+                        },
+                        canDecrease = preferences.quietGoalDays > 0,
+                        canIncrease = preferences.quietGoalDays < EntryConstraints.MAX_QUIET_GOAL_DAYS,
+                        onDecrease = { onQuietGoalChange(preferences.quietGoalDays - 1) },
+                        onIncrease = { onQuietGoalChange(preferences.quietGoalDays + 1) }
+                    )
+                }
+            }
+
+            // Appearance
+            SettingsSection(title = stringResource(R.string.settings_appearance_section)) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    THEME_MODE_OPTIONS.forEachIndexed { idx, (mode, labelRes) ->
+                        SegmentedButton(
+                            selected = preferences.themeMode == mode,
+                            onClick = {
+                                view.performTickHaptic()
+                                onThemeChange(mode)
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = THEME_MODE_OPTIONS.size),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                inactiveContainerColor = MaterialTheme.colorScheme.surface
+                            )
+                        ) {
+                            Text(text = stringResource(labelRes), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+
+            // About & danger action
+            SettingsSection(title = stringResource(R.string.settings_about_section)) {
+                AvionicsCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_about_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        val clearInteraction = remember { MutableInteractionSource() }
+                        OutlinedButton(
+                            onClick = {
+                                view.performTapHaptic()
+                                showClearAllDialog = true
+                            },
+                            enabled = !isMutating,
+                            interactionSource = clearInteraction,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .pressScale(clearInteraction, pressedScale = 0.97f)
+                                .testTag("clear_all_entries_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.DeleteForever,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.settings_clear_all_button))
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+
+    val activePinMode = pinDialogMode
+    if (activePinMode != null) {
+        PinManageDialog(
+            mode = activePinMode,
+            onVerifyCurrent = onVerifyPin,
+            onDismiss = { pinDialogMode = null },
+            onPinSaved = { pin ->
+                onSavePin(pin)
+                pinDialogMode = null
+            },
+            onPinDisabled = {
+                onDisablePin()
+                pinDialogMode = null
+            }
+        )
+    }
+
+    if (showPinGuide) {
+        WidgetPinGuideDialog(
+            isVivo = isVivo,
+            onOpenSettings = {
+                if (!FlightWidgetUpdater.openAppDetailsSettings(context)) {
+                    onShowMessage(context.getString(R.string.settings_widget_guide_open_failed))
+                }
+            },
+            onDismiss = { showPinGuide = false }
+        )
+    }
+
+    if (showNicknameDialog) {
+        NicknameEditDialog(
+            initialNickname = preferences.nickname,
+            onDismiss = { showNicknameDialog = false },
+            onSave = { raw ->
+                val clean = PreferencesRepository.sanitizeNickname(raw)
+                onNicknameChange(clean)
+                showNicknameDialog = false
+                if (clean.isNotEmpty()) {
+                    onShowMessage(context.getString(R.string.settings_nickname_saved, clean))
+                } else {
+                    onShowMessage(context.getString(R.string.settings_nickname_cleared))
+                }
+            }
+        )
+    }
+
+    if (showRefGroupDialog) {
+        ReferenceGroupDialog(
+            selected = preferences.referenceGroup,
+            onSelect = { group ->
+                onReferenceGroupChange(group)
+                showRefGroupDialog = false
+                onShowMessage(
+                    context.getString(
+                        R.string.settings_ref_group_saved,
+                        context.getString(group.labelRes)
+                    )
+                )
+            },
+            onDismiss = { showRefGroupDialog = false }
+        )
+    }
+
+    if (showClearAllDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearAllDialog = false },
+            title = { Text(stringResource(R.string.settings_clear_all_title)) },
+            text = { Text(stringResource(R.string.settings_clear_all_message)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        view.performConfirmHaptic()
+                        showClearAllDialog = false
+                        onClearAllEntries()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_clear_all_button")
+                ) {
+                    Text(stringResource(R.string.settings_clear_all_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        view.performTapHaptic()
+                        showClearAllDialog = false
+                    }
+                ) {
+                    Text(stringResource(R.string.detail_cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        content()
+    }
+}
+
+@Composable
+private fun StepperSettingRow(
+    title: String,
+    numericValue: Int,
+    valueText: String,
+    canDecrease: Boolean,
+    canIncrease: Boolean,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+            AnimatedContent(
+                targetState = numericValue to valueText,
+                transitionSpec = {
+                    val dir = if (targetState.first >= initialState.first) -1 else 1
+                    (slideInVertically(tween(200, easing = FlightMotion.EmphasizedDecelerate)) { -dir * it / 2 } +
+                        fadeIn(tween(180))) togetherWith
+                        (slideOutVertically(tween(140)) { dir * it / 2 } + fadeOut(tween(120))) using
+                        SizeTransform(clip = false)
+                },
+                contentKey = { it.first },
+                label = "stepper_$title"
+            ) { (_, text) ->
+                Text(
+                    text = text,
+                    style = MonoReadoutStyle,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        TactileIconButton(
+            onClick = onDecrease,
+            enabled = canDecrease,
+            hapticTick = true
+        ) {
+            Icon(
+                imageVector = AppIcons.Remove,
+                contentDescription = stringResource(R.string.cd_decrease)
+            )
+        }
+        TactileIconButton(
+            onClick = onIncrease,
+            enabled = canIncrease,
+            hapticTick = true
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = stringResource(R.string.cd_increase)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwitchSettingRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    val view = LocalView.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                view.performTickHaptic()
+                onCheckedChange(!checked)
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.primary
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = {
+                view.performTickHaptic()
+                onCheckedChange(it)
+            }
+        )
+    }
+}
+
+@Composable
+private fun ClickableSettingRow(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null
+) {
+    val view = LocalView.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable {
+                view.performTapHaptic()
+                onClick()
+            }
+            .padding(horizontal = 16.dp, vertical = if (subtitle != null) 13.dp else 15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.primary
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge
+            )
+            if (subtitle != null) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = LocalFlightLogColors.current.mutedText
+        )
+    }
+}
+
+private enum class PinManageStep {
+    VERIFY_CURRENT,
+    ENTER_NEW,
+    CONFIRM_NEW
+}
+
+@Composable
+private fun PinManageDialog(
+    mode: PinDialogMode,
+    onVerifyCurrent: suspend (String) -> Boolean,
+    onDismiss: () -> Unit,
+    onPinSaved: (String) -> Unit,
+    onPinDisabled: () -> Unit
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+
+    var step by remember(mode) {
+        mutableStateOf(
+            when (mode) {
+                PinDialogMode.ENABLE -> PinManageStep.ENTER_NEW
+                PinDialogMode.CHANGE, PinDialogMode.DISABLE -> PinManageStep.VERIFY_CURRENT
+            }
+        )
+    }
+    var firstPin by remember(mode) { mutableStateOf<String?>(null) }
+    var errorText by remember(mode) { mutableStateOf<String?>(null) }
+    var resetKey by remember(mode) { mutableIntStateOf(0) }
+    var errorShakeKey by remember(mode) { mutableIntStateOf(0) }
+    var isSuccess by remember(mode) { mutableStateOf(false) }
+    var isRejecting by remember(mode) { mutableStateOf(false) }
+    var isVerifying by remember(mode) { mutableStateOf(false) }
+    var rejectJob by remember(mode) { mutableStateOf<Job?>(null) }
+
+    val wrongCurrentMsg = stringResource(R.string.settings_pin_verify_wrong)
+    val mismatchMsg = stringResource(R.string.settings_pin_mismatch)
+
+    val stepLabel = when (mode) {
+        PinDialogMode.ENABLE -> stringResource(
+            R.string.settings_pin_step_fmt,
+            if (step == PinManageStep.ENTER_NEW) 1 else 2,
+            2
+        )
+        PinDialogMode.CHANGE -> stringResource(
+            R.string.settings_pin_step_fmt,
+            when (step) {
+                PinManageStep.VERIFY_CURRENT -> 1
+                PinManageStep.ENTER_NEW -> 2
+                PinManageStep.CONFIRM_NEW -> 3
+            },
+            3
+        )
+        PinDialogMode.DISABLE -> null
+    }
+
+    val titleRes = when (step) {
+        PinManageStep.VERIFY_CURRENT -> if (mode == PinDialogMode.DISABLE) {
+            R.string.settings_pin_verify_disable_title
+        } else {
+            R.string.settings_pin_verify_current_title
+        }
+        PinManageStep.ENTER_NEW -> R.string.settings_pin_set_title
+        PinManageStep.CONFIRM_NEW -> R.string.settings_pin_confirm_title
+    }
+    val subtitleRes = when (step) {
+        PinManageStep.VERIFY_CURRENT -> R.string.settings_pin_verify_subtitle
+        PinManageStep.ENTER_NEW -> R.string.settings_pin_set_subtitle
+        PinManageStep.CONFIRM_NEW -> R.string.settings_pin_confirm_subtitle
+    }
+
+    fun triggerReject(message: String, resetToEnterNew: Boolean = false) {
+        isRejecting = true
+        errorText = message
+        errorShakeKey += 1
+        view.performRejectHaptic()
+        rejectJob?.cancel()
+        rejectJob = scope.launch {
+            delay(260L)
+            if (resetToEnterNew) {
+                firstPin = null
+                step = PinManageStep.ENTER_NEW
+            }
+            resetKey += 1
+            isRejecting = false
+        }
+    }
+
+    Dialog(
+        onDismissRequest = { if (!isSuccess && !isVerifying) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 396.dp)
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            shape = RoundedCornerShape(30.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, LocalFlightLogColors.current.hairlineBorder),
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                PinPadContent(
+                    title = stringResource(titleRes),
+                    subtitle = stringResource(subtitleRes),
+                    errorText = errorText,
+                    resetKey = resetKey,
+                    errorShakeKey = errorShakeKey,
+                    isSuccess = isSuccess,
+                    isBusy = isRejecting || isVerifying,
+                    stepLabel = stepLabel,
+                    compact = true,
+                    onDigitChanged = {
+                        if (errorText != null) errorText = null
+                    },
+                    onPinComplete = { entered ->
+                        if (isSuccess || isRejecting || isVerifying) return@PinPadContent
+                        when (step) {
+                            PinManageStep.VERIFY_CURRENT -> {
+                                isVerifying = true
+                                scope.launch {
+                                    val ok = runCatching { onVerifyCurrent(entered) }.getOrDefault(false)
+                                    isVerifying = false
+                                    if (ok) {
+                                        errorText = null
+                                        if (mode == PinDialogMode.DISABLE) {
+                                            isSuccess = true
+                                            view.performConfirmHaptic()
+                                            delay(260L)
+                                            onPinDisabled()
+                                        } else {
+                                            view.performTickHaptic()
+                                            step = PinManageStep.ENTER_NEW
+                                            resetKey += 1
+                                        }
+                                    } else {
+                                        triggerReject(wrongCurrentMsg)
+                                    }
+                                }
+                            }
+                            PinManageStep.ENTER_NEW -> {
+                                view.performTickHaptic()
+                                firstPin = entered
+                                errorText = null
+                                step = PinManageStep.CONFIRM_NEW
+                                resetKey += 1
+                            }
+                            PinManageStep.CONFIRM_NEW -> {
+                                if (firstPin == entered) {
+                                    isSuccess = true
+                                    errorText = null
+                                    view.performConfirmHaptic()
+                                    scope.launch {
+                                        delay(280L)
+                                        onPinSaved(entered)
+                                    }
+                                } else {
+                                    triggerReject(mismatchMsg, resetToEnterNew = true)
+                                }
+                            }
+                        }
+                    }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                TextButton(
+                    onClick = {
+                        view.performTapHaptic()
+                        onDismiss()
+                    },
+                    enabled = !isSuccess && !isVerifying,
+                    modifier = Modifier.testTag("pin_dialog_cancel_button")
+                ) {
+                    Text(stringResource(R.string.detail_cancel))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetPinGuideDialog(
+    isVivo: Boolean,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val view = LocalView.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = AppIcons.Widgets,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(
+                    if (isVivo) R.string.settings_widget_guide_title_vivo
+                    else R.string.settings_widget_guide_title_generic
+                )
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(
+                        if (isVivo) R.string.settings_widget_guide_intro_vivo
+                        else R.string.settings_widget_guide_intro_generic
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (isVivo) {
+                    Text(
+                        text = stringResource(R.string.settings_widget_guide_step1_vivo),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_widget_guide_step2_vivo),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_widget_guide_step3_vivo),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.settings_widget_guide_step1_generic),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_widget_guide_step2_generic),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (isVivo) {
+                Button(
+                    onClick = {
+                        view.performTapHaptic()
+                        onDismiss()
+                        onOpenSettings()
+                    },
+                    modifier = Modifier.testTag("widget_guide_open_settings")
+                ) {
+                    Text(stringResource(R.string.settings_widget_guide_open_settings))
+                }
+            } else {
+                Button(
+                    onClick = {
+                        view.performTapHaptic()
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag("widget_guide_got_it")
+                ) {
+                    Text(stringResource(R.string.settings_widget_guide_got_it))
+                }
+            }
+        },
+        dismissButton = if (isVivo) {
+            {
+                TextButton(
+                    onClick = {
+                        view.performTapHaptic()
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag("widget_guide_got_it")
+                ) {
+                    Text(stringResource(R.string.settings_widget_guide_got_it))
+                }
+            }
+        } else null
+    )
+}
+
+@Composable
+private fun NicknameEditDialog(
+    initialNickname: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    val view = LocalView.current
+    var draft by remember(initialNickname) { mutableStateOf(initialNickname) }
+    val submit = {
+        view.performConfirmHaptic()
+        onSave(draft)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Person,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = { Text(stringResource(R.string.settings_nickname_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { next ->
+                        draft = next.replace("\n", "").replace("\r", "")
+                            .take(EntryConstraints.MAX_NICKNAME_LENGTH)
+                    },
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.settings_nickname_dialog_hint),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    trailingIcon = if (draft.isNotEmpty()) {
+                        {
+                            TactileIconButton(
+                                onClick = { draft = "" },
+                                modifier = Modifier.testTag("nickname_dialog_clear")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.editor_clear)
+                                )
+                            }
+                        }
+                    } else null,
+                    supportingText = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Text(
+                                text = "${draft.length} / ${EntryConstraints.MAX_NICKNAME_LENGTH}",
+                                style = MonoReadoutStyle
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("nickname_dialog_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = submit,
+                modifier = Modifier.testTag("nickname_dialog_save")
+            ) {
+                Text(stringResource(R.string.editor_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    view.performTapHaptic()
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("nickname_dialog_cancel")
+            ) {
+                Text(stringResource(R.string.detail_cancel))
+            }
+        }
+    )
+}
+
+@Composable
+private fun ReferenceGroupDialog(
+    selected: DurationReferenceGroup,
+    onSelect: (DurationReferenceGroup) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val view = LocalView.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = AppIcons.Public,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = { Text(stringResource(R.string.settings_ref_group_dialog_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DurationReferenceGroup.entries.forEach { group ->
+                    val isSelected = group == selected
+                    Surface(
+                        onClick = {
+                            view.performTickHaptic()
+                            onSelect(group)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        } else {
+                            Color.Transparent
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            else LocalFlightLogColors.current.hairlineBorder
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ref_group_option_${group.name.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = {
+                                    view.performTickHaptic()
+                                    onSelect(group)
+                                }
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(top = 8.dp, end = 6.dp, bottom = 2.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(group.labelRes),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = stringResource(group.noteRes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, LocalFlightLogColors.current.hairlineBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_ref_group_disclaimer),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    view.performTapHaptic()
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("ref_group_dialog_close")
+            ) {
+                Text(stringResource(R.string.detail_cancel))
+            }
+        }
+    )
+}
