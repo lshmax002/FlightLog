@@ -203,7 +203,7 @@ fun EntryDetailScreen(
         ) {
             // Hero timestamp card & duration accurate to milliseconds at top
             val durMins = activeEntry.durationMinutes ?: 0
-            val durationMillisFormatted = String.format(Locale.US, "%02d:%02d.000", durMins / 60, durMins % 60)
+            val durationMillisFormatted = String.format(Locale.US, "%02d:%02d:00.000", durMins / 60, durMins % 60)
             
             val heroPrimary = MaterialTheme.colorScheme.primary
             val heroSecondary = MaterialTheme.colorScheme.secondary
@@ -310,8 +310,10 @@ fun EntryDetailScreen(
                         diff < 0 -> "$diff 分钟"
                         else -> "与上次持平"
                     }
-                } else {
+                } else if (previousEntry == null) {
                     "首次记录"
+                } else {
+                    "—"
                 }
             }
 
@@ -667,8 +669,12 @@ private fun DetailTimelineBox(
                     .drawWithCache {
                         val w = size.width
                         val h = size.height
+                        if (w <= 0.5f || h <= 0.5f) return@drawWithCache onDrawBehind {}
                         val barHeight = 12.dp.toPx()
                         val barTop = (h - barHeight) / 2f
+                        val laserHalfW = 24.dp.toPx()
+                        val dotOuterR = 7.dp.toPx()
+                        val dotInnerR = 4.dp.toPx()
 
                         val axisBrush = Brush.horizontalGradient(
                             colors = listOf(
@@ -677,6 +683,11 @@ private fun DetailTimelineBox(
                                 Color(0xFF66BB6A), // Green optimal
                                 Color(0xFF42A5F5)  // Blue enduring
                             )
+                        )
+                        val laserBrush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, Color.Cyan.copy(alpha = 0.7f), Color.Transparent),
+                            startX = -laserHalfW,
+                            endX = laserHalfW
                         )
                         onDrawBehind {
                             drawRoundRect(
@@ -695,29 +706,30 @@ private fun DetailTimelineBox(
                                 size = androidx.compose.ui.geometry.Size((segRight - segLeft).coerceAtLeast(4f), barHeight + 8.dp.toPx())
                             )
 
-                            // Laser pulse beam sweeping across
+                            // Laser pulse beam sweeping across (reuses cached shader)
                             val laserX = w * laserProgress.value
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(Color.Transparent, Color.Cyan.copy(alpha = 0.7f), Color.Transparent),
-                                    startX = laserX - 24.dp.toPx(),
-                                    endX = laserX + 24.dp.toPx()
-                                ),
-                                topLeft = Offset(0f, 0f),
-                                size = size
-                            )
+                            drawContext.transform.translate(left = laserX, top = 0f)
+                            try {
+                                drawRect(
+                                    brush = laserBrush,
+                                    topLeft = Offset(-laserHalfW, 0f),
+                                    size = androidx.compose.ui.geometry.Size(laserHalfW * 2f, h)
+                                )
+                            } finally {
+                                drawContext.transform.translate(left = -laserX, top = 0f)
+                            }
 
                             // Recorded point indicator
                             if (durationMinutes != null) {
-                                val ptX = w * ratio
+                                val ptX = (w * ratio).coerceIn(dotOuterR, (w - dotOuterR).coerceAtLeast(dotOuterR))
                                 drawCircle(
                                     color = Color.White,
-                                    radius = 7.dp.toPx(),
+                                    radius = dotOuterR,
                                     center = Offset(ptX, h / 2f)
                                 )
                                 drawCircle(
                                     color = Color.Magenta,
-                                    radius = 4.dp.toPx(),
+                                    radius = dotInnerR,
                                     center = Offset(ptX, h / 2f)
                                 )
                             }

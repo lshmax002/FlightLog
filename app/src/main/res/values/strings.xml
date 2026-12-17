@@ -252,6 +252,21 @@
     <string name="settings_widget_guide_open_settings">打开应用设置</string>
     <string name="settings_widget_guide_got_it">我知道了</string>
     <string name="settings_widget_guide_open_failed">无法直接跳转，请手动在系统「设置 → 应用管理 → 航迹」中开启权限</string>
+    <string name="settings_widget_guide_title_xiaomi">在小米 / HyperOS 添加小组件</string>
+    <string name="settings_widget_guide_intro_xiaomi">MIUI / HyperOS 默认会拦截第三方应用的一键添加弹窗，按以下任一方式即可完成：</string>
+    <string name="settings_widget_guide_step1_xiaomi">1. 点击下方「打开应用设置」→ 开启「桌面快捷方式」权限后，返回再点一次添加。</string>
+    <string name="settings_widget_guide_step2_xiaomi">2. 或回到桌面双指捏合 → 添加小部件 → 滑到底部「支持小部件的应用 / Android 小部件」→ 找到「航迹」拖放到桌面。</string>
+    <string name="settings_widget_guide_step3_xiaomi">3. 如开启了「锁定桌面布局」，请先在桌面设置中暂时关闭。</string>
+    <string name="settings_widget_guide_title_harmony">在华为 / HarmonyOS 添加小组件</string>
+    <string name="settings_widget_guide_intro_harmony">HarmonyOS 桌面通常会限制应用直接推送小组件，请按以下步骤手动添加：</string>
+    <string name="settings_widget_guide_step1_harmony">1. 回到桌面双指捏合 → 点击底部「服务卡片」。</string>
+    <string name="settings_widget_guide_step2_harmony">2. 滑到页面最底部进入「窗口小工具」→ 找到「航迹」并选择对应尺寸添加到桌面。</string>
+    <string name="settings_widget_guide_step3_harmony">3. 若仍无法添加，可先点击下方「打开应用设置」检查桌面快捷方式权限并关闭「锁定桌面布局」。</string>
+    <string name="settings_widget_guide_title_honor">在荣耀 / MagicOS 添加小组件</string>
+    <string name="settings_widget_guide_intro_honor">MagicOS 可能会拦截一键添加小组件弹窗，请按以下步骤手动添加：</string>
+    <string name="settings_widget_guide_step1_honor">1. 回到桌面双指捏合 → 点击「桌面卡片」。</string>
+    <string name="settings_widget_guide_step2_honor">2. 滑到底部进入「经典小工具」→ 找到「航迹」拖放到桌面。</string>
+    <string name="settings_widget_guide_step3_honor">3. 也可以点击下方「打开应用设置」检查「创建桌面快捷方式」权限。</string>
     <string name="settings_goals_section">节律参考目标</string>
     <string name="settings_weekly_goal_title">每周参考上限</string>
     <string name="settings_weekly_goal_off">未设置</string>
@@ -416,4 +431,16 @@
     <string name="timer_blocked_dialog_message">当前正在计时起飞中，请先点击「停止计时」结束并处理本次航程后，再进行起飞或补录操作。</string>
     <string name="timer_blocked_dialog_go_counter">返回计时页</string>
     <string name="timer_blocked_dialog_ok">我知道了</string>
+
+    <!-- In-app APK Share & Export -->
+    <string name="settings_share_apk_button">分享安装包</string>
+    <string name="settings_save_apk_button">保存到本地</string>
+    <string name="settings_apk_preparing">正在准备…</string>
+    <string name="settings_apk_share_chooser">分享航迹安装包</string>
+    <string name="settings_apk_share_hint">仅导出应用安装包本身，不包含任何个人记录或加密密钥。如微信拦截 .apk，建议使用系统互传 / 蓝牙发送，或先点击「保存到本地」。</string>
+    <string name="settings_apk_share_failed">无法分享安装包，请尝试「保存到本地」</string>
+    <string name="settings_apk_saved">安装包已保存到所选位置</string>
+    <string name="settings_apk_saved_split">当前设备为拆分安装，已打包为 ZIP 压缩包保存（需解压后使用拆分安装器安装）</string>
+    <string name="settings_apk_share_split_hint">当前为拆分安装，已自动打包为完整 ZIP 压缩包</string>
+    <string name="settings_apk_save_failed">保存安装包失败，请重试</string>
 </resources>

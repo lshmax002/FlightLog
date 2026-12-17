@@ -126,7 +126,9 @@ fun FlightLogTheme(
     val colorScheme = if (useDark) DarkColorScheme else LightColorScheme
     val extended = if (useDark) DarkExtendedColors else LightExtendedColors
 
-    CompositionLocalProvider(LocalFlightLogColors provides extended) {
+    CompositionLocalProvider(
+        LocalFlightLogColors provides extended
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AppTypography,

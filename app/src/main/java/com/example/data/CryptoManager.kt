@@ -54,10 +54,12 @@ object CryptoManager {
     private const val KEY_PEPPER_V2_TEE = "flightlog_pin_pepper_v2_tee"
 
     private const val PREF_WRAPPED_DEK = "wrapped_dek_v2"
+    private const val PREF_WRAPPED_PEPPER = "wrapped_pepper_v2"
     private const val PREF_KEK_TIER = "kek_tier_v2"
     private const val PREF_PEPPER_TIER = "pepper_tier_v2"
     private const val TIER_STRONGBOX = "sb"
     private const val TIER_TEE = "tee"
+    private const val TIER_TEE_WRAPPED = "tee_wrap"
 
     private const val AES_GCM = "AES/GCM/NoPadding"
     private const val CHACHA_POLY = "ChaCha20/Poly1305/NoPadding"
@@ -71,6 +73,7 @@ object CryptoManager {
     private const val SUITE_DUAL_AES: Byte = 2
 
     private const val DEK_BYTES = 64
+    private const val PEPPER_BYTES = 32
     private const val SALT_BYTES = 32
     private const val IV_BYTES = 12
     private const val SUBKEY_BYTES = 32
@@ -287,8 +290,7 @@ object CryptoManager {
             if (!existingWrapped.isNullOrBlank()) {
                 val tier = prefs.getString(PREF_KEK_TIER, TIER_TEE) ?: TIER_TEE
                 val alias = if (tier == TIER_STRONGBOX) KEY_KEK_V2_SB else KEY_KEK_V2_TEE
-                val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-                val kek = (keyStore.getKey(alias, null) as? SecretKey)
+                val kek = loadKeyWithRetry(alias)
                     ?: throw IllegalStateException("Hardware KEK missing for tier=$tier")
                 val raw = Base64.decode(existingWrapped, Base64.NO_WRAP)
                 if (raw.size < IV_BYTES + TAG_BYTES + DEK_BYTES) {
@@ -318,8 +320,16 @@ object CryptoManager {
                 }
             }
             if (wrapped == null) {
-                val teeKek = getOrGenerateKek(KEY_KEK_V2_TEE, strongBox = false)
-                wrapped = wrapDek(teeKek, TIER_TEE, freshDek)
+                wrapped = try {
+                    val teeKek = getOrGenerateKek(KEY_KEK_V2_TEE, strongBox = false)
+                    wrapDek(teeKek, TIER_TEE, freshDek)
+                } catch (_: Exception) {
+                    if (prefs.getString(PREF_PEPPER_TIER, null) != TIER_TEE_WRAPPED) {
+                        deleteKeyQuietly(KEY_KEK_V2_TEE)
+                    }
+                    val teeKek = getOrGenerateKek(KEY_KEK_V2_TEE, strongBox = false)
+                    wrapDek(teeKek, TIER_TEE, freshDek)
+                }
                 tier = TIER_TEE
             }
             val encoded = Base64.encodeToString(wrapped, Base64.NO_WRAP)
@@ -376,10 +386,27 @@ object CryptoManager {
             cachedPepperKey?.let { return it }
             val prefs = vaultPrefs(appContext)
             val savedTier = prefs.getString(PREF_PEPPER_TIER, null)
-            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (savedTier == TIER_TEE_WRAPPED) {
+                val encoded = prefs.getString(PREF_WRAPPED_PEPPER, null)
+                    ?: throw IllegalStateException("Wrapped PIN pepper payload missing")
+                val kek = loadKeyWithRetry(KEY_KEK_V2_TEE)
+                    ?: throw IllegalStateException("Hardware KEK missing for wrapped PIN pepper")
+                val raw = Base64.decode(encoded, Base64.NO_WRAP)
+                if (raw.size < IV_BYTES + TAG_BYTES + PEPPER_BYTES) {
+                    throw IllegalStateException("Corrupted wrapped PIN pepper payload")
+                }
+                val cipher = Cipher.getInstance(AES_GCM)
+                cipher.init(Cipher.DECRYPT_MODE, kek, GCMParameterSpec(GCM_TAG_BITS, raw, 0, IV_BYTES))
+                cipher.updateAAD(pepperWrapAad())
+                val pepperBytes = cipher.doFinal(raw, IV_BYTES, raw.size - IV_BYTES)
+                require(pepperBytes.size == PEPPER_BYTES) { "Unexpected PIN pepper size" }
+                val spec = SecretKeySpec(pepperBytes, HMAC_SHA256)
+                cachedPepperKey = spec
+                return spec
+            }
             if (savedTier != null) {
                 val alias = if (savedTier == TIER_STRONGBOX) KEY_PEPPER_V2_SB else KEY_PEPPER_V2_TEE
-                val existing = (keyStore.getKey(alias, null) as? SecretKey)
+                val existing = loadKeyWithRetry(alias)
                     ?: throw IllegalStateException("Hardware PIN pepper missing for tier=$savedTier")
                 cachedPepperKey = existing
                 return existing
@@ -400,13 +427,68 @@ object CryptoManager {
                 }
             }
             if (key == null) {
-                key = getOrGenerateHmacKey(KEY_PEPPER_V2_TEE, strongBox = false)
-                tier = TIER_TEE
+                key = tryGenerateAndProbeTeeHmac()
+                if (key == null) {
+                    deleteKeyQuietly(KEY_PEPPER_V2_TEE)
+                    key = tryGenerateAndProbeTeeHmac()
+                }
+                if (key != null) {
+                    tier = TIER_TEE
+                }
             }
-            prefs.edit().putString(PREF_PEPPER_TIER, tier).commit()
-            cachedPepperKey = key
-            key
+            if (key != null) {
+                prefs.edit().putString(PREF_PEPPER_TIER, tier).commit()
+                cachedPepperKey = key
+                return key
+            }
+
+            // Fallback for TEE HALs (e.g. select Huawei HarmonyOS / MediaTek devices) that reject
+            // KeyStore HMAC-SHA256: generate a 256-bit CSPRNG pepper wrapped by the TEE AES-GCM KEK.
+            val freshPepper = ByteArray(PEPPER_BYTES).also { secureRandom.nextBytes(it) }
+            val teeKek = getOrGenerateKek(KEY_KEK_V2_TEE, strongBox = false)
+            val cipher = Cipher.getInstance(AES_GCM)
+            cipher.init(Cipher.ENCRYPT_MODE, teeKek)
+            cipher.updateAAD(pepperWrapAad())
+            val iv = cipher.iv
+            require(iv.size == IV_BYTES) { "Unexpected pepper wrap IV length" }
+            val ct = cipher.doFinal(freshPepper)
+            val wrapped = ByteArray(iv.size + ct.size).apply {
+                System.arraycopy(iv, 0, this, 0, iv.size)
+                System.arraycopy(ct, 0, this, iv.size, ct.size)
+            }
+            val saved = prefs.edit()
+                .putString(PREF_PEPPER_TIER, TIER_TEE_WRAPPED)
+                .putString(PREF_WRAPPED_PEPPER, Base64.encodeToString(wrapped, Base64.NO_WRAP))
+                .commit()
+            if (!saved) {
+                freshPepper.fill(0)
+                throw IllegalStateException("Failed to persist wrapped PIN pepper")
+            }
+            val spec = SecretKeySpec(freshPepper, HMAC_SHA256)
+            cachedPepperKey = spec
+            spec
         }
+    }
+
+    private fun tryGenerateAndProbeTeeHmac(): SecretKey? = try {
+        val candidate = getOrGenerateHmacKey(KEY_PEPPER_V2_TEE, strongBox = false)
+        Mac.getInstance(HMAC_SHA256).apply { init(candidate) }.doFinal(byteArrayOf(0x42))
+        candidate
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun loadKeyWithRetry(alias: String): SecretKey? {
+        repeat(2) { attempt ->
+            try {
+                val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+                val key = keyStore.getKey(alias, null) as? SecretKey
+                if (key != null || attempt == 1) return key
+            } catch (_: Exception) {
+                if (attempt == 1) return null
+            }
+        }
+        return null
     }
 
     private fun getOrGenerateHmacKey(alias: String, strongBox: Boolean): SecretKey {
@@ -582,6 +664,9 @@ object CryptoManager {
 
     private fun wrapAad(tier: String): ByteArray =
         "flightlog-dek-wrap-v2|$tier".toByteArray(Charsets.UTF_8)
+
+    private fun pepperWrapAad(): ByteArray =
+        "flightlog-pepper-wrap-v2|$TIER_TEE_WRAPPED".toByteArray(Charsets.UTF_8)
 
     private fun vaultPrefs(appContext: Context): SharedPreferences =
         appContext.getSharedPreferences(VAULT_PREFS, Context.MODE_PRIVATE)

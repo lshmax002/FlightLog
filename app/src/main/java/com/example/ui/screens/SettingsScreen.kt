@@ -51,9 +51,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -103,6 +105,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.data.ApkShareHelper
 import com.example.data.CryptoManager
 import com.example.data.CryptoSecurityProfile
 import com.example.data.PreferencesRepository
@@ -129,6 +132,8 @@ import com.example.ui.components.performTickHaptic
 import com.example.ui.components.pressScale
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.util.OemCompat
+import com.example.util.OemFamily
 import com.example.widget.FlightWidgetUpdater
 import com.example.widget.PinRequestResult
 import com.example.widget.WidgetSize
@@ -195,7 +200,9 @@ fun SettingsScreen(
     onLockNow: () -> Unit,
     onEnableShieldNow: () -> Unit,
     onClearAllEntries: () -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    isSavingApk: Boolean = false,
+    onSaveApk: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -203,8 +210,10 @@ fun SettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val canPinWidget = remember(context) { FlightWidgetUpdater.isPinSupported(context) }
-    val isVivo = remember { FlightWidgetUpdater.isVivoOrIqoo() }
+    val oemFamily = remember { OemCompat.detectOemFamily() }
     val currentOnShowMessage by rememberUpdatedState(onShowMessage)
+    val currentContext by rememberUpdatedState(context)
+    var isSharingApk by remember { mutableStateOf(false) }
 
     val securityProfile by produceState<CryptoSecurityProfile?>(initialValue = null, context) {
         value = withContext(Dispatchers.IO) {
@@ -691,6 +700,143 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(14.dp))
+                        val isDarkAbout = LocalFlightLogColors.current.isDark
+                        val apkBusy = isSharingApk || isSavingApk
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LiquidGlassButton(
+                                onClick = {
+                                    if (apkBusy) return@LiquidGlassButton
+                                    view.performTapHaptic()
+                                    isSharingApk = true
+                                    val appContext = context.applicationContext
+                                    ApkShareHelper.ioScope.launch {
+                                        val prepared = ApkShareHelper.prepareShareFile(appContext)
+                                        withContext(Dispatchers.Main) {
+                                            isSharingApk = false
+                                            when (prepared) {
+                                                is ApkShareHelper.PreparedShare.Ready -> {
+                                                    val chooserTitle = appContext.getString(R.string.settings_apk_share_chooser)
+                                                    val launched = ApkShareHelper.launchShareIntent(
+                                                        context = currentContext,
+                                                        file = prepared.file,
+                                                        mimeType = prepared.mimeType,
+                                                        chooserTitle = chooserTitle
+                                                    )
+                                                    if (!launched) {
+                                                        currentOnShowMessage(appContext.getString(R.string.settings_apk_share_failed))
+                                                    } else if (prepared.isSplit) {
+                                                        currentOnShowMessage(appContext.getString(R.string.settings_apk_share_split_hint))
+                                                    }
+                                                }
+                                                ApkShareHelper.PreparedShare.Failed -> {
+                                                    currentOnShowMessage(appContext.getString(R.string.settings_apk_share_failed))
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !apkBusy,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("share_apk_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                tier = LiquidGlassTier.BUTTON,
+                                tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkAbout) 0.38f else 0.50f),
+                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.36f)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                ) {
+                                    if (isSharingApk) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Share,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(
+                                            if (isSharingApk) R.string.settings_apk_preparing
+                                            else R.string.settings_share_apk_button
+                                        ),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            LiquidGlassButton(
+                                onClick = {
+                                    if (apkBusy) return@LiquidGlassButton
+                                    view.performTapHaptic()
+                                    onSaveApk()
+                                },
+                                enabled = !apkBusy,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("save_apk_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                tier = LiquidGlassTier.BUTTON,
+                                tint = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDarkAbout) 0.34f else 0.46f),
+                                borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.34f),
+                                rippleColor = MaterialTheme.colorScheme.secondary
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                ) {
+                                    if (isSavingApk) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.secondary
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = AppIcons.Download,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(
+                                            if (isSavingApk) R.string.settings_apk_preparing
+                                            else R.string.settings_save_apk_button
+                                        ),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.settings_apk_share_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LocalFlightLogColors.current.mutedText
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder.copy(alpha = 0.55f))
+                        Spacer(modifier = Modifier.height(14.dp))
                         val clearInteraction = remember { MutableInteractionSource() }
                         OutlinedButton(
                             onClick = {
@@ -743,7 +889,7 @@ fun SettingsScreen(
 
     if (showPinGuide) {
         WidgetPinGuideDialog(
-            isVivo = isVivo,
+            oemFamily = oemFamily,
             onOpenSettings = {
                 if (!FlightWidgetUpdater.openAppDetailsSettings(context)) {
                     onShowMessage(context.getString(R.string.settings_widget_guide_open_failed))
@@ -1189,11 +1335,53 @@ private fun PinManageDialog(
 
 @Composable
 private fun WidgetPinGuideDialog(
-    isVivo: Boolean,
+    oemFamily: OemFamily,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val view = LocalView.current
+    val titleRes = when (oemFamily) {
+        OemFamily.VIVO -> R.string.settings_widget_guide_title_vivo
+        OemFamily.XIAOMI -> R.string.settings_widget_guide_title_xiaomi
+        OemFamily.HUAWEI_HARMONY -> R.string.settings_widget_guide_title_harmony
+        OemFamily.HONOR -> R.string.settings_widget_guide_title_honor
+        OemFamily.OTHER -> R.string.settings_widget_guide_title_generic
+    }
+    val introRes = when (oemFamily) {
+        OemFamily.VIVO -> R.string.settings_widget_guide_intro_vivo
+        OemFamily.XIAOMI -> R.string.settings_widget_guide_intro_xiaomi
+        OemFamily.HUAWEI_HARMONY -> R.string.settings_widget_guide_intro_harmony
+        OemFamily.HONOR -> R.string.settings_widget_guide_intro_honor
+        OemFamily.OTHER -> R.string.settings_widget_guide_intro_generic
+    }
+    val stepResList = when (oemFamily) {
+        OemFamily.VIVO -> listOf(
+            R.string.settings_widget_guide_step1_vivo,
+            R.string.settings_widget_guide_step2_vivo,
+            R.string.settings_widget_guide_step3_vivo
+        )
+        OemFamily.XIAOMI -> listOf(
+            R.string.settings_widget_guide_step1_xiaomi,
+            R.string.settings_widget_guide_step2_xiaomi,
+            R.string.settings_widget_guide_step3_xiaomi
+        )
+        OemFamily.HUAWEI_HARMONY -> listOf(
+            R.string.settings_widget_guide_step1_harmony,
+            R.string.settings_widget_guide_step2_harmony,
+            R.string.settings_widget_guide_step3_harmony
+        )
+        OemFamily.HONOR -> listOf(
+            R.string.settings_widget_guide_step1_honor,
+            R.string.settings_widget_guide_step2_honor,
+            R.string.settings_widget_guide_step3_honor
+        )
+        OemFamily.OTHER -> listOf(
+            R.string.settings_widget_guide_step1_generic,
+            R.string.settings_widget_guide_step2_generic
+        )
+    }
+    val showSettingsButton = oemFamily.mayBlockPinWidget
+    CompositionLocalProvider(LocalLiquidBackdrop provides null) {
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(26.dp),
@@ -1206,47 +1394,20 @@ private fun WidgetPinGuideDialog(
         },
         title = {
             Text(
-                text = stringResource(
-                    if (isVivo) R.string.settings_widget_guide_title_vivo
-                    else R.string.settings_widget_guide_title_generic
-                ),
+                text = stringResource(titleRes),
                 fontWeight = FontWeight.Bold
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = stringResource(
-                        if (isVivo) R.string.settings_widget_guide_intro_vivo
-                        else R.string.settings_widget_guide_intro_generic
-                    ),
+                    text = stringResource(introRes),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (isVivo) {
+                stepResList.forEach { stepRes ->
                     Text(
-                        text = stringResource(R.string.settings_widget_guide_step1_vivo),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_widget_guide_step2_vivo),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_widget_guide_step3_vivo),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                } else {
-                    Text(
-                        text = stringResource(R.string.settings_widget_guide_step1_generic),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_widget_guide_step2_generic),
+                        text = stringResource(stepRes),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1255,7 +1416,7 @@ private fun WidgetPinGuideDialog(
         },
         confirmButton = {
             DialogActionColumn {
-                if (isVivo) {
+                if (showSettingsButton) {
                     DialogActionButton(
                         text = stringResource(R.string.settings_widget_guide_open_settings),
                         onClick = {
@@ -1289,6 +1450,7 @@ private fun WidgetPinGuideDialog(
             }
         }
     )
+    }
 }
 
 @Composable

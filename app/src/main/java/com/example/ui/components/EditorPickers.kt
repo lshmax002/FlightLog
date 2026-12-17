@@ -233,19 +233,27 @@ fun IntensityStarBar(
 
     // Keep subtle idle shimmer running only when 5★ is reached
     val isFiveStar = visualLevel == 5
-    val ambientTransition = rememberInfiniteTransition(label = "star_five_ambient")
-    val fiveStarAngleState = ambientTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(9_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "five_star_rot"
-    )
-    val fiveStarPulseState = ambientTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1_800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "five_star_pulse"
-    )
+    val (fiveStarAngleState, fiveStarPulseState) = if (isFiveStar) {
+        val ambientTransition = rememberInfiniteTransition(label = "star_five_ambient")
+        val angle = ambientTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(9_000, easing = LinearEasing), RepeatMode.Restart),
+            label = "five_star_rot"
+        )
+        val pulse = ambientTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1_800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "five_star_pulse"
+        )
+        angle to pulse
+    } else {
+        remember {
+            val zero = mutableStateOf(0f)
+            zero to zero
+        }
+    }
 
     fun fireHapticForTier(level: Int, isFinal: Boolean) {
         when {
@@ -956,6 +964,7 @@ fun ClockDurationPicker(
                         .drawWithCache {
                             val center = Offset(size.width / 2f, size.height / 2f)
                             val radius = size.minDimension / 2f - 6.dp.toPx()
+                            if (radius <= 20.dp.toPx()) return@drawWithCache onDrawBehind {}
                             val trackR = radius - 10.dp.toPx()
                             val outerLapR = radius - 1.5.dp.toPx()
                             val labelR = trackR - 26.dp.toPx()

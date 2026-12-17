@@ -1,7 +1,11 @@
 package com.example
 
+import com.example.data.ApkShareHelper
 import com.example.model.MoodTag
+import com.example.ui.components.computeInitialEditorWindow
 import com.example.ui.components.hasEntryEditorUnsavedContent
+import com.example.util.OemCompat
+import com.example.util.OemFamily
 import com.example.widget.FlightWidgetUpdater
 import com.example.widget.WidgetSize
 import org.junit.Assert.*
@@ -197,5 +201,71 @@ class ExampleUnitTest {
         currentFavorite = true
       )
     )
+  }
+
+  @Test
+  fun oemCompat_classifiesMajorOemsAndHarmonyOs() {
+    assertEquals(OemFamily.VIVO, OemCompat.classifyOem("vivo", "vivo", false))
+    assertEquals(OemFamily.VIVO, OemCompat.classifyOem("vivo", "iQOO", false))
+    assertEquals(OemFamily.XIAOMI, OemCompat.classifyOem("Xiaomi", "Redmi", false))
+    assertEquals(OemFamily.XIAOMI, OemCompat.classifyOem("Xiaomi", "POCO", false))
+    assertEquals(OemFamily.HUAWEI_HARMONY, OemCompat.classifyOem("HUAWEI", "HUAWEI", true))
+    assertEquals(OemFamily.HUAWEI_HARMONY, OemCompat.classifyOem("HUAWEI", "HUAWEI", false))
+    assertEquals(OemFamily.HUAWEI_HARMONY, OemCompat.classifyOem("TDTech", "TDTech", true))
+    assertEquals(OemFamily.HONOR, OemCompat.classifyOem("HONOR", "HONOR", false))
+    assertEquals(OemFamily.OTHER, OemCompat.classifyOem("Google", "google", false))
+    assertTrue(OemFamily.VIVO.mayBlockPinWidget)
+    assertTrue(OemFamily.XIAOMI.mayBlockPinWidget)
+    assertTrue(OemFamily.HUAWEI_HARMONY.mayBlockPinWidget)
+    assertTrue(OemFamily.HONOR.mayBlockPinWidget)
+    assertFalse(OemFamily.OTHER.mayBlockPinWidget)
+  }
+
+  @Test
+  fun apkShareHelper_buildsAsciiSafeExportFileNames() {
+    assertEquals("HangJi_v9.0.apk", ApkShareHelper.buildExportFileName("9.0", isSplit = false))
+    assertEquals("HangJi_v9.0_bundle.zip", ApkShareHelper.buildExportFileName("9.0", isSplit = true))
+    assertEquals("HangJi_v9.1_beta.apk", ApkShareHelper.buildExportFileName(" 9.1 beta ", isSplit = false))
+    assertEquals("HangJi_v1.0.apk", ApkShareHelper.buildExportFileName("...", isSplit = false))
+  }
+
+  @Test
+  fun computeInitialEditorWindow_placesStopwatchStartInPast() {
+    val now = 1_700_000_600_000L
+    val (swStart, swEnd, swDur) = computeInitialEditorWindow(
+      editingOccurredAtMillis = null,
+      editingDurationMinutes = null,
+      prefilledDurationMinutes = 5,
+      fromStopwatch = true,
+      stopwatchElapsedSeconds = 300,
+      nowMillis = now
+    )
+    assertEquals(now - 300_000L, swStart)
+    assertEquals(now, swEnd)
+    assertEquals(5, swDur)
+
+    val (editStart, editEnd, editDur) = computeInitialEditorWindow(
+      editingOccurredAtMillis = 1_000_000L,
+      editingDurationMinutes = 10,
+      prefilledDurationMinutes = null,
+      fromStopwatch = false,
+      stopwatchElapsedSeconds = null,
+      nowMillis = now
+    )
+    assertEquals(1_000_000L, editStart)
+    assertEquals(1_600_000L, editEnd)
+    assertEquals(10, editDur)
+
+    val (manualStart, manualEnd, manualDur) = computeInitialEditorWindow(
+      editingOccurredAtMillis = null,
+      editingDurationMinutes = null,
+      prefilledDurationMinutes = null,
+      fromStopwatch = false,
+      stopwatchElapsedSeconds = null,
+      nowMillis = now
+    )
+    assertEquals(now, manualStart)
+    assertEquals(now, manualEnd)
+    assertNull(manualDur)
   }
 }

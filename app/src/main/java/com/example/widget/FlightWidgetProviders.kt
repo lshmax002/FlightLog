@@ -24,6 +24,8 @@ import com.example.data.FlightEntryRepository
 import com.example.data.PreferencesRepository
 import com.example.domain.DateTimeUtils
 import com.example.model.FlightEntry
+import com.example.util.OemCompat
+import com.example.util.OemFamily
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -255,6 +257,17 @@ object FlightWidgetUpdater {
                 .putInt(KEY_TIMER_BOOT_COUNT, boot)
                 .apply()
         }
+        scope.launch {
+            runCatching {
+                synchronized(snapshotLock) {
+                    getSnapshotPrefs(appContext).edit()
+                        .putBoolean(KEY_TIMER_RUNNING, cachedTimerRunning)
+                        .putLong(KEY_TIMER_START_ELAPSED, cachedTimerStartElapsed)
+                        .putInt(KEY_TIMER_BOOT_COUNT, cachedTimerBootCount)
+                        .commit()
+                }
+            }
+        }
         if (!running) {
             for (job in settleJobs.values) {
                 job.cancel()
@@ -429,10 +442,12 @@ object FlightWidgetUpdater {
         for ((size, ids) in idsBySize) {
             for (id in ids) {
                 if (needsFullInflate && !settleJobs.containsKey(id)) {
-                    manager.updateAppWidget(
-                        id,
-                        buildRestingViews(appContext, size, id, snapshot, now, timerRunning, timerStartElapsed)
-                    )
+                    runCatching {
+                        manager.updateAppWidget(
+                            id,
+                            buildRestingViews(appContext, size, id, snapshot, now, timerRunning, timerStartElapsed)
+                        )
+                    }
                 } else {
                     val partial = RemoteViews(appContext.packageName, size.layoutRes)
                     bindDataViews(appContext, partial, size, snapshot, now, timerRunning, timerStartElapsed)
@@ -440,7 +455,7 @@ object FlightWidgetUpdater {
                     if (!settleJobs.containsKey(id)) {
                         partial.setViewVisibility(R.id.widget_blocked_overlay, View.GONE)
                     }
-                    manager.partiallyUpdateAppWidget(id, partial)
+                    runCatching { manager.partiallyUpdateAppWidget(id, partial) }
                 }
             }
         }
@@ -465,10 +480,12 @@ object FlightWidgetUpdater {
             val timerRunning = timerStartElapsed != null
             for (id in appWidgetIds) {
                 settleJobs.remove(id)?.cancel()
-                manager.updateAppWidget(
-                    id,
-                    buildRestingViews(appContext, size, id, snapshot, now, timerRunning, timerStartElapsed)
-                )
+                runCatching {
+                    manager.updateAppWidget(
+                        id,
+                        buildRestingViews(appContext, size, id, snapshot, now, timerRunning, timerStartElapsed)
+                    )
+                }
             }
             lastRefreshElapsedMs = SystemClock.elapsedRealtime()
             scheduleSilentRefresh(appContext, snapshot, now)
@@ -622,10 +639,12 @@ object FlightWidgetUpdater {
                             for (otherSize in WidgetSize.entries) {
                                 val ids = getWidgetIds(appContext, manager, otherSize, forceRefresh = true)
                                 for (id in ids) {
-                                    manager.updateAppWidget(
-                                        id,
-                                        buildRestingViews(appContext, otherSize, id, snapshot, freshNow)
-                                    )
+                                    runCatching {
+                                        manager.updateAppWidget(
+                                            id,
+                                            buildRestingViews(appContext, otherSize, id, snapshot, freshNow)
+                                        )
+                                    }
                                 }
                             }
                         } else {
@@ -958,25 +977,9 @@ object FlightWidgetUpdater {
         lastRefreshElapsedMs = SystemClock.elapsedRealtime()
     }
 
-    fun isVivoOrIqoo(): Boolean {
-        val manufacturer = Build.MANUFACTURER?.lowercase(Locale.ROOT).orEmpty()
-        val brand = Build.BRAND?.lowercase(Locale.ROOT).orEmpty()
-        return manufacturer.contains("vivo") || manufacturer.contains("iqoo") ||
-            brand.contains("vivo") || brand.contains("iqoo")
-    }
+    fun isVivoOrIqoo(): Boolean = OemCompat.detectOemFamily() == OemFamily.VIVO
 
-    fun openAppDetailsSettings(context: Context): Boolean = runCatching {
-        val intent = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", context.packageName, null)
-        ).apply {
-            if (context !is Activity) {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        }
-        context.startActivity(intent)
-        true
-    }.getOrDefault(false)
+    fun openAppDetailsSettings(context: Context): Boolean = OemCompat.openAppSettings(context)
 
     fun requestPin(context: Context, size: WidgetSize, hideNumbers: Boolean = false): PinRequestResult {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return PinRequestResult.UNSUPPORTED
@@ -1030,7 +1033,11 @@ object FlightWidgetUpdater {
             manager.requestPinAppWidget(provider, extras, successCallback)
         }.getOrDefault(false)
         if (!accepted) return PinRequestResult.UNSUPPORTED
-        return if (isVivoOrIqoo()) PinRequestResult.REQUESTED_OEM_MAY_BLOCK else PinRequestResult.REQUESTED
+        return if (OemCompat.detectOemFamily().mayBlockPinWidget) {
+            PinRequestResult.REQUESTED_OEM_MAY_BLOCK
+        } else {
+            PinRequestResult.REQUESTED
+        }
     }
 
     fun isPinSupported(context: Context): Boolean {

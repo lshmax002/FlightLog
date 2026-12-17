@@ -159,48 +159,59 @@ private val StarField: List<SkyStarSeed> = buildList {
 
 private val SkyMeteorSeeds: List<SkyMeteorSeed> = listOf(
     SkyMeteorSeed(
-        startXFrac = 0.88f,
-        startYFrac = 0.08f,
-        dxFrac = -0.62f,
-        dyFrac = 0.28f,
-        periodSec = 9.5f,
-        phaseOffsetSec = 1.8f,
-        durationSec = 1.15f,
-        trailFrac = 0.34f,
+        startXFrac = 0.08f,
+        startYFrac = 0.04f,
+        dxFrac = 0.64f,
+        dyFrac = 0.32f,
+        periodSec = 8.8f,
+        phaseOffsetSec = 1.2f,
+        durationSec = 1.20f,
+        trailFrac = 0.36f,
         tint = Color(0xFFE0F2FE)
     ),
     SkyMeteorSeed(
-        startXFrac = 0.24f,
-        startYFrac = 0.06f,
-        dxFrac = 0.58f,
-        dyFrac = 0.26f,
-        periodSec = 13.2f,
-        phaseOffsetSec = 6.4f,
-        durationSec = 1.25f,
-        trailFrac = 0.32f,
+        startXFrac = 0.42f,
+        startYFrac = 0.02f,
+        dxFrac = 0.52f,
+        dyFrac = 0.28f,
+        periodSec = 12.4f,
+        phaseOffsetSec = 5.1f,
+        durationSec = 1.10f,
+        trailFrac = 0.30f,
         tint = Color(0xFFF8FAFC)
     ),
     SkyMeteorSeed(
-        startXFrac = 0.94f,
-        startYFrac = 0.24f,
-        dxFrac = -0.54f,
-        dyFrac = 0.24f,
-        periodSec = 16.4f,
-        phaseOffsetSec = 11.1f,
-        durationSec = 1.05f,
-        trailFrac = 0.28f,
+        startXFrac = 0.18f,
+        startYFrac = 0.28f,
+        dxFrac = 0.60f,
+        dyFrac = 0.30f,
+        periodSec = 15.6f,
+        phaseOffsetSec = 9.8f,
+        durationSec = 1.35f,
+        trailFrac = 0.32f,
         tint = Color(0xFFBAE6FD)
     ),
     SkyMeteorSeed(
-        startXFrac = 0.14f,
-        startYFrac = 0.20f,
-        dxFrac = 0.50f,
-        dyFrac = 0.22f,
-        periodSec = 19.7f,
-        phaseOffsetSec = 16.2f,
-        durationSec = 1.10f,
-        trailFrac = 0.26f,
+        startXFrac = 0.62f,
+        startYFrac = 0.12f,
+        dxFrac = 0.55f,
+        dyFrac = 0.27f,
+        periodSec = 18.2f,
+        phaseOffsetSec = 14.3f,
+        durationSec = 1.15f,
+        trailFrac = 0.28f,
         tint = Color(0xFFFEF3C7)
+    ),
+    SkyMeteorSeed(
+        startXFrac = 0.02f,
+        startYFrac = 0.14f,
+        dxFrac = 0.68f,
+        dyFrac = 0.34f,
+        periodSec = 22.0f,
+        phaseOffsetSec = 4.6f,
+        durationSec = 1.40f,
+        trailFrac = 0.38f,
+        tint = Color(0xFFE0F2FE)
     )
 )
 
@@ -228,6 +239,16 @@ private val SkySunbeamSeeds: List<SkySunbeamSeed> = listOf(
     SkySunbeamSeed(angleOffsetRad = 2.86f, halfWidthRad = 0.038f, lengthFrac = 1.02f, pulseSpeed = 0.62f, pulsePhase = 5.0f, baseAlpha = 0.11f, layer = 1)
 )
 
+private fun hasActiveSkyMeteor(elapsedSec: Float): Boolean {
+    for (i in SkyMeteorSeeds.indices) {
+        val m = SkyMeteorSeeds[i]
+        if (elapsedSec < m.phaseOffsetSec) continue
+        val phase = (elapsedSec - m.phaseOffsetSec) % m.periodSec
+        if (phase in 0f..m.durationSec) return true
+    }
+    return false
+}
+
 /**
  * Full-screen atmospheric backdrop that smoothly cross-fades between:
  * - Dark mode: deep black starry night with slow organic twinkle and periodic meteors.
@@ -253,14 +274,23 @@ fun AtmosphericSkyBackground(
 
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            var lastNanos = 0L
+            var lastCommitNanos = 0L
             while (true) {
                 withFrameNanos { frameNanos ->
-                    if (lastNanos != 0L) {
-                        val dt = ((frameNanos - lastNanos) * 1e-9).toFloat().coerceIn(0f, 0.05f)
-                        elapsedSeconds += dt
+                    if (lastCommitNanos == 0L) {
+                        lastCommitNanos = frameNanos
+                    } else {
+                        val deltaNanos = frameNanos - lastCommitNanos
+                        val mix = darkMixState.value
+                        val needsFullRate = (mix > 0.001f && mix < 0.999f) ||
+                            (mix >= 0.05f && hasActiveSkyMeteor(elapsedSeconds))
+                        val minIntervalNanos = if (needsFullRate) 0L else 33_000_000L
+                        if (deltaNanos >= minIntervalNanos) {
+                            val dt = (deltaNanos * 1e-9).toFloat().coerceIn(0f, 0.08f)
+                            elapsedSeconds += dt
+                            lastCommitNanos = frameNanos
+                        }
                     }
-                    lastNanos = frameNanos
                 }
             }
         }
@@ -270,6 +300,9 @@ fun AtmosphericSkyBackground(
         modifier = modifier.drawWithCache {
             val w = size.width
             val h = size.height
+            if (w <= 16f || h <= 16f) {
+                return@drawWithCache onDrawBehind {}
+            }
             val minDim = minOf(w, h)
             val diag = sqrt(w * w + h * h)
             val reusablePath = Path()

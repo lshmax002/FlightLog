@@ -328,11 +328,11 @@ fun HistoryScreen(
                 Color.White.copy(alpha = 0.56f)
             }
             val outerBackdrop = LocalLiquidBackdrop.current
-            val listBackdrop = rememberLayerBackdrop()
-            val localOverlayBackdrop = if (outerBackdrop != null) {
+            val listBackdrop = if (outerBackdrop != null) rememberLayerBackdrop() else null
+            val localOverlayBackdrop = if (outerBackdrop != null && listBackdrop != null) {
                 rememberCombinedBackdrop(outerBackdrop, listBackdrop)
             } else {
-                listBackdrop
+                outerBackdrop
             }
             Box(
                 modifier = modifier.fillMaxSize(),
@@ -342,7 +342,7 @@ fun HistoryScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 680.dp)
-                        .layerBackdrop(listBackdrop)
+                        .then(if (listBackdrop != null) Modifier.layerBackdrop(listBackdrop) else Modifier)
                 ) {
                     AnimatedVisibility(
                         visible = selectionMode,

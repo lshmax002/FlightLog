@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -221,6 +222,7 @@ fun UnsavedChangesDialog(
 ) {
     val view = LocalView.current
     val showSaveOption = hasUnsavedContent && onSave != null
+    CompositionLocalProvider(LocalLiquidBackdrop provides null) {
     AlertDialog(
         onDismissRequest = {
             if (!isSaving) {
@@ -278,6 +280,7 @@ fun UnsavedChangesDialog(
             }
         }
     )
+    }
 }
 
 /**
@@ -309,4 +312,29 @@ internal fun hasEntryEditorUnsavedContent(
         currentIntensity != initialIntensity ||
         currentNote.trim() != initialNote.trim() ||
         currentFavorite != initialFavorite
+}
+
+/**
+ * Computes initial `(startMillis, endMillis, durationMinutes)` for [EntryEditorSheet].
+ * When opened from a stopped stopwatch, anchors `endMillis` at [nowMillis] and places
+ * `startMillis` backwards by [stopwatchElapsedSeconds] instead of pushing the end into the future.
+ */
+internal fun computeInitialEditorWindow(
+    editingOccurredAtMillis: Long?,
+    editingDurationMinutes: Int?,
+    prefilledDurationMinutes: Int?,
+    fromStopwatch: Boolean,
+    stopwatchElapsedSeconds: Int?,
+    nowMillis: Long
+): Triple<Long, Long, Int?> {
+    if (editingOccurredAtMillis != null) {
+        val dur = editingDurationMinutes ?: prefilledDurationMinutes
+        return Triple(editingOccurredAtMillis, editingOccurredAtMillis + (dur ?: 0) * 60_000L, dur)
+    }
+    if (fromStopwatch) {
+        val elapsedMs = (stopwatchElapsedSeconds ?: 0).coerceAtLeast(0).toLong() * 1_000L
+        val start = (nowMillis - elapsedMs).coerceAtLeast(0L)
+        return Triple(start, nowMillis, prefilledDurationMinutes)
+    }
+    return Triple(nowMillis, nowMillis + (prefilledDurationMinutes ?: 0) * 60_000L, prefilledDurationMinutes)
 }

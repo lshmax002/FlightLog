@@ -1,27 +1,31 @@
 package com.example.ui.components
 
 import android.os.Build
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -30,11 +34,14 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalFlightLogColors
+import com.example.util.OemCompat
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -227,9 +234,15 @@ fun Modifier.liquidGlass(
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val isInspection = LocalInspectionMode.current
+    val context = LocalContext.current
+    val view = LocalView.current
     val backdrop = backdropOverride ?: LocalLiquidBackdrop.current
-    val canUseLiveBackdrop = backdrop != null && !isInspection && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val canUseLens = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val deviceSupportsBackdrop = remember(context) { OemCompat.supportsLiveBackdrop(context) }
+    val canUseLiveBackdrop = backdrop != null && !isInspection &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        view.isHardwareAccelerated &&
+        deviceSupportsBackdrop
+    val canUseLens = remember(context) { OemCompat.supportsAgslLens(context) }
 
     val spec = remember(tier) { specFor(tier) }
     val resolvedTint = if (tint != Color.Unspecified) {
@@ -274,7 +287,7 @@ fun Modifier.liquidGlass(
                     vibrancy()
                 }
                 val blurPx = spec.blurRadius.toPx()
-                if (blurPx > 0.5f) {
+                if (blurPx >= 1f) {
                     blur(blurPx)
                 }
                 if (canUseLens && spec.refractionHeight > 0.dp && spec.refractionAmount > 0.dp) {
@@ -282,12 +295,14 @@ fun Modifier.liquidGlass(
                     if (minDim > 8f) {
                         val hPx = min(spec.refractionHeight.toPx(), minDim * 0.40f)
                         val aPx = min(spec.refractionAmount.toPx(), minDim * 0.48f)
-                        lens(
-                            refractionHeight = hPx,
-                            refractionAmount = aPx,
-                            depthEffect = spec.depthEffect,
-                            chromaticAberration = spec.chromaticAberration
-                        )
+                        if (hPx >= 1f && aPx >= 1f) {
+                            lens(
+                                refractionHeight = hPx,
+                                refractionAmount = aPx,
+                                depthEffect = spec.depthEffect,
+                                chromaticAberration = spec.chromaticAberration
+                            )
+                        }
                     }
                 }
             },
@@ -302,6 +317,7 @@ fun Modifier.liquidGlass(
                 null
             },
             onDrawSurface = {
+                if (size.width <= 0.5f || size.height <= 0.5f) return@drawBackdrop
                 // Translucent glass body tint
                 drawRect(color = resolvedTint)
                 // Soft vertical internal meniscus light catch
@@ -389,6 +405,13 @@ fun LiquidGlassButton(
     content: @Composable BoxScope.() -> Unit
 ) {
     val effectiveContentColor = if (enabled) contentColor else contentColor.copy(alpha = 0.45f)
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressOverlayAlphaState = animateFloatAsState(
+        targetValue = if (isPressed && enabled) 1f else 0f,
+        animationSpec = tween(durationMillis = if (isPressed) 80 else 170),
+        label = "glass_button_press_overlay"
+    )
+    val pressTintColor = if (rippleColor != Color.Unspecified) rippleColor else effectiveContentColor
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -401,11 +424,18 @@ fun LiquidGlassButton(
                 backdropOverride = backdropOverride
             )
             .clip(shape)
+            .drawWithContent {
+                drawContent()
+                val alpha = pressOverlayAlphaState.value
+                if (alpha > 0.005f) {
+                    drawRect(color = pressTintColor.copy(alpha = 0.18f * alpha))
+                }
+            }
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true, color = rippleColor),
+                indication = null,
                 onClick = onClick
             ),
         contentAlignment = contentAlignment

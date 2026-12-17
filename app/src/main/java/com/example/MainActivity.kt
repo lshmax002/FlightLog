@@ -1,13 +1,20 @@
 package com.example
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -124,6 +131,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.ApkShareHelper
 import com.example.data.FlightEntryRepository
 import com.example.data.PreferencesRepository
 import com.example.domain.FlightStatsCalculator
@@ -160,9 +168,13 @@ import com.example.ui.screens.TrendsScreen
 import com.example.ui.screens.WelcomeOnboardingScreen
 import com.example.ui.theme.FlightLogTheme
 import com.example.ui.theme.LocalFlightLogColors
+import com.example.util.OemCompat
 import com.example.viewmodel.FlightLogViewModel
 import com.example.viewmodel.FlightUiEvent
 import com.example.viewmodel.SettingsViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.widget.FlightWidgetUpdater
 import kotlinx.coroutines.delay
 
@@ -262,13 +274,66 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private class CreateApkDocumentContract : ActivityResultContract<ApkShareHelper.PackageSnapshot, Uri?>() {
+    override fun createIntent(context: Context, input: ApkShareHelper.PackageSnapshot): Intent =
+        Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = input.mimeType
+            putExtra(Intent.EXTRA_TITLE, input.fileName)
+        }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+        if (resultCode == Activity.RESULT_OK) intent?.data else null
+}
+
 @Composable
 private fun AppRoot(
     preferences: UserPreferences,
     settingsViewModel: SettingsViewModel
 ) {
+    val context = LocalContext.current
+    val appContext = context.applicationContext
     var isPinUnlocked by rememberSaveable { mutableStateOf(false) }
     var shieldVisible by rememberSaveable { mutableStateOf(false) }
+    var isSavingApk by remember { mutableStateOf(false) }
+
+    // Registered above the PIN lock gate so ON_STOP relocking never drops the SAF document result.
+    val saveApkLauncher = rememberLauncherForActivityResult(
+        contract = remember { CreateApkDocumentContract() }
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        isSavingApk = true
+        ApkShareHelper.ioScope.launch {
+            val result = ApkShareHelper.writePackageToUri(appContext, uri)
+            withContext(Dispatchers.Main) {
+                isSavingApk = false
+                val msgRes = when (result) {
+                    is ApkShareHelper.SaveResult.Saved -> {
+                        if (result.isSplit) R.string.settings_apk_saved_split
+                        else R.string.settings_apk_saved
+                    }
+                    ApkShareHelper.SaveResult.Failed -> R.string.settings_apk_save_failed
+                }
+                Toast.makeText(appContext, msgRes, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val onSaveApk: () -> Unit = {
+        if (!isSavingApk) {
+            val snapshot = ApkShareHelper.inspectPackage(appContext)
+            if (snapshot == null) {
+                Toast.makeText(appContext, R.string.settings_apk_save_failed, Toast.LENGTH_LONG).show()
+            } else {
+                val launched = runCatching {
+                    saveApkLauncher.launch(snapshot)
+                    true
+                }.getOrDefault(false)
+                if (!launched) {
+                    Toast.makeText(appContext, R.string.settings_apk_save_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     // Re-lock whenever returning from background if PIN is enabled
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -295,13 +360,14 @@ private fun AppRoot(
         !isPinUnlocked
 
     val isDark = LocalFlightLogColors.current.isDark
-    val skyBackdrop = rememberLayerBackdrop()
+    val liveBackdropEnabled = remember(appContext) { OemCompat.supportsLiveBackdrop(appContext) }
+    val skyBackdrop = if (liveBackdropEnabled) rememberLayerBackdrop() else null
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .layerBackdrop(skyBackdrop)
+                .then(if (skyBackdrop != null) Modifier.layerBackdrop(skyBackdrop) else Modifier)
         ) {
             AtmosphericSkyBackground(
                 isDark = isDark,
@@ -330,7 +396,9 @@ private fun AppRoot(
                                 if (preferences.pinEnabled) {
                                     isPinUnlocked = false
                                 }
-                            }
+                            },
+                            isSavingApk = isSavingApk,
+                            onSaveApk = onSaveApk
                         )
                     } else {
                         WelcomeOnboardingScreen(
@@ -364,7 +432,9 @@ private fun FlightLogShell(
     settingsViewModel: SettingsViewModel,
     onShowShield: () -> Unit,
     onPinConfigured: () -> Unit,
-    onLockNow: () -> Unit
+    onLockNow: () -> Unit,
+    isSavingApk: Boolean,
+    onSaveApk: () -> Unit
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -389,11 +459,11 @@ private fun FlightLogShell(
     val currentRoute = backStackEntry?.destination?.route ?: ROUTE_COUNTER
     val isTopLevel = currentRoute in TOP_LEVEL_ROUTES
 
-    var showEditorSheet by remember { mutableStateOf(false) }
+    var showEditorSheet by rememberSaveable { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<FlightEntry?>(null) }
-    var prefilledDuration by remember { mutableStateOf<Int?>(null) }
-    var isFromStopwatch by remember { mutableStateOf(false) }
-    var stopwatchElapsedSeconds by remember { mutableStateOf<Int?>(null) }
+    var prefilledDuration by rememberSaveable { mutableStateOf<Int?>(null) }
+    var isFromStopwatch by rememberSaveable { mutableStateOf(false) }
+    var stopwatchElapsedSeconds by rememberSaveable { mutableStateOf<Int?>(null) }
     var pulseTrigger by remember { mutableIntStateOf(0) }
     var lastPlayedPulse by remember { mutableIntStateOf(0) }
     var showPlusOneBadge by remember { mutableStateOf(true) }
@@ -522,11 +592,11 @@ private fun FlightLogShell(
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val floatingBottomInset = if (showFloatingBottomBar) 92.dp + navBarBottom else 0.dp
         val skyBackdrop = LocalLiquidBackdrop.current
-        val contentBackdrop = rememberLayerBackdrop()
-        val overlayBackdrop: Backdrop = if (skyBackdrop != null) {
+        val contentBackdrop = if (skyBackdrop != null) rememberLayerBackdrop() else null
+        val overlayBackdrop: Backdrop? = if (skyBackdrop != null && contentBackdrop != null) {
             rememberCombinedBackdrop(skyBackdrop, contentBackdrop)
         } else {
-            contentBackdrop
+            skyBackdrop
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
@@ -578,7 +648,7 @@ private fun FlightLogShell(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .layerBackdrop(contentBackdrop)
+                                .then(if (contentBackdrop != null) Modifier.layerBackdrop(contentBackdrop) else Modifier)
                         ) {
                     NavHost(
                         navController = navController,
@@ -783,7 +853,9 @@ private fun FlightLogShell(
                                 },
                                 onEnableShieldNow = onShowShield,
                                 onClearAllEntries = { viewModel.clearAllEntries() },
-                                onShowMessage = { msg -> showToast(msg) }
+                                onShowMessage = { msg -> showToast(msg) },
+                                isSavingApk = isSavingApk,
+                                onSaveApk = onSaveApk
                             )
                         }
                     }
@@ -993,7 +1065,7 @@ private fun FlightLogShell(
 @Composable
 private fun FloatingLiquidBottomBar(
     currentRoute: String?,
-    backdrop: Backdrop,
+    backdrop: Backdrop?,
     onSelectTab: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {

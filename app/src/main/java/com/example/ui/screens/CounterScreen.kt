@@ -161,7 +161,7 @@ fun CounterScreen(
                             summary = summary,
                             weeklyGoal = preferences.weeklyGoal,
                             isMutating = isMutating,
-                            isTimerRunning = stopwatchStartMillis != null,
+                            stopwatchStartMillis = stopwatchStartMillis,
                             pulseTrigger = pulseTrigger,
                             lastPlayedPulse = lastPlayedPulse,
                             showPlusOneBadge = showPlusOneBadge,
@@ -576,11 +576,35 @@ private fun StopwatchButtonLabel(
 }
 
 @Composable
+private fun ActiveStopwatchHeroReadout(
+    startMillis: Long,
+    color: Color
+) {
+    var nowMillis by remember(startMillis) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(startMillis) {
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            nowMillis = now
+            val elapsed = (now - startMillis).coerceAtLeast(0L)
+            val delayMs = (1_000L - (elapsed % 1_000L)).coerceAtLeast(100L)
+            delay(delayMs)
+        }
+    }
+    Text(
+        text = DateTimeUtils.formatStopwatch((nowMillis - startMillis).coerceAtLeast(0L)),
+        style = MonoHeroTimerStyle,
+        color = color,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.testTag("active_stopwatch_hero_text")
+    )
+}
+
+@Composable
 private fun CounterHeroSection(
     summary: DashboardSummary,
     weeklyGoal: Int,
     isMutating: Boolean,
-    isTimerRunning: Boolean,
+    stopwatchStartMillis: Long?,
     pulseTrigger: Int,
     lastPlayedPulse: Int,
     showPlusOneBadge: Boolean,
@@ -589,6 +613,7 @@ private fun CounterHeroSection(
     onQuickAdd: () -> Unit,
     onBlockedByTimer: () -> Unit
 ) {
+    val isTimerRunning = stopwatchStartMillis != null
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -596,28 +621,42 @@ private fun CounterHeroSection(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = stringResource(R.string.counter_since_last),
+            text = if (isTimerRunning) stringResource(R.string.counter_timer_locked_title) else stringResource(R.string.counter_since_last),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (isTimerRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
             letterSpacing = 1.2.sp
         )
         Spacer(modifier = Modifier.height(6.dp))
-        val lastMillis = summary.lastOccurredAtMillis
-        ElapsedSinceLastReadout(lastMillis = lastMillis, color = MaterialTheme.colorScheme.onBackground)
-        if (lastMillis != null) {
+        if (isTimerRunning && stopwatchStartMillis != null) {
+            ActiveStopwatchHeroReadout(
+                startMillis = stopwatchStartMillis,
+                color = MaterialTheme.colorScheme.tertiary
+            )
             Spacer(modifier = Modifier.height(4.dp))
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = DateTimeUtils.formatFullDate(lastMillis),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = DateTimeUtils.formatTime(lastMillis),
-                    style = MonoReadoutStyle.copy(fontSize = 11.sp),
-                    color = LocalFlightLogColors.current.mutedText
-                )
+            Text(
+                text = stringResource(R.string.widget_timer_gauge_sub),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            val lastMillis = summary.lastOccurredAtMillis
+            ElapsedSinceLastReadout(lastMillis = lastMillis, color = MaterialTheme.colorScheme.onBackground)
+            if (lastMillis != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = DateTimeUtils.formatFullDate(lastMillis),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = DateTimeUtils.formatTime(lastMillis),
+                        style = MonoReadoutStyle.copy(fontSize = 11.sp),
+                        color = LocalFlightLogColors.current.mutedText
+                    )
+                }
             }
         }
 

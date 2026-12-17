@@ -68,6 +68,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -103,6 +104,8 @@ import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoReadoutStyle
 import java.util.Calendar
 import java.util.TimeZone
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val DURATION_PRESETS = listOf(5, 10, 15, 20, 30, 45)
@@ -127,32 +130,39 @@ fun EntryEditorSheet(
 ) {
     val view = LocalView.current
     val extended = LocalFlightLogColors.current
-    val initialStartMillis = remember(editingEntry?.id) {
-        editingEntry?.occurredAtMillis ?: System.currentTimeMillis()
+    val initialWindow = remember(editingEntry?.id, prefilledDurationMinutes, fromStopwatch, stopwatchElapsedSeconds) {
+        computeInitialEditorWindow(
+            editingOccurredAtMillis = editingEntry?.occurredAtMillis,
+            editingDurationMinutes = editingEntry?.durationMinutes,
+            prefilledDurationMinutes = prefilledDurationMinutes,
+            fromStopwatch = fromStopwatch,
+            stopwatchElapsedSeconds = stopwatchElapsedSeconds,
+            nowMillis = System.currentTimeMillis()
+        )
     }
-    val initialDurMins = remember(editingEntry?.id, prefilledDurationMinutes) {
-        editingEntry?.durationMinutes ?: prefilledDurationMinutes
-    }
-
-    val initialEndMillis = remember(editingEntry?.id, prefilledDurationMinutes) {
-        initialStartMillis + (initialDurMins ?: 0) * 60_000L
-    }
-    val initialDurationText = remember(editingEntry?.id, prefilledDurationMinutes) {
+    val initialStartMillis = initialWindow.first
+    val initialEndMillis = initialWindow.second
+    val initialDurMins = initialWindow.third
+    val initialDurationText = remember(initialDurMins) {
         initialDurMins?.toString().orEmpty()
     }
 
-    var startMillis by remember(editingEntry?.id) { mutableStateOf(initialStartMillis) }
-    var endMillis by remember(editingEntry?.id) { mutableStateOf(initialEndMillis) }
-    var dateTimeModified by remember(editingEntry?.id) { mutableStateOf(false) }
-    var durationText by remember(editingEntry?.id, prefilledDurationMinutes) {
+    var startMillis by remember(editingEntry?.id, fromStopwatch, stopwatchElapsedSeconds) {
+        mutableStateOf(initialStartMillis)
+    }
+    var endMillis by remember(editingEntry?.id, prefilledDurationMinutes, fromStopwatch, stopwatchElapsedSeconds) {
+        mutableStateOf(initialEndMillis)
+    }
+    var dateTimeModified by remember(editingEntry?.id, fromStopwatch) { mutableStateOf(false) }
+    var durationText by remember(editingEntry?.id, prefilledDurationMinutes, fromStopwatch, stopwatchElapsedSeconds) {
         mutableStateOf(initialDurationText)
     }
-    var selectedMoods by remember(editingEntry?.id) {
+    var selectedMoods by remember(editingEntry?.id, fromStopwatch) {
         mutableStateOf(editingEntry?.moodTags ?: emptySet())
     }
-    var selectedIntensity by remember(editingEntry?.id) { mutableStateOf(editingEntry?.intensity) }
-    var noteText by remember(editingEntry?.id) { mutableStateOf(editingEntry?.note.orEmpty()) }
-    var isFavorite by remember(editingEntry?.id) { mutableStateOf(editingEntry?.isFavorite ?: false) }
+    var selectedIntensity by remember(editingEntry?.id, fromStopwatch) { mutableStateOf(editingEntry?.intensity) }
+    var noteText by remember(editingEntry?.id, fromStopwatch) { mutableStateOf(editingEntry?.note.orEmpty()) }
+    var isFavorite by remember(editingEntry?.id, fromStopwatch) { mutableStateOf(editingEntry?.isFavorite ?: false) }
 
     var activePickerTarget by remember { mutableStateOf<PickerTarget?>(null) }
     var validationError by remember { mutableStateOf<String?>(null) }
@@ -236,10 +246,9 @@ fun EntryEditorSheet(
         view.performConfirmHaptic()
         validationError = null
         showDiscardDialog = false
-        allowDismiss = true
         val draft = EntryDraft(
             occurredAtMillis = startMillis,
-            useServerTimestamp = editingEntry == null && !dateTimeModified,
+            useServerTimestamp = editingEntry == null && !dateTimeModified && !fromStopwatch,
             durationMinutes = parsedDuration,
             moods = selectedMoods,
             intensity = selectedIntensity,
@@ -250,6 +259,7 @@ fun EntryEditorSheet(
         return true
     }
 
+    var reopenAttempts by remember { mutableIntStateOf(0) }
     key(sheetReopenKey) {
         val sheetState = rememberModalBottomSheetState(
             skipPartiallyExpanded = true,
@@ -268,25 +278,72 @@ fun EntryEditorSheet(
                 }
             }
         )
+        var hasBeenVisible by remember { mutableStateOf(false) }
+
+        LaunchedEffect(sheetState.isVisible, sheetState.targetValue) {
+            if (sheetState.isVisible || sheetState.targetValue != SheetValue.Hidden) {
+                hasBeenVisible = true
+                reopenAttempts = 0
+            }
+        }
 
         fun keepEditing() {
             showDiscardDialog = false
             scope.launch {
-                if (!sheetState.isVisible) {
-                    runCatching { sheetState.show() }
-                    if (!sheetState.isVisible) {
+                if (!sheetState.isVisible && sheetState.targetValue == SheetValue.Hidden && !currentAllowDismiss) {
+                    val showed = try {
+                        sheetState.show()
+                        true
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if ((!showed || (!sheetState.isVisible && sheetState.targetValue == SheetValue.Hidden)) &&
+                        !currentAllowDismiss && !showDiscardDialog && reopenAttempts < 2
+                    ) {
+                        reopenAttempts += 1
                         sheetReopenKey += 1
                     }
                 }
             }
         }
 
-        // Safety net: if a gesture/predictive back ever settles the sheet to Hidden while guarded, restore it
-        LaunchedEffect(sheetState.currentValue, sheetState.isVisible, allowDismiss, showDiscardDialog) {
-            if (!allowDismiss && !showDiscardDialog && !sheetState.isVisible && sheetState.currentValue == SheetValue.Hidden) {
-                runCatching { sheetState.show() }
-                if (!sheetState.isVisible && !allowDismiss && !showDiscardDialog) {
-                    sheetReopenKey += 1
+        // Safety net: only restore if the sheet was already visible and a gesture/predictive back
+        // forced it to Hidden while guarded (never on initial mount before anchors attach).
+        LaunchedEffect(
+            hasBeenVisible,
+            sheetState.currentValue,
+            sheetState.targetValue,
+            sheetState.isVisible,
+            allowDismiss,
+            showDiscardDialog
+        ) {
+            if (hasBeenVisible && !allowDismiss && !showDiscardDialog &&
+                !sheetState.isVisible &&
+                sheetState.currentValue == SheetValue.Hidden &&
+                sheetState.targetValue == SheetValue.Hidden
+            ) {
+                delay(80L)
+                if (!allowDismiss && !showDiscardDialog &&
+                    !sheetState.isVisible &&
+                    sheetState.currentValue == SheetValue.Hidden &&
+                    sheetState.targetValue == SheetValue.Hidden
+                ) {
+                    val showed = try {
+                        sheetState.show()
+                        true
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if ((!showed || (!sheetState.isVisible && sheetState.targetValue == SheetValue.Hidden)) &&
+                        !allowDismiss && !showDiscardDialog && reopenAttempts < 2
+                    ) {
+                        reopenAttempts += 1
+                        sheetReopenKey += 1
+                    }
                 }
             }
         }
@@ -299,6 +356,7 @@ fun EntryEditorSheet(
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
+            CompositionLocalProvider(LocalLiquidBackdrop provides null) {
             BackHandler(enabled = true) {
                 requestClose()
             }
@@ -713,21 +771,6 @@ fun EntryEditorSheet(
                 animationSpec = tween(220, easing = FlightMotion.StandardEasing),
                 label = "editor_fav_border"
             )
-            val favTint by animateColorAsState(
-                targetValue = if (isFavorite) MaterialTheme.colorScheme.tertiary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = tween(220, easing = FlightMotion.StandardEasing),
-                label = "editor_fav_tint"
-            )
-            val starBounce = remember { Animatable(1f) }
-            var prevFav by remember { mutableStateOf(isFavorite) }
-            LaunchedEffect(isFavorite) {
-                if (isFavorite != prevFav) {
-                    prevFav = isFavorite
-                    starBounce.snapTo(if (isFavorite) 0.72f else 0.86f)
-                    starBounce.animateTo(1f, FlightMotion.bouncySpring())
-                }
-            }
             val favInteraction = remember { MutableInteractionSource() }
             Surface(
                 onClick = {
@@ -746,22 +789,9 @@ fun EntryEditorSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (isFavorite) AppIcons.Star else AppIcons.StarOutline,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .graphicsLayer {
-                                val s = starBounce.value
-                                scaleX = s
-                                scaleY = s
-                            },
-                        tint = favTint
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.editor_favorite_title),
@@ -775,12 +805,15 @@ fun EntryEditorSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(
-                        checked = isFavorite,
-                        onCheckedChange = {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    AnimatedFavoriteStarButton(
+                        isFavorite = isFavorite,
+                        contentDescription = stringResource(if (isFavorite) R.string.cd_favorite_remove else R.string.cd_favorite_add),
+                        onClick = {
                             view.performTickHaptic()
-                            isFavorite = it
-                        }
+                            isFavorite = !isFavorite
+                        },
+                        iconSize = 26.dp
                     )
                 }
             }
@@ -844,6 +877,7 @@ fun EntryEditorSheet(
                 }
             }
         }
+            }
     }
 
         if (showDiscardDialog) {

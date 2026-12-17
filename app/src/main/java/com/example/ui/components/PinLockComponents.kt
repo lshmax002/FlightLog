@@ -57,7 +57,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -254,18 +253,18 @@ fun PinLockScreen(
     ) {
         val isShortScreen = maxHeight < 700.dp
         val outerBackdrop = LocalLiquidBackdrop.current
-        val pinDecorBackdrop = rememberLayerBackdrop()
-        val combinedPinBackdrop = if (outerBackdrop != null) {
+        val pinDecorBackdrop = if (outerBackdrop != null) rememberLayerBackdrop() else null
+        val combinedPinBackdrop = if (outerBackdrop != null && pinDecorBackdrop != null) {
             rememberCombinedBackdrop(outerBackdrop, pinDecorBackdrop)
         } else {
-            pinDecorBackdrop
+            outerBackdrop
         }
 
         // Capture horizon + scrim + orbital contour rings as a sibling layer so the glass keypad refracts them
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(pinDecorBackdrop)
+                .then(if (pinDecorBackdrop != null) Modifier.layerBackdrop(pinDecorBackdrop) else Modifier)
         ) {
         // Subtle serene aviation horizon backdrop
         Image(
@@ -286,6 +285,7 @@ fun PinLockScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithCache {
+                    if (size.width <= 0.5f || size.height <= 0.5f) return@drawWithCache onDrawBehind {}
                     val anchor = Offset(size.width / 2f, size.height * if (isShortScreen) 0.22f else 0.24f)
                     val baseR = size.minDimension * 0.22f
                     val glowR = (baseR * 2.1f).coerceAtLeast(1f)
@@ -1011,18 +1011,9 @@ private fun PinDigitKey(
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val scaleState = animateFloatAsState(
-        targetValue = if (isPressed) 0.86f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        targetValue = if (isPressed && enabled) 0.88f else 1f,
+        animationSpec = FlightMotion.snappySpring(),
         label = "key_scale_$digit"
-    )
-    // Material 3 expressive shape morph: circle -> rounded squircle on press
-    val cornerRadius by animateDpAsState(
-        targetValue = if (isPressed) 20.dp else size / 2f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "key_corner_$digit"
     )
     val idleTint = if (extended.isDark) {
         MaterialTheme.colorScheme.surface.copy(alpha = 0.36f)
@@ -1033,12 +1024,12 @@ private fun PinDigitKey(
         alpha = if (extended.isDark) 0.72f else 0.80f
     )
     val containerColor by animateColorAsState(
-        targetValue = if (isPressed) pressedTint else idleTint,
+        targetValue = if (isPressed && enabled) pressedTint else idleTint,
         animationSpec = tween(100),
         label = "key_bg_$digit"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (isPressed) {
+        targetValue = if (isPressed && enabled) {
             MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
         } else {
             Color.Transparent
@@ -1047,7 +1038,7 @@ private fun PinDigitKey(
         label = "key_border_$digit"
     )
     val contentColor by animateColorAsState(
-        targetValue = if (isPressed) {
+        targetValue = if (isPressed && enabled) {
             MaterialTheme.colorScheme.onPrimaryContainer
         } else {
             MaterialTheme.colorScheme.onSurface
@@ -1055,8 +1046,6 @@ private fun PinDigitKey(
         animationSpec = tween(100),
         label = "key_fg_$digit"
     )
-
-    val shape = RoundedCornerShape(cornerRadius)
 
     Box(
         modifier = modifier
@@ -1067,17 +1056,17 @@ private fun PinDigitKey(
                 scaleY = s
             }
             .liquidGlass(
-                shape = shape,
+                shape = CircleShape,
                 tier = LiquidGlassTier.KEY,
                 tint = containerColor,
-                borderColor = if (isPressed) borderColor else Color.Unspecified,
-                borderWidth = if (isPressed) 1.6.dp else 1.15.dp
+                borderColor = if (isPressed && enabled) borderColor else Color.Unspecified,
+                borderWidth = if (isPressed && enabled) 1.6.dp else 1.15.dp
             )
-            .clip(shape)
+            .clip(CircleShape)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true, color = MaterialTheme.colorScheme.primary),
+                indication = null,
                 onClick = onClick
             ),
         contentAlignment = Alignment.Center
@@ -1111,11 +1100,8 @@ private fun PinActionKey(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scaleState = animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.86f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        targetValue = if (isPressed && enabled) 0.88f else 1f,
+        animationSpec = FlightMotion.snappySpring(),
         label = "action_key_scale"
     )
     val isDark = LocalFlightLogColors.current.isDark
@@ -1159,7 +1145,7 @@ private fun PinActionKey(
             .clickable(
                 enabled = visible && enabled,
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true, color = MaterialTheme.colorScheme.primary),
+                indication = null,
                 onClick = onClick
             ),
         contentAlignment = Alignment.Center

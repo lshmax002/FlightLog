@@ -284,15 +284,18 @@ class FlightLogViewModel(
     }
 
     fun startStopwatch() {
+        if (_stopwatchStartMillis.value != null) return
         val startedAt = SystemClock.elapsedRealtime()
         _stopwatchStartMillis.value = startedAt
         FlightWidgetUpdater.setTimerRunning(appContext, running = true, startElapsedMs = startedAt)
     }
 
     fun stopStopwatchAndConsume(): StopwatchResult? {
-        val start = _stopwatchStartMillis.value ?: return null
+        val start = _stopwatchStartMillis.value
+            ?: FlightWidgetUpdater.getActiveStopwatchStartElapsed(appContext)
         _stopwatchStartMillis.value = null
         FlightWidgetUpdater.setTimerRunning(appContext, running = false)
+        if (start == null) return null
         val elapsedMillis = (SystemClock.elapsedRealtime() - start).coerceAtLeast(0L)
         val elapsedSeconds = (elapsedMillis / 1_000L).toInt().coerceIn(0, EntryConstraints.MAX_DURATION_MINUTES * 60)
         val roundedMinutes = ((elapsedMillis + 30_000L) / 60_000L).toInt()

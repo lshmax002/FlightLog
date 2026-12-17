@@ -275,6 +275,7 @@ fun OrbitalTakeoffDial(
                 .drawWithCache {
                     val center = Offset(size.width / 2f, size.height / 2f)
                     val dialMaxR = (minOf(size.width, size.height) / 2f) - 8.dp.toPx()
+                    if (dialMaxR <= 28.dp.toPx()) return@drawWithCache onDrawBehind {}
                     val glowRadius = (dialMaxR * 1.18f).coerceAtLeast(1f)
                     val idleGlowBrush = Brush.radialGradient(
                         colors = listOf(primary, primary.copy(alpha = 0.25f), Color.Transparent),
@@ -653,6 +654,7 @@ private fun LaunchDialButton(
             .clip(CircleShape)
             .drawWithCache {
                 val r = size.minDimension / 2f
+                if (r <= 1.dp.toPx()) return@drawWithCache onDrawBehind {}
                 val center = Offset(r, r)
                 val accent = if (isTimerRunning) tertiary else primary
                 val accentContainer = if (isTimerRunning) tertiaryContainer else primaryContainer

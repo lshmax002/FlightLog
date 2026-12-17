@@ -47,6 +47,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -71,6 +72,8 @@ import com.example.model.EntryConstraints
 import com.example.model.MoodTag
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoReadoutStyle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class BatchNoteMode {
@@ -129,7 +132,6 @@ fun BatchEditSheet(
         if (isSaving || !hasChanges || selectedCount <= 0) return
         view.performConfirmHaptic()
         showDiscardDialog = false
-        allowDismiss = true
         onApply(draftUpdate)
     }
 
@@ -141,6 +143,7 @@ fun BatchEditSheet(
     val unchangedLabel = stringResource(R.string.batch_edit_unchanged)
     val clearLabel = stringResource(R.string.batch_edit_clear_field)
 
+    var reopenAttempts by remember { mutableIntStateOf(0) }
     key(sheetReopenKey) {
         val sheetState = rememberModalBottomSheetState(
             skipPartiallyExpanded = true,
@@ -159,24 +162,70 @@ fun BatchEditSheet(
                 }
             }
         )
+        var hasBeenVisible by remember { mutableStateOf(false) }
+
+        LaunchedEffect(sheetState.isVisible, sheetState.targetValue) {
+            if (sheetState.isVisible || sheetState.targetValue != SheetValue.Hidden) {
+                hasBeenVisible = true
+                reopenAttempts = 0
+            }
+        }
 
         fun keepEditing() {
             showDiscardDialog = false
             scope.launch {
-                if (!sheetState.isVisible) {
-                    runCatching { sheetState.show() }
-                    if (!sheetState.isVisible) {
+                if (!sheetState.isVisible && sheetState.targetValue == SheetValue.Hidden && !currentAllowDismiss) {
+                    val showed = try {
+                        sheetState.show()
+                        true
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if ((!showed || (!sheetState.isVisible && sheetState.targetValue == SheetValue.Hidden)) &&
+                        !currentAllowDismiss && !showDiscardDialog && reopenAttempts < 2
+                    ) {
+                        reopenAttempts += 1
                         sheetReopenKey += 1
                     }
                 }
             }
         }
 
-        LaunchedEffect(sheetState.currentValue, sheetState.isVisible, allowDismiss, showDiscardDialog) {
-            if (!allowDismiss && !showDiscardDialog && !sheetState.isVisible && sheetState.currentValue == SheetValue.Hidden) {
-                runCatching { sheetState.show() }
-                if (!sheetState.isVisible && !allowDismiss && !showDiscardDialog) {
-                    sheetReopenKey += 1
+        LaunchedEffect(
+            hasBeenVisible,
+            sheetState.currentValue,
+            sheetState.targetValue,
+            sheetState.isVisible,
+            allowDismiss,
+            showDiscardDialog
+        ) {
+            if (hasBeenVisible && !allowDismiss && !showDiscardDialog &&
+                !sheetState.isVisible &&
+                sheetState.currentValue == SheetValue.Hidden &&
+                sheetState.targetValue == SheetValue.Hidden
+            ) {
+                delay(80L)
+                if (!allowDismiss && !showDiscardDialog &&
+                    !sheetState.isVisible &&
+                    sheetState.currentValue == SheetValue.Hidden &&
+                    sheetState.targetValue == SheetValue.Hidden
+                ) {
+                    val showed = try {
+                        sheetState.show()
+                        true
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if ((!showed || (!sheetState.isVisible && sheetState.targetValue == SheetValue.Hidden)) &&
+                        !allowDismiss && !showDiscardDialog && reopenAttempts < 2
+                    ) {
+                        reopenAttempts += 1
+                        sheetReopenKey += 1
+                    }
                 }
             }
         }
@@ -189,6 +238,7 @@ fun BatchEditSheet(
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
+            CompositionLocalProvider(LocalLiquidBackdrop provides null) {
             BackHandler(enabled = true) {
                 requestClose()
             }
@@ -469,6 +519,7 @@ fun BatchEditSheet(
                         }
                     }
                 }
+            }
             }
             }
         }

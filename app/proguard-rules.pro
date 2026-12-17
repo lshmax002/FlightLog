@@ -5,6 +5,8 @@
 -keep class com.example.widget.FlightWidget2x2Provider { *; }
 -keep class com.example.widget.FlightWidget4x2Provider { *; }
 -keep class com.example.widget.BaseFlightWidgetProvider { *; }
+-keep class androidx.core.content.FileProvider { *; }
+-dontwarn com.huawei.system.**
 
 # Keep Room database, generated impl, entities, and DAOs
 -keep class * extends androidx.room.RoomDatabase { *; }
