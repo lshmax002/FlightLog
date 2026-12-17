@@ -61,8 +61,13 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesRepository.setNickname(nickname) }
     }
 
-    fun completeOnboarding(nickname: String) {
-        viewModelScope.launch { preferencesRepository.completeOnboarding(nickname) }
+    fun completeOnboarding(nickname: String, group: com.example.model.DurationReferenceGroup, pin: String) {
+        viewModelScope.launch {
+            preferencesRepository.completeOnboarding(nickname, group)
+            if (pin.length == EntryConstraints.PIN_LENGTH && pin.all { it.isDigit() }) {
+                preferencesRepository.setPin(pin)
+            }
+        }
     }
 
     fun setReferenceGroup(group: com.example.model.DurationReferenceGroup) {

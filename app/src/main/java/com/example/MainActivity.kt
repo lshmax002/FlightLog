@@ -283,8 +283,8 @@ private fun AppRoot(
                     )
                 } else {
                     WelcomeOnboardingScreen(
-                        onComplete = { chosenName ->
-                            settingsViewModel.completeOnboarding(chosenName)
+                        onComplete = { nickname, refGroup, pin ->
+                            settingsViewModel.completeOnboarding(nickname, refGroup, pin)
                         }
                     )
                 }

@@ -318,30 +318,30 @@
 
     <!-- Settings: Profile & Reference Group -->
     <string name="settings_profile_section">个人称呼与参考标准</string>
-    <string name="settings_nickname_title">我的昵称</string>
+    <string name="settings_nickname_title">机长呼号</string>
     <string name="settings_nickname_unset">未设置（点击填写）</string>
-    <string name="settings_nickname_dialog_title">修改昵称</string>
-    <string name="settings_nickname_dialog_hint">输入新昵称（最多 16 字，留空可清除）</string>
-    <string name="settings_nickname_saved">已更新昵称：%1$s</string>
-    <string name="settings_nickname_cleared">已清除昵称</string>
+    <string name="settings_nickname_dialog_title">修改机长呼号</string>
+    <string name="settings_nickname_dialog_hint">输入新呼号（最多 16 字，留空可清除）</string>
+    <string name="settings_nickname_saved">已更新机长呼号：%1$s</string>
+    <string name="settings_nickname_cleared">已清除机长呼号</string>
     <string name="settings_ref_group_title">时长参考人群</string>
     <string name="settings_ref_group_subtitle">用于每次计时起飞结束后的趣味点评与健康提醒</string>
     <string name="settings_ref_group_dialog_title">选择时长参考人群</string>
-    <string name="settings_ref_group_disclaimer">说明：现有公开医学与性健康研究并未确立严格的人种差异，单人常见中位时长全球普遍约 4–7 分钟（从容放松状态下常见 4–15 分钟），个体差异远大于群体差异。此项仅作个性化趣味参考，不构成医疗诊断。</string>
+    <string name="settings_ref_group_disclaimer">说明：纯娱乐，不具备参考价值和医学依据。现有公开研究表明个体差异远大于群体差异，各组区间仅供个性化趣味参考。</string>
     <string name="settings_ref_group_saved">已切换参考人群：%1$s</string>
-    <string name="ref_group_range_badge">参考 4–15 分 · 中位 4–7 分</string>
+    <string name="ref_group_range_badge">中位区间对比</string>
     <string name="ref_group_global">全球综合（默认）</string>
-    <string name="ref_group_global_note">基于公开临床与自报健康调查的全球通用区间（中位约 4–7 分钟）</string>
+    <string name="ref_group_global_note">中位 4–7 分钟 · 典型 4–15 分钟</string>
     <string name="ref_group_asian">亚洲人群</string>
-    <string name="ref_group_asian_note">缺乏严格按人种划分的独立临床均值，东亚/东南亚公开调查亦落于全球通用区间</string>
+    <string name="ref_group_asian_note">中位 3–11 分钟 · 典型 3–12 分钟</string>
     <string name="ref_group_euro_american">欧美人群</string>
-    <string name="ref_group_euro_american_note">欧美公开临床中位约 4–7 分钟，放松状态自报常见 4–15 分钟及以上</string>
+    <string name="ref_group_euro_american_note">中位 5–13 分钟 · 典型 4–15 分钟</string>
     <string name="ref_group_african">非洲人群</string>
-    <string name="ref_group_african_note">公开跨国对比样本较少，采用全球通用临床参考区间（不作无依据假设）</string>
+    <string name="ref_group_african_note">中位 6–13 分钟 · 典型 5–15 分钟</string>
     <string name="ref_group_latin_american">拉美人群</string>
-    <string name="ref_group_latin_american_note">公开跨国对比样本较少，采用全球通用临床参考区间</string>
+    <string name="ref_group_latin_american_note">中位 6–15 分钟 · 典型 5–18 分钟</string>
     <string name="ref_group_me_sa">中东与南亚人群</string>
-    <string name="ref_group_me_sa_note">公开跨国对比样本较少，采用全球通用临床参考区间</string>
+    <string name="ref_group_me_sa_note">中位 3–10 分钟 · 典型 3–12 分钟</string>
 
     <!-- Editor: Pickers, Debrief & Discard Guard -->
     <string name="editor_timed_title">本次计时起飞</string>

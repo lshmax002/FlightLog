@@ -80,42 +80,42 @@ enum class DurationReferenceGroup(
     ASIAN(
         labelRes = R.string.ref_group_asian,
         noteRes = R.string.ref_group_asian_note,
-        typicalMinMinutes = 4,
-        typicalMaxMinutes = 15,
-        medianMinMinutes = 4,
-        medianMaxMinutes = 7
+        typicalMinMinutes = 3,
+        typicalMaxMinutes = 12,
+        medianMinMinutes = 3,
+        medianMaxMinutes = 11
     ),
     EUROPEAN_AMERICAN(
         labelRes = R.string.ref_group_euro_american,
         noteRes = R.string.ref_group_euro_american_note,
         typicalMinMinutes = 4,
         typicalMaxMinutes = 15,
-        medianMinMinutes = 4,
-        medianMaxMinutes = 7
+        medianMinMinutes = 5,
+        medianMaxMinutes = 13
     ),
     AFRICAN(
         labelRes = R.string.ref_group_african,
         noteRes = R.string.ref_group_african_note,
-        typicalMinMinutes = 4,
+        typicalMinMinutes = 5,
         typicalMaxMinutes = 15,
-        medianMinMinutes = 4,
-        medianMaxMinutes = 7
+        medianMinMinutes = 6,
+        medianMaxMinutes = 13
     ),
     LATIN_AMERICAN(
         labelRes = R.string.ref_group_latin_american,
         noteRes = R.string.ref_group_latin_american_note,
-        typicalMinMinutes = 4,
-        typicalMaxMinutes = 15,
-        medianMinMinutes = 4,
-        medianMaxMinutes = 7
+        typicalMinMinutes = 5,
+        typicalMaxMinutes = 18,
+        medianMinMinutes = 6,
+        medianMaxMinutes = 15
     ),
     MIDDLE_EAST_SOUTH_ASIA(
         labelRes = R.string.ref_group_me_sa,
         noteRes = R.string.ref_group_me_sa_note,
-        typicalMinMinutes = 4,
-        typicalMaxMinutes = 15,
-        medianMinMinutes = 4,
-        medianMaxMinutes = 7
+        typicalMinMinutes = 3,
+        typicalMaxMinutes = 12,
+        medianMinMinutes = 3,
+        medianMaxMinutes = 10
     );
 
     companion object {

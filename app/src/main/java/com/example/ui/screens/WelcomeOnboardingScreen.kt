@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -18,7 +19,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,12 +49,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +64,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -83,13 +87,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
 import com.example.ui.components.AppIcons
 import com.example.ui.components.FlightMotion
+import com.example.ui.components.PinPadContent
 import com.example.ui.components.TactileIconButton
 import com.example.ui.components.drawFourPointStar
 import com.example.ui.components.performConfirmHaptic
 import com.example.ui.components.performTapHaptic
+import com.example.ui.components.performTickHaptic
 import com.example.ui.components.pressScale
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoReadoutStyle
@@ -100,7 +107,6 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// (xFrac, yFrac, radiusDp, phaseRad) — 14 twinkling horizon stars
 private val WELCOME_STARS = floatArrayOf(
     0.10f, 0.12f, 1.4f, 0.2f,
     0.24f, 0.08f, 1.1f, 1.4f,
@@ -127,41 +133,39 @@ private val WELCOME_BURST_TRIG = FloatArray(24).also { arr ->
 }
 
 /**
- * First-launch animated aviation welcome screen that introduces the app,
- * asks for the user's preferred nickname, and launches into the main cockpit.
+ * First-launch 3-step animated onboarding:
+ * Step 0: Welcome & Nickname (机长呼号)
+ * Step 1: Select Duration Reference Group / Race (时长参考人群) with entertainment disclaimer
+ * Step 2: Mandatory 6-digit PIN setup (mandatory app lock)
  */
 @Composable
 fun WelcomeOnboardingScreen(
-    onComplete: (nickname: String) -> Unit
+    onComplete: (nickname: String, refGroup: DurationReferenceGroup, pin: String) -> Unit
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val extended = LocalFlightLogColors.current
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
-    val tertiary = MaterialTheme.colorScheme.tertiary
     val bg = MaterialTheme.colorScheme.background
     val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
     val onBackground = MaterialTheme.colorScheme.onBackground
 
+    var step by rememberSaveable { mutableIntStateOf(0) }
     var nickname by rememberSaveable { mutableStateOf("") }
+    var selectedGroup by remember { mutableStateOf(DurationReferenceGroup.GLOBAL) }
+    var pinDraft by rememberSaveable { mutableStateOf("") }
     var isLaunching by remember { mutableStateOf(false) }
 
-    // Choreographed entrance animations
     val emblemScale = remember { Animatable(0.45f) }
     val emblemAlpha = remember { Animatable(0f) }
     val burstAnim = remember { Animatable(0f) }
     val textAlpha = remember { Animatable(0f) }
     val cardAlpha = remember { Animatable(0f) }
-    val launchAnim = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        launch {
-            emblemAlpha.animateTo(1f, tween(420, easing = FlightMotion.EmphasizedDecelerate))
-        }
-        launch {
-            emblemScale.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessLow))
-        }
+        launch { emblemAlpha.animateTo(1f, tween(420, easing = FlightMotion.EmphasizedDecelerate)) }
+        launch { emblemScale.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessLow)) }
         launch {
             delay(140L)
             burstAnim.animateTo(1f, tween(760, easing = LinearEasing))
@@ -176,7 +180,6 @@ fun WelcomeOnboardingScreen(
         }
     }
 
-    // Continuous ambient orbit & gentle float (read strictly in draw/graphicsLayer)
     val infinite = rememberInfiniteTransition(label = "welcome_ambient")
     val orbitAngleState = infinite.animateFloat(
         initialValue = 0f,
@@ -198,442 +201,430 @@ fun WelcomeOnboardingScreen(
     }
     val scrimBrush = remember(bg, extended.isDark) {
         Brush.verticalGradient(
-            listOf(
-                bg.copy(alpha = if (extended.isDark) 0.56f else 0.72f),
-                bg.copy(alpha = if (extended.isDark) 0.88f else 0.92f)
-            )
+            listOf(bg.copy(alpha = if (extended.isDark) 0.65f else 0.75f), bg.copy(alpha = if (extended.isDark) 0.90f else 0.92f))
         )
     }
-
-    fun finish(nameToSave: String) {
-        if (isLaunching) return
-        isLaunching = true
-        view.performConfirmHaptic()
-        scope.launch {
-            launchAnim.animateTo(1f, tween(420, easing = FlightMotion.EmphasizedAccelerate))
-            onComplete(nameToSave)
-        }
+    val sweepBrush = remember(primary, secondary) {
+        Brush.sweepGradient(
+            0.0f to Color.Transparent,
+            0.74f to Color.Transparent,
+            0.94f to primary.copy(alpha = 0.38f),
+            1.0f to secondary.copy(alpha = 0.52f)
+        )
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(bgBrush)
-            .graphicsLayer {
-                val lt = launchAnim.value
-                alpha = (1f - lt).coerceIn(0f, 1f)
-                val s = 1f + lt * 0.04f
-                scaleX = s
-                scaleY = s
-            }
-            .testTag("welcome_onboarding_screen"),
-        contentAlignment = Alignment.Center
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .testTag("welcome_onboarding_screen")
     ) {
         Image(
             painter = painterResource(id = R.drawable.img_auth_horizon_1797411347955),
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
-            alpha = if (extended.isDark) 0.28f else 0.11f
+            alpha = if (extended.isDark) 0.24f else 0.08f
         )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(scrimBrush)
-        )
-
-        // Ambient starfield + concentric altitude rings + dual orbital sweep
-        Spacer(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawWithCache {
-                    val anchor = Offset(size.width / 2f, size.height * 0.27f)
-                    val baseR = size.minDimension * 0.24f
-                    val glowR = (baseR * 2.2f).coerceAtLeast(1f)
-                    val glowBrush = Brush.radialGradient(
-                        colors = listOf(primary.copy(alpha = if (extended.isDark) 0.34f else 0.20f), Color.Transparent),
-                        center = anchor,
-                        radius = glowR
-                    )
-                    val localCenter = Offset(size.width / 2f, size.height / 2f)
-                    val tx = anchor.x - localCenter.x
-                    val ty = anchor.y - localCenter.y
-                    val sweepBrush = Brush.sweepGradient(
-                        0.0f to Color.Transparent,
-                        0.68f to Color.Transparent,
-                        0.92f to primary.copy(alpha = 0.50f),
-                        1.0f to secondary.copy(alpha = 0.78f),
-                        center = localCenter
-                    )
-                    val ringStroke = Stroke(width = 1.dp.toPx())
-                    val dashedStroke = Stroke(
-                        width = 1.2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 18f), 0f)
-                    )
-                    val sweepStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-                    val starColor = if (extended.isDark) onBackground else primary
-                    val starMaxAlpha = if (extended.isDark) 0.60f else 0.28f
-                    val starCount = WELCOME_STARS.size / 4
-                    val starPath = Path()
-
-                    onDrawBehind {
-                        val angle = orbitAngleState.value
-                        val bob = bobState.value
-                        val glowScale = 0.94f + 0.06f * ((bob + 1f) * 0.5f)
-                        drawCircle(brush = glowBrush, radius = glowR * glowScale, center = anchor)
-
-                        val phase = angle * (PI.toFloat() / 80f)
-                        for (i in 0 until starCount) {
-                            val b = i * 4
-                            val tw = 0.30f + 0.70f * ((sin((phase + WELCOME_STARS[b + 3]).toDouble()).toFloat() + 1f) * 0.5f)
-                            val r = WELCOME_STARS[b + 2].dp.toPx() * (0.8f + 0.4f * tw)
-                            val pos = Offset(size.width * WELCOME_STARS[b], size.height * WELCOME_STARS[b + 1])
-                            if (i % 4 == 0) {
-                                drawFourPointStar(starPath, pos, r * 1.9f, starColor.copy(alpha = starMaxAlpha * tw))
-                            } else {
-                                drawCircle(starColor.copy(alpha = starMaxAlpha * tw), radius = r, center = pos)
-                            }
-                        }
-
-                        for (i in 1..4) {
-                            drawCircle(
-                                color = primary.copy(alpha = (if (extended.isDark) 0.16f else 0.12f) / i),
-                                radius = baseR * (0.68f + i * 0.44f),
-                                center = anchor,
-                                style = ringStroke
-                            )
-                        }
-
-                        translate(tx, ty) {
-                            rotate(angle, pivot = localCenter) {
-                                drawCircle(brush = sweepBrush, radius = baseR * 1.12f, center = localCenter, style = sweepStroke)
-                                drawCircle(
-                                    color = secondary,
-                                    radius = 3.dp.toPx(),
-                                    center = Offset(localCenter.x + baseR * 1.12f, localCenter.y)
-                                )
-                            }
-                            rotate(-angle * 0.6f, pivot = localCenter) {
-                                drawCircle(
-                                    color = tertiary.copy(alpha = if (extended.isDark) 0.24f else 0.18f),
-                                    radius = baseR * 1.56f,
-                                    center = localCenter,
-                                    style = dashedStroke
-                                )
-                            }
-                        }
-
-                        // One-shot golden/cyan entrance starburst around hero emblem
-                        val bt = burstAnim.value
-                        if (bt in 0.005f..0.995f) {
-                            val ringEased = 1f - (1f - bt).pow(2.4f)
-                            val ringAlpha = (1f - bt).pow(1.4f)
-                            drawCircle(
-                                color = primary.copy(alpha = ringAlpha * 0.55f),
-                                radius = 44.dp.toPx() + 112.dp.toPx() * ringEased,
-                                center = anchor,
-                                style = Stroke(width = (2.8f * (1f - bt * 0.7f)).dp.toPx())
-                            )
-                            val sparkEased = 1f - (1f - bt).pow(2.2f)
-                            for (i in 0 until 12) {
-                                val dist = (52.dp.toPx() + (if (i % 2 == 0) 96.dp.toPx() else 68.dp.toPx()) * sparkEased)
-                                val sx = anchor.x + WELCOME_BURST_TRIG[i * 2] * dist
-                                val sy = anchor.y + WELCOME_BURST_TRIG[i * 2 + 1] * dist
-                                val sr = (if (i % 2 == 0) 3.4f else 2.0f).dp.toPx() * (1f - bt * 0.55f)
-                                val col = when (i % 3) {
-                                    0 -> secondary
-                                    1 -> tertiary
-                                    else -> primary
-                                }
-                                if (i % 2 == 0) {
-                                    drawFourPointStar(starPath, Offset(sx, sy), sr * 1.8f, col.copy(alpha = ringAlpha))
-                                } else {
-                                    drawCircle(col.copy(alpha = ringAlpha), radius = sr, center = Offset(sx, sy))
-                                }
-                            }
-                        }
-                    }
-                }
-        )
+        Box(modifier = Modifier.fillMaxSize().background(scrimBrush))
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 520.dp)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top badge
+            // Step Indicator Badge
             Surface(
-                modifier = Modifier.graphicsLayer { alpha = emblemAlpha.value },
                 shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.72f else 0.90f),
-                border = BorderStroke(1.dp, primary.copy(alpha = 0.34f))
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, primary.copy(alpha = 0.35f))
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = AppIcons.AutoAwesome,
-                        contentDescription = null,
-                        tint = primary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.onboarding_badge),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
+                Text(
+                    text = "步骤 ${step + 1} / 3 · 航迹起航向导",
+                    style = MonoReadoutStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
             }
 
-            Spacer(modifier = Modifier.weight(0.55f, fill = true))
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Animated hero plane emblem
+            // Animated Emblem
             Box(
                 modifier = Modifier
-                    .size(116.dp)
-                    .graphicsLayer {
-                        val s = emblemScale.value
-                        scaleX = s
-                        scaleY = s
-                        alpha = emblemAlpha.value
+                    .size(92.dp)
+                    .drawWithCache {
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val r = size.minDimension * 0.44f
+                        val starPath = Path()
+                        val glowBrush = Brush.radialGradient(
+                            colors = listOf(primary.copy(alpha = 0.32f), Color.Transparent),
+                            center = center,
+                            radius = r * 1.8f
+                        )
+                        val stroke = Stroke(width = 1.2.dp.toPx())
+                        val dashStroke = Stroke(
+                            width = 1.1.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 14f), 0f)
+                        )
+                        val starColor = if (extended.isDark) onBackground else primary
+                        onDrawBehind {
+                            drawCircle(brush = glowBrush, radius = r * 1.8f, center = center)
+                            drawCircle(color = primary.copy(alpha = 0.22f), radius = r * 1.4f, center = center, style = stroke)
+                            drawCircle(color = secondary.copy(alpha = 0.20f), radius = r, center = center, style = dashStroke)
+                            val t = burstAnim.value
+                            if (t > 0.005f) {
+                                val burstR = r * 0.85f * t
+                                val alpha = (1f - t).coerceIn(0f, 1f)
+                                for (i in 0 until 12) {
+                                    val px = center.x + WELCOME_BURST_TRIG[i * 2] * burstR
+                                    val py = center.y + WELCOME_BURST_TRIG[i * 2 + 1] * burstR
+                                    drawFourPointStar(starPath, Offset(px, py), 4.dp.toPx() * (1f - t * 0.4f), secondary.copy(alpha = alpha * 0.85f))
+                                }
+                            }
+                        }
                     },
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
-                    modifier = Modifier.size(116.dp),
+                    modifier = Modifier
+                        .size(62.dp)
+                        .graphicsLayer {
+                            scaleX = emblemScale.value
+                            scaleY = emblemScale.value
+                            alpha = emblemAlpha.value
+                            translationY = bobState.value * 3.dp.toPx()
+                        },
                     shape = CircleShape,
-                    color = primary.copy(alpha = 0.12f),
-                    border = BorderStroke(1.5.dp, primary.copy(alpha = 0.32f))
-                ) {}
-                Surface(
-                    modifier = Modifier.size(88.dp),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.88f else 0.98f),
-                    border = BorderStroke(2.dp, primary.copy(alpha = 0.58f)),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.5.dp, primary.copy(alpha = 0.5f)),
                     tonalElevation = 4.dp
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = stringResource(R.string.cd_app_logo),
+                            contentDescription = null,
                             tint = primary,
                             modifier = Modifier
-                                .size(38.dp)
-                                .graphicsLayer {
-                                    val lt = launchAnim.value
-                                    val fly = lt * lt * 120.dp.toPx()
-                                    translationX = fly
-                                    translationY = bobState.value * 4.dp.toPx() - fly
-                                    rotationZ = -35f
-                                }
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(26.dp))
-
-            // Title & subtitle
-            Column(
-                modifier = Modifier.graphicsLayer {
-                    val p = textAlpha.value
-                    alpha = p
-                    translationY = (1f - p) * 18.dp.toPx()
-                },
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = stringResource(R.string.onboarding_title),
-                    style = MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = onBackground,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = stringResource(R.string.onboarding_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    lineHeight = 22.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(30.dp))
-
-            // Nickname entry card
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val p = cardAlpha.value
-                        alpha = p
-                        translationY = (1f - p) * 24.dp.toPx()
-                        val s = 0.96f + 0.04f * p
-                        scaleX = s
-                        scaleY = s
-                    },
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = if (extended.isDark) 0.90f else 0.96f),
-                border = BorderStroke(1.dp, extended.hairlineBorder),
-                tonalElevation = 2.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Person,
-                                contentDescription = null,
-                                tint = primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.onboarding_nickname_label),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Text(
-                            text = "${nickname.length}/${EntryConstraints.MAX_NICKNAME_LENGTH}",
-                            style = MonoReadoutStyle.copy(fontSize = 12.sp),
-                            color = extended.mutedText
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    OutlinedTextField(
-                        value = nickname,
-                        onValueChange = { raw ->
-                            nickname = raw.replace("\n", "").take(EntryConstraints.MAX_NICKNAME_LENGTH)
-                        },
-                        placeholder = { Text(stringResource(R.string.onboarding_nickname_hint)) },
-                        singleLine = true,
-                        enabled = !isLaunching,
-                        trailingIcon = if (nickname.isNotEmpty()) {
-                            {
-                                TactileIconButton(
-                                    onClick = { nickname = "" },
-                                    modifier = Modifier.testTag("onboarding_nickname_clear")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = stringResource(R.string.editor_clear),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        } else null,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { finish(nickname) }),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("onboarding_nickname_input")
-                    )
-
-                    val trimmed = nickname.trim()
-                    AnimatedVisibility(
-                        visible = trimmed.isNotEmpty(),
-                        enter = expandVertically(tween(200)) + fadeIn(tween(180)),
-                        exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
-                    ) {
-                        Column {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = stringResource(R.string.onboarding_greeting_preview, trimmed),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = secondary
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.onboarding_nickname_helper),
-                        style = MaterialTheme.typography.labelSmall,
-                        lineHeight = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    val startInteraction = remember { MutableInteractionSource() }
-                    Button(
-                        onClick = { finish(nickname) },
-                        enabled = !isLaunching,
-                        interactionSource = startInteraction,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .pressScale(startInteraction, 0.97f)
-                            .testTag("onboarding_start_button"),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.onboarding_start_button),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(18.dp)
+                                .size(28.dp)
                                 .graphicsLayer { rotationZ = -35f }
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            TextButton(
-                onClick = {
-                    view.performTapHaptic()
-                    finish("")
-                },
-                enabled = !isLaunching,
+            Text(
+                text = stringResource(R.string.onboarding_title),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = onBackground,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.graphicsLayer { alpha = textAlpha.value }
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.onboarding_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .graphicsLayer { alpha = cardAlpha.value }
-                    .testTag("onboarding_skip_button")
+                    .graphicsLayer { alpha = textAlpha.value }
+                    .widthIn(max = 480.dp)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Step Content Card
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 500.dp)
+                    .graphicsLayer { alpha = cardAlpha.value },
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, LocalFlightLogColors.current.hairlineBorder),
+                tonalElevation = 6.dp
             ) {
-                Text(
-                    text = stringResource(R.string.onboarding_skip_button),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    when (step) {
+                        0 -> {
+                            // Step 0: Nickname (机长呼号)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Person,
+                                        contentDescription = null,
+                                        tint = primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.onboarding_nickname_label),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Text(
+                                    text = "${nickname.length}/${EntryConstraints.MAX_NICKNAME_LENGTH}",
+                                    style = MonoReadoutStyle.copy(fontSize = 12.sp),
+                                    color = extended.mutedText
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            OutlinedTextField(
+                                value = nickname,
+                                onValueChange = { raw ->
+                                    nickname = raw.replace("\n", "").take(EntryConstraints.MAX_NICKNAME_LENGTH)
+                                },
+                                placeholder = { Text(stringResource(R.string.onboarding_nickname_hint)) },
+                                singleLine = true,
+                                trailingIcon = if (nickname.isNotEmpty()) {
+                                    {
+                                        TactileIconButton(
+                                            onClick = { nickname = "" },
+                                            modifier = Modifier.testTag("onboarding_nickname_clear")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = stringResource(R.string.editor_clear),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                } else null,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = {
+                                    view.performTapHaptic()
+                                    step = 1
+                                }),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("onboarding_nickname_input")
+                            )
+
+                            val trimmed = nickname.trim()
+                            AnimatedVisibility(
+                                visible = trimmed.isNotEmpty(),
+                                enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                                exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+                            ) {
+                                Column {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.onboarding_greeting_preview, trimmed),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = secondary
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(R.string.onboarding_nickname_helper),
+                                style = MaterialTheme.typography.labelSmall,
+                                lineHeight = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            Spacer(modifier = Modifier.height(20.dp))
+
+                            Button(
+                                onClick = {
+                                    view.performTapHaptic()
+                                    step = 1
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("onboarding_next_to_ref"),
+                                shape = RoundedCornerShape(16.dp)
+                            ) {
+                                Text(
+                                    text = "下一步：选择参考人群",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        1 -> {
+                            // Step 1: Select Duration Reference Group / Race
+                            Text(
+                                text = stringResource(R.string.settings_ref_group_dialog_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.settings_ref_group_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DurationReferenceGroup.entries.forEach { group ->
+                                    val isSelected = group == selectedGroup
+                                    Surface(
+                                        onClick = {
+                                            view.performTickHaptic()
+                                            selectedGroup = group
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                        },
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isSelected) primary.copy(alpha = 0.5f)
+                                            else extended.hairlineBorder
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            RadioButton(
+                                                selected = isSelected,
+                                                onClick = {
+                                                    view.performTickHaptic()
+                                                    selectedGroup = group
+                                                }
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = stringResource(group.labelRes),
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                                )
+                                                Text(
+                                                    text = stringResource(group.noteRes),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                border = BorderStroke(1.dp, extended.hairlineBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_ref_group_disclaimer),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        view.performTapHaptic()
+                                        step = 0
+                                    },
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Text("上一步")
+                                }
+                                Button(
+                                    onClick = {
+                                        view.performTapHaptic()
+                                        step = 2
+                                    },
+                                    modifier = Modifier.weight(1.4f).height(48.dp),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Text("下一步：设置应用锁", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        2 -> {
+                            // Step 2: Mandatory 6-digit PIN setup
+                            PinPadContent(
+                                title = "设置 6 位应用锁密码",
+                                subtitle = "首次起飞必须设置安全密码（不可跳过），保障本地隐私",
+                                errorText = null,
+                                pinLength = EntryConstraints.PIN_LENGTH,
+                                compact = true,
+                                stepLabel = "步骤 3 / 3 · 安全保护",
+                                onPinComplete = { entered ->
+                                    if (!isLaunching) {
+                                        isLaunching = true
+                                        pinDraft = entered
+                                        view.performConfirmHaptic()
+                                        scope.launch {
+                                            delay(320L)
+                                            onComplete(nickname, selectedGroup, pinDraft)
+                                        }
+                                    }
+                                }
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            TextButton(
+                                onClick = {
+                                    view.performTapHaptic()
+                                    step = 1
+                                },
+                                enabled = !isLaunching
+                            ) {
+                                Text("返回上一步")
+                            }
+                        }
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.weight(0.65f, fill = true))
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }

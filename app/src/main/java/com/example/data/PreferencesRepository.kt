@@ -223,11 +223,12 @@ class PreferencesRepository(context: Context) {
         }
     }
 
-    suspend fun completeOnboarding(rawNickname: String) {
+    suspend fun completeOnboarding(rawNickname: String, group: com.example.model.DurationReferenceGroup) {
         val clean = sanitizeNickname(rawNickname)
         dataStore.edit {
             it[Keys.ONBOARDING_DONE] = true
             if (clean.isNotEmpty()) it[Keys.NICKNAME] = clean
+            it[Keys.REFERENCE_GROUP] = group.name
         }
     }
 
