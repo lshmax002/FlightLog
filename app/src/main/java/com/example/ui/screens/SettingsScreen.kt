@@ -179,6 +179,7 @@ fun SettingsScreen(
     onQuietGoalChange: (Int) -> Unit,
     onScreenSecureChange: (Boolean) -> Unit,
     onWidgetHideNumbersChange: (Boolean) -> Unit,
+    onKeepStartFixedChange: (Boolean) -> Unit,
     onVerifyPin: suspend (String) -> Boolean,
     onSavePin: (String) -> Unit,
     onDisablePin: () -> Unit,
@@ -564,6 +565,15 @@ fun SettingsScreen(
                         checked = preferences.widgetHideNumbers,
                         onCheckedChange = onWidgetHideNumbersChange,
                         testTag = "switch_widget_hide_numbers"
+                    )
+                    HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
+                    SwitchSettingRow(
+                        icon = AppIcons.Schedule,
+                        title = stringResource(R.string.settings_keep_start_fixed_title),
+                        subtitle = stringResource(R.string.settings_keep_start_fixed_desc),
+                        checked = preferences.keepStartFixed,
+                        onCheckedChange = onKeepStartFixedChange,
+                        testTag = "switch_keep_start_fixed"
                     )
                     HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
                     SwitchSettingRow(

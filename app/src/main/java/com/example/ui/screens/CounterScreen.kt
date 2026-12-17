@@ -552,11 +552,19 @@ private fun CounterHeroSection(
         ElapsedSinceLastReadout(lastMillis = lastMillis, color = MaterialTheme.colorScheme.onBackground)
         if (lastMillis != null) {
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = DateTimeUtils.formatDateTimeCompact(lastMillis),
-                style = MaterialTheme.typography.labelSmall,
-                color = LocalFlightLogColors.current.mutedText
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = DateTimeUtils.formatFullDate(lastMillis),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = DateTimeUtils.formatTime(lastMillis),
+                    style = MonoReadoutStyle.copy(fontSize = 11.sp),
+                    color = LocalFlightLogColors.current.mutedText
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))

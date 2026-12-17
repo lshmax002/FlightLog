@@ -102,6 +102,10 @@ import java.util.TimeZone
 
 private val DURATION_PRESETS = listOf(5, 10, 15, 20, 30, 45)
 
+private enum class PickerTarget {
+    START_DATE, START_TIME, END_DATE, END_TIME
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EntryEditorSheet(
@@ -111,39 +115,57 @@ fun EntryEditorSheet(
     stopwatchElapsedSeconds: Int? = null,
     nickname: String = "",
     referenceGroup: DurationReferenceGroup = DurationReferenceGroup.GLOBAL,
+    keepStartFixed: Boolean = true,
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onSave: (draft: EntryDraft, occurredAtChanged: Boolean) -> Unit
 ) {
     val view = LocalView.current
     val extended = LocalFlightLogColors.current
-    val initialMillis = remember(editingEntry?.id) {
+    val initialStartMillis = remember(editingEntry?.id) {
         editingEntry?.occurredAtMillis ?: System.currentTimeMillis()
     }
+    val initialDurMins = remember(editingEntry?.id, prefilledDurationMinutes) {
+        editingEntry?.durationMinutes ?: prefilledDurationMinutes
+    }
 
-    var selectedMillis by remember(editingEntry?.id) { mutableStateOf(initialMillis) }
+    var startMillis by remember(editingEntry?.id) { mutableStateOf(initialStartMillis) }
+    var endMillis by remember(editingEntry?.id) {
+        mutableStateOf(initialStartMillis + (initialDurMins ?: 0) * 60_000L)
+    }
     var dateTimeModified by remember(editingEntry?.id) { mutableStateOf(false) }
     var durationText by remember(editingEntry?.id, prefilledDurationMinutes) {
-        val initDur = editingEntry?.durationMinutes ?: prefilledDurationMinutes
-        mutableStateOf(initDur?.toString().orEmpty())
+        mutableStateOf(initialDurMins?.toString().orEmpty())
     }
-    var selectedMood by remember(editingEntry?.id) { mutableStateOf(editingEntry?.moodTag) }
+    var selectedMoods by remember(editingEntry?.id) {
+        mutableStateOf(editingEntry?.moodTags ?: emptySet())
+    }
     var selectedIntensity by remember(editingEntry?.id) { mutableStateOf(editingEntry?.intensity) }
     var noteText by remember(editingEntry?.id) { mutableStateOf(editingEntry?.note.orEmpty()) }
     var isFavorite by remember(editingEntry?.id) { mutableStateOf(editingEntry?.isFavorite ?: false) }
 
-    var showDatePicker by remember { mutableStateOf(false) }
-    var showTimePicker by remember { mutableStateOf(false) }
+    var activePickerTarget by remember { mutableStateOf<PickerTarget?>(null) }
     var validationError by remember { mutableStateOf<String?>(null) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var allowDismiss by remember { mutableStateOf(false) }
     var debriefSeed by remember(stopwatchElapsedSeconds) { mutableIntStateOf(0) }
 
+    fun updateDuration(newDurText: String) {
+        durationText = newDurText
+        validationError = null
+        val mins = newDurText.toIntOrNull() ?: 0
+        if (keepStartFixed) {
+            endMillis = startMillis + mins * 60_000L
+        } else {
+            startMillis = (endMillis - mins * 60_000L).coerceAtLeast(0L)
+        }
+    }
+
     val isNewEntry = editingEntry == null
     val hasUnsavedEditChanges = editingEntry != null && (
         dateTimeModified ||
             durationText != editingEntry.durationMinutes?.toString().orEmpty() ||
-            selectedMood != editingEntry.moodTag ||
+            selectedMoods != editingEntry.moodTags ||
             selectedIntensity != editingEntry.intensity ||
             noteText != editingEntry.note.orEmpty() ||
             isFavorite != editingEntry.isFavorite
@@ -269,67 +291,71 @@ fun EntryEditorSheet(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // 1. Date & Time section
+            // 1. Date & Time section (多久到多久两个框，自选开始和结束时间，自动计算持续时间)
             EditorSectionHeader(
-                icon = AppIcons.CalendarToday,
+                icon = AppIcons.Schedule,
                 title = stringResource(R.string.editor_datetime_label),
                 accent = MaterialTheme.colorScheme.primary
             )
             Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val dateInteraction = remember { MutableInteractionSource() }
-                OutlinedButton(
-                    onClick = {
+                TimeRangeBox(
+                    label = stringResource(R.string.editor_start_time_label),
+                    icon = AppIcons.CalendarToday,
+                    dateText = DateTimeUtils.formatFullDate(startMillis),
+                    timeText = DateTimeUtils.formatTime(startMillis),
+                    onDateClick = {
                         view.performTapHaptic()
-                        showDatePicker = true
+                        activePickerTarget = PickerTarget.START_DATE
                     },
-                    interactionSource = dateInteraction,
-                    modifier = Modifier
-                        .weight(1.3f)
-                        .height(50.dp)
-                        .pressScale(dateInteraction, 0.96f)
-                        .testTag("editor_date_button"),
-                    shape = RoundedCornerShape(15.dp),
-                    border = BorderStroke(1.dp, extended.hairlineBorder)
-                ) {
-                    Icon(
-                        imageVector = AppIcons.CalendarToday,
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = DateTimeUtils.formatFullDate(selectedMillis),
-                        style = MonoReadoutStyle.copy(fontWeight = FontWeight.SemiBold)
-                    )
-                }
-                val timeInteraction = remember { MutableInteractionSource() }
-                OutlinedButton(
-                    onClick = {
+                    onTimeClick = {
                         view.performTapHaptic()
-                        showTimePicker = true
+                        activePickerTarget = PickerTarget.START_TIME
                     },
-                    interactionSource = timeInteraction,
+                    modifier = Modifier.weight(1f)
+                )
+                TimeRangeBox(
+                    label = stringResource(R.string.editor_end_time_label),
+                    icon = AppIcons.Schedule,
+                    dateText = DateTimeUtils.formatFullDate(endMillis),
+                    timeText = DateTimeUtils.formatTime(endMillis),
+                    onDateClick = {
+                        view.performTapHaptic()
+                        activePickerTarget = PickerTarget.END_DATE
+                    },
+                    onTimeClick = {
+                        view.performTapHaptic()
+                        activePickerTarget = PickerTarget.END_TIME
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+            ) {
+                Row(
                     modifier = Modifier
-                        .weight(0.9f)
-                        .height(50.dp)
-                        .pressScale(timeInteraction, 0.96f)
-                        .testTag("editor_time_button"),
-                    shape = RoundedCornerShape(15.dp),
-                    border = BorderStroke(1.dp, extended.hairlineBorder)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = AppIcons.Schedule,
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = DateTimeUtils.formatTime(selectedMillis),
-                        style = MonoReadoutStyle.copy(fontWeight = FontWeight.SemiBold)
+                        text = "自动计算持续时间",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val calculatedDur = durationText.toIntOrNull() ?: 0
+                    Text(
+                        text = if (calculatedDur > 0) "${calculatedDur} 分钟" else "0 分钟",
+                        style = MonoReadoutStyle.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -354,8 +380,7 @@ fun EntryEditorSheet(
                         TextButton(
                             onClick = {
                                 view.performTapHaptic()
-                                durationText = ""
-                                validationError = null
+                                updateDuration("")
                             },
                             interactionSource = clearInteraction,
                             modifier = Modifier.pressScale(clearInteraction, 0.92f)
@@ -377,8 +402,7 @@ fun EntryEditorSheet(
             ClockDurationPicker(
                 minutes = parsedForClock,
                 onMinutesChange = { mins ->
-                    durationText = mins.toString()
-                    validationError = null
+                    updateDuration(mins.toString())
                 }
             )
 
@@ -394,8 +418,7 @@ fun EntryEditorSheet(
                         selected = selected,
                         onClick = {
                             view.performTickHaptic()
-                            durationText = if (selected) "" else preset.toString()
-                            validationError = null
+                            updateDuration(if (selected) "" else preset.toString())
                         },
                         label = {
                             Text(
@@ -418,8 +441,7 @@ fun EntryEditorSheet(
                 value = durationText,
                 onValueChange = { raw ->
                     val filtered = raw.filter { it.isDigit() }.take(4)
-                    durationText = filtered
-                    validationError = null
+                    updateDuration(filtered)
                 },
                 placeholder = { Text(stringResource(R.string.editor_duration_hint)) },
                 suffix = {
@@ -432,8 +454,7 @@ fun EntryEditorSheet(
                     {
                         TactileIconButton(
                             onClick = {
-                                durationText = ""
-                                validationError = null
+                                updateDuration("")
                             },
                             modifier = Modifier.testTag("editor_duration_clear_icon")
                         ) {
@@ -457,12 +478,31 @@ fun EntryEditorSheet(
             HorizontalDivider(color = dividerColor)
             Spacer(modifier = Modifier.height(22.dp))
 
-            // 3. Mood tags
+            // 3. Mood tags (多选)
             EditorSectionHeader(
                 icon = AppIcons.Spa,
                 title = stringResource(R.string.editor_mood_section_title),
                 accent = MaterialTheme.colorScheme.secondary,
-                optional = true
+                optional = true,
+                trailing = {
+                    AnimatedVisibility(
+                        visible = selectedMoods.isNotEmpty(),
+                        enter = fadeIn(tween(160)) + scaleIn(FlightMotion.snappySpring(), initialScale = 0.85f),
+                        exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.85f)
+                    ) {
+                        TextButton(
+                            onClick = {
+                                view.performTapHaptic()
+                                selectedMoods = emptySet()
+                            }
+                        ) {
+                            Text(
+                                text = stringResource(R.string.editor_clear),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             )
             Spacer(modifier = Modifier.height(12.dp))
             FlowRow(
@@ -470,12 +510,12 @@ fun EntryEditorSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 MoodTag.entries.forEach { mood ->
-                    val selected = selectedMood == mood
+                    val selected = mood in selectedMoods
                     FilterChip(
                         selected = selected,
                         onClick = {
                             view.performTickHaptic()
-                            selectedMood = if (selected) null else mood
+                            selectedMoods = if (selected) selectedMoods - mood else selectedMoods + mood
                         },
                         leadingIcon = {
                             Icon(
@@ -681,7 +721,7 @@ fun EntryEditorSheet(
             Button(
                 onClick = {
                     val now = System.currentTimeMillis()
-                    if (dateTimeModified && selectedMillis > now + 60_000L) {
+                    if (dateTimeModified && startMillis > now + 60_000L) {
                         view.performRejectHaptic()
                         validationError = futureErrorMsg
                         return@Button
@@ -701,10 +741,10 @@ fun EntryEditorSheet(
                     validationError = null
                     allowDismiss = true
                     val draft = EntryDraft(
-                        occurredAtMillis = selectedMillis,
+                        occurredAtMillis = startMillis,
                         useServerTimestamp = editingEntry == null && !dateTimeModified,
                         durationMinutes = parsedDuration,
-                        mood = selectedMood,
+                        moods = selectedMoods,
                         intensity = selectedIntensity,
                         note = noteText.trim().takeIf { it.isNotEmpty() },
                         isFavorite = isFavorite
@@ -812,23 +852,25 @@ fun EntryEditorSheet(
         )
     }
 
+    val showDatePicker = activePickerTarget == PickerTarget.START_DATE || activePickerTarget == PickerTarget.END_DATE
     if (showDatePicker) {
-        val (utcInit, selectableDates) = remember(selectedMillis) {
+        val pickerMillis = if (activePickerTarget == PickerTarget.START_DATE) startMillis else endMillis
+        val (utcInit, selectableDates) = remember(pickerMillis) {
             val utcTz = TimeZone.getTimeZone("UTC")
-            val localCal = Calendar.getInstance().apply { timeInMillis = selectedMillis }
+            val localCal = Calendar.getInstance().apply { timeInMillis = pickerMillis }
             val initMillis = Calendar.getInstance(utcTz).apply {
                 clear()
                 set(localCal.get(Calendar.YEAR), localCal.get(Calendar.MONTH), localCal.get(Calendar.DAY_OF_MONTH))
             }.timeInMillis
             val nowLocal = Calendar.getInstance()
             val maxYear = nowLocal.get(Calendar.YEAR)
-            val endMillis = Calendar.getInstance(utcTz).apply {
+            val endRange = Calendar.getInstance(utcTz).apply {
                 clear()
                 set(maxYear, nowLocal.get(Calendar.MONTH), nowLocal.get(Calendar.DAY_OF_MONTH), 23, 59, 59)
                 set(Calendar.MILLISECOND, 999)
             }.timeInMillis
             val dates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis <= endMillis
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis <= endRange
                 override fun isSelectableYear(year: Int): Boolean = year <= maxYear
             }
             initMillis to dates
@@ -839,7 +881,7 @@ fun EntryEditorSheet(
             selectableDates = selectableDates
         )
         DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
+            onDismissRequest = { activePickerTarget = null },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -848,17 +890,36 @@ fun EntryEditorSheet(
                             val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
                                 timeInMillis = pickedUtc
                             }
-                            val merged = Calendar.getInstance().apply {
-                                timeInMillis = selectedMillis
-                                set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
-                                set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
-                                set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+                            if (activePickerTarget == PickerTarget.START_DATE) {
+                                val merged = Calendar.getInstance().apply {
+                                    timeInMillis = startMillis
+                                    set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+                                    set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+                                    set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+                                }
+                                startMillis = merged.timeInMillis
+                                if (endMillis < startMillis) {
+                                    val curMins = durationText.toIntOrNull() ?: 0
+                                    endMillis = startMillis + curMins * 60_000L
+                                }
+                            } else {
+                                val merged = Calendar.getInstance().apply {
+                                    timeInMillis = endMillis
+                                    set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+                                    set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+                                    set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+                                }
+                                endMillis = merged.timeInMillis
+                                if (endMillis < startMillis) {
+                                    startMillis = endMillis
+                                }
                             }
-                            selectedMillis = merged.timeInMillis
+                            val diff = ((endMillis - startMillis) / 60_000L).toInt().coerceAtLeast(0)
+                            durationText = if (diff > 0) diff.toString() else ""
                             dateTimeModified = true
                             validationError = null
                         }
-                        showDatePicker = false
+                        activePickerTarget = null
                     }
                 ) {
                     Text(stringResource(R.string.editor_confirm))
@@ -868,7 +929,7 @@ fun EntryEditorSheet(
                 TextButton(
                     onClick = {
                         view.performTapHaptic()
-                        showDatePicker = false
+                        activePickerTarget = null
                     }
                 ) {
                     Text(stringResource(R.string.detail_cancel))
@@ -879,9 +940,11 @@ fun EntryEditorSheet(
         }
     }
 
+    val showTimePicker = activePickerTarget == PickerTarget.START_TIME || activePickerTarget == PickerTarget.END_TIME
     if (showTimePicker) {
-        val localCal = remember(selectedMillis) {
-            Calendar.getInstance().apply { timeInMillis = selectedMillis }
+        val pickerMillis = if (activePickerTarget == PickerTarget.START_TIME) startMillis else endMillis
+        val localCal = remember(pickerMillis) {
+            Calendar.getInstance().apply { timeInMillis = pickerMillis }
         }
         val timeState = rememberTimePickerState(
             initialHour = localCal.get(Calendar.HOUR_OF_DAY),
@@ -889,24 +952,44 @@ fun EntryEditorSheet(
             is24Hour = true
         )
         AlertDialog(
-            onDismissRequest = { showTimePicker = false },
+            onDismissRequest = { activePickerTarget = null },
             title = { Text(stringResource(R.string.editor_pick_time)) },
             text = { TimePicker(state = timeState) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         view.performTapHaptic()
-                        val merged = Calendar.getInstance().apply {
-                            timeInMillis = selectedMillis
-                            set(Calendar.HOUR_OF_DAY, timeState.hour)
-                            set(Calendar.MINUTE, timeState.minute)
-                            set(Calendar.SECOND, 0)
-                            set(Calendar.MILLISECOND, 0)
+                        if (activePickerTarget == PickerTarget.START_TIME) {
+                            val merged = Calendar.getInstance().apply {
+                                timeInMillis = startMillis
+                                set(Calendar.HOUR_OF_DAY, timeState.hour)
+                                set(Calendar.MINUTE, timeState.minute)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            startMillis = merged.timeInMillis
+                            if (endMillis < startMillis) {
+                                val curMins = durationText.toIntOrNull() ?: 0
+                                endMillis = startMillis + curMins * 60_000L
+                            }
+                        } else {
+                            val merged = Calendar.getInstance().apply {
+                                timeInMillis = endMillis
+                                set(Calendar.HOUR_OF_DAY, timeState.hour)
+                                set(Calendar.MINUTE, timeState.minute)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            endMillis = merged.timeInMillis
+                            if (endMillis < startMillis) {
+                                startMillis = endMillis
+                            }
                         }
-                        selectedMillis = merged.timeInMillis
+                        val diff = ((endMillis - startMillis) / 60_000L).toInt().coerceAtLeast(0)
+                        durationText = if (diff > 0) diff.toString() else ""
                         dateTimeModified = true
                         validationError = null
-                        showTimePicker = false
+                        activePickerTarget = null
                     }
                 ) {
                     Text(stringResource(R.string.editor_confirm))
@@ -916,13 +999,81 @@ fun EntryEditorSheet(
                 TextButton(
                     onClick = {
                         view.performTapHaptic()
-                        showTimePicker = false
+                        activePickerTarget = null
                     }
                 ) {
                     Text(stringResource(R.string.detail_cancel))
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun TimeRangeBox(
+    label: String,
+    icon: ImageVector,
+    dateText: String,
+    timeText: String,
+    onDateClick: () -> Unit,
+    onTimeClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, LocalFlightLogColors.current.hairlineBorder)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                onClick = onDateClick,
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, LocalFlightLogColors.current.hairlineBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = dateText,
+                    style = MonoReadoutStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+                onClick = onTimeClick,
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, LocalFlightLogColors.current.hairlineBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = timeText,
+                    style = MonoReadoutStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            }
+        }
     }
 }
 

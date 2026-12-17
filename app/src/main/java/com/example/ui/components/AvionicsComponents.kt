@@ -5,9 +5,16 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -64,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,6 +97,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.DateTimeUtils
 import com.example.model.FlightEntry
@@ -500,11 +509,20 @@ fun EntryListItemCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = timeText,
-                        style = MonoMetricStyle.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Column {
+                        Text(
+                            text = DateTimeUtils.formatFullDate(entry.occurredAtMillis),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(1.dp))
+                        Text(
+                            text = timeText,
+                            style = MonoMetricStyle.copy(fontSize = 13.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (entry.isFavorite && !showTrailingFavButton) {
                         Icon(
                             imageVector = AppIcons.Star,
@@ -534,14 +552,16 @@ fun EntryListItemCard(
                     )
                 }
 
-                val hasMeta = entry.moodTag != null || entry.durationMinutes != null || entry.intensity != null
+                val hasMeta = entry.moodTags.isNotEmpty() || entry.durationMinutes != null || entry.intensity != null
                 if (hasMeta) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        entry.moodTag?.let { MoodBadge(mood = it) }
+                        entry.moodTags.forEach { mood ->
+                            MoodBadge(mood = mood)
+                        }
                         entry.durationMinutes?.let { mins ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -824,13 +844,41 @@ fun PrivacyShieldOverlay(
             label = "shield_breathe"
         )
         val view = LocalView.current
+        val holdProgress = remember { Animatable(0f) }
+        val isHolding = remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(bgBrush)
-                .clickable {
-                    view.performTapHaptic()
-                    onDismiss()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        isHolding.value = true
+                        view.performTickHaptic()
+                        val animJob = scope.launch {
+                            holdProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 1100, easing = LinearEasing)
+                            )
+                        }
+                        val upOrCancel = waitForUpOrCancellation()
+                        val reached = holdProgress.value >= 0.95f
+                        animJob.cancel()
+                        if (upOrCancel != null && reached) {
+                            view.performConfirmHaptic()
+                            onDismiss()
+                        } else {
+                            scope.launch {
+                                holdProgress.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                )
+                            }
+                        }
+                        isHolding.value = false
+                    }
                 }
                 .statusBarsPadding()
                 .navigationBarsPadding()
@@ -877,19 +925,55 @@ fun PrivacyShieldOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(32.dp)
             ) {
+                val progress = holdProgress.value
+                val ringBrush = Brush.sweepGradient(
+                    listOf(
+                        primary,
+                        secondary,
+                        primary
+                    )
+                )
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)),
+                        .size(88.dp)
+                        .drawWithCache {
+                            onDrawBehind {
+                                if (progress > 0.01f) {
+                                    drawCircle(
+                                        color = primary.copy(alpha = 0.25f * progress),
+                                        radius = size.maxDimension * (0.6f + 0.2f * progress)
+                                    )
+                                    drawArc(
+                                        brush = ringBrush,
+                                        startAngle = -90f,
+                                        sweepAngle = progress * 360f,
+                                        useCenter = false,
+                                        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                                    )
+                                }
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = AppIcons.VisibilityOff,
-                        contentDescription = null,
-                        modifier = Modifier.size(32.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .graphicsLayer {
+                                val scale = 1f + 0.12f * progress
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f + 0.35f * progress)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.VisibilityOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(32.dp),
+                            tint = if (progress > 0.8f) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
                 Text(
@@ -907,14 +991,20 @@ fun PrivacyShieldOverlay(
                 Spacer(modifier = Modifier.height(28.dp))
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, LocalFlightLogColors.current.hairlineBorder)
+                    color = if (progress > 0.05f) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, if (progress > 0.05f) primary.copy(alpha = 0.6f) else LocalFlightLogColors.current.hairlineBorder)
                 ) {
+                    val label = if (progress > 0.05f) {
+                        "正在解除 ${(progress * 100).toInt()}%"
+                    } else {
+                        stringResource(R.string.shield_tap_unlock)
+                    }
                     Text(
-                        text = stringResource(R.string.shield_tap_unlock),
+                        text = label,
                         style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (progress > 0.05f) FontWeight.Bold else FontWeight.Medium,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 11.dp)
                     )
                 }
             }

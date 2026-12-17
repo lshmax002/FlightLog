@@ -81,7 +81,7 @@ fun BatchEditSheet(
     val view = LocalView.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var favoriteUpdate by remember { mutableStateOf<BatchFieldUpdate<Boolean>>(BatchFieldUpdate.Unchanged) }
-    var moodUpdate by remember { mutableStateOf<BatchFieldUpdate<MoodTag?>>(BatchFieldUpdate.Unchanged) }
+    var moodUpdate by remember { mutableStateOf<BatchFieldUpdate<Set<MoodTag>>>(BatchFieldUpdate.Unchanged) }
     var intensityUpdate by remember { mutableStateOf<BatchFieldUpdate<Int?>>(BatchFieldUpdate.Unchanged) }
     var noteMode by remember { mutableStateOf(BatchNoteMode.UNCHANGED) }
     var noteText by remember { mutableStateOf("") }
@@ -230,15 +230,20 @@ fun BatchEditSheet(
                     colors = chipColors
                 )
                 FilterChip(
-                    selected = moodUpdate == BatchFieldUpdate.Set<MoodTag?>(null),
-                    onClick = { moodUpdate = BatchFieldUpdate.Set(null) },
+                    selected = moodUpdate == BatchFieldUpdate.Set<Set<MoodTag>>(emptySet()),
+                    onClick = { moodUpdate = BatchFieldUpdate.Set(emptySet()) },
                     label = { Text(clearLabel) },
                     colors = chipColors
                 )
                 MoodTag.entries.forEach { mood ->
+                    val currentSet = (moodUpdate as? BatchFieldUpdate.Set<Set<MoodTag>>)?.value ?: emptySet()
+                    val selected = mood in currentSet
                     FilterChip(
-                        selected = moodUpdate == BatchFieldUpdate.Set<MoodTag?>(mood),
-                        onClick = { moodUpdate = BatchFieldUpdate.Set(mood) },
+                        selected = selected,
+                        onClick = {
+                            val next = if (selected) currentSet - mood else currentSet + mood
+                            moodUpdate = BatchFieldUpdate.Set(next)
+                        },
                         leadingIcon = {
                             Icon(
                                 imageVector = mood.icon,

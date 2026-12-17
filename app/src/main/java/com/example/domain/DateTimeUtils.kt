@@ -145,6 +145,10 @@ object DateTimeUtils {
     fun formatTime(millis: Long): String =
         formatWith(fmtTime, "HH:mm", Locale.US, millis)
 
+    private val fmtTimeSeconds = ThreadLocal<CachedFormat>()
+    fun formatTimeWithSeconds(millis: Long): String =
+        formatWith(fmtTimeSeconds, "HH:mm:ss", Locale.US, millis)
+
     fun formatDateShort(millis: Long): String =
         formatWith(fmtDateShort, "M/d", Locale.US, millis)
 

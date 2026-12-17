@@ -177,7 +177,7 @@ fun HistoryScreen(
                         HistoryRangeFilter.WEEK -> t >= weekStart
                         HistoryRangeFilter.MONTH -> t >= monthStart
                     }
-                    val matchMood = moodFilter == null || entry.moodTag == moodFilter
+                    val matchMood = moodFilter == null || moodFilter in entry.moodTags
                     val matchFav = !favoritesOnly || entry.isFavorite
                     matchDay && matchRange && matchMood && matchFav
                 }

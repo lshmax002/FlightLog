@@ -167,6 +167,7 @@ class PreferencesRepository(context: Context) {
         val NICKNAME = stringPreferencesKey("nickname")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val REFERENCE_GROUP = stringPreferencesKey("reference_group")
+        val KEEP_START_FIXED = booleanPreferencesKey("keep_start_fixed")
     }
 
     val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
@@ -189,7 +190,8 @@ class PreferencesRepository(context: Context) {
             pinSalt = if (validSixDigitPin) prefs[Keys.PIN_SALT].orEmpty() else "",
             nickname = prefs[Keys.NICKNAME].orEmpty(),
             hasCompletedOnboarding = prefs[Keys.ONBOARDING_DONE] ?: false,
-            referenceGroup = com.example.model.DurationReferenceGroup.fromRaw(prefs[Keys.REFERENCE_GROUP])
+            referenceGroup = com.example.model.DurationReferenceGroup.fromRaw(prefs[Keys.REFERENCE_GROUP]),
+            keepStartFixed = prefs[Keys.KEEP_START_FIXED] ?: true
         )
     }
 
@@ -234,6 +236,10 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setReferenceGroup(group: com.example.model.DurationReferenceGroup) {
         dataStore.edit { it[Keys.REFERENCE_GROUP] = group.name }
+    }
+
+    suspend fun setKeepStartFixed(keepStart: Boolean) {
+        dataStore.edit { it[Keys.KEEP_START_FIXED] = keepStart }
     }
 
     suspend fun setPin(pin: String) {

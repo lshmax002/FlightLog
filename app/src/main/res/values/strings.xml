@@ -283,7 +283,7 @@
     <!-- Privacy Shield & PIN -->
     <string name="shield_title">航迹 · 待机</string>
     <string name="shield_subtitle">防窥遮罩已启用 · 所有数据已隐藏</string>
-    <string name="shield_tap_unlock">轻触任意位置返回</string>
+    <string name="shield_tap_unlock">长按屏幕解除遮罩</string>
     <string name="pin_lock_badge">航迹 · 飞行锁</string>
     <string name="pin_unlock_title">输入起飞密码</string>
     <string name="pin_unlock_subtitle">验证 6 位数字密码后进入航迹</string>
@@ -377,4 +377,10 @@
     <string name="debrief_recorded_fmt">本次计时 %1$s</string>
     <string name="debrief_reference_fmt">%1$s · 参考 4–15 分钟（中位 4–7 分钟）</string>
     <string name="debrief_shuffle_cd">换一句点评</string>
+    <string name="settings_keep_start_fixed_title">修改持续时间时：默认开始时间不变</string>
+    <string name="settings_keep_start_fixed_desc">开启后改变持续时间时开始时间保持不变，自动调整结束时间</string>
+    <string name="editor_start_time_label">开始时间</string>
+    <string name="editor_end_time_label">结束时间</string>
+    <string name="detail_compared_to_last">和上次相比</string>
+    <string name="detail_timeline_title">参考人群节律时间轴</string>
 </resources>

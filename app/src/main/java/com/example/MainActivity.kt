@@ -361,19 +361,18 @@ private fun FlightLogShell(
             when (event) {
                 is FlightUiEvent.EntryQuickAdded -> {
                     pulseTrigger += 1
-                    showToast(
-                        message = context.getString(R.string.counter_logged_toast),
-                        quickAddedEntryId = event.entryId
-                    )
                 }
-                FlightUiEvent.EntrySaved -> showToast(context.getString(R.string.detail_saved_toast))
-                FlightUiEvent.EntryDeleted -> showToast(context.getString(R.string.detail_deleted_toast))
-                is FlightUiEvent.EntrySwipeDeleted -> showToast(
-                    message = context.getString(R.string.detail_deleted_toast),
-                    undoDeletedEntry = event.deleted
-                )
-                FlightUiEvent.EntryRestored -> showToast(context.getString(R.string.entry_restored_toast))
-                FlightUiEvent.EntryUndone -> showToast(context.getString(R.string.counter_undone_toast))
+                FlightUiEvent.EntrySaved -> {
+                    // 不需要保存成功提醒
+                }
+                FlightUiEvent.EntryDeleted -> {
+                    // 不需要删除提醒与撤销符
+                }
+                is FlightUiEvent.EntrySwipeDeleted -> {
+                    // 不需要删除提醒与撤销符
+                }
+                FlightUiEvent.EntryRestored -> { }
+                FlightUiEvent.EntryUndone -> { }
                 is FlightUiEvent.FavoriteToggled -> showToast(
                     context.getString(
                         if (event.isFavorite) R.string.favorite_added_toast
@@ -675,6 +674,8 @@ private fun FlightLogShell(
                             }
                             EntryDetailScreen(
                                 entry = entry,
+                                allEntries = allEntries,
+                                referenceGroup = preferences.referenceGroup,
                                 intervalMillis = intervalMap[entryId],
                                 isMutating = isMutating,
                                 onBack = { navController.popBackStack() },
@@ -701,6 +702,7 @@ private fun FlightLogShell(
                                 onBack = { navController.popBackStack() },
                                 onNicknameChange = { settingsViewModel.setNickname(it) },
                                 onReferenceGroupChange = { settingsViewModel.setReferenceGroup(it) },
+                                onKeepStartFixedChange = { settingsViewModel.setKeepStartFixed(it) },
                                 onThemeChange = { settingsViewModel.setThemeMode(it) },
                                 onWeeklyGoalChange = { settingsViewModel.setWeeklyGoal(it) },
                                 onQuietGoalChange = { settingsViewModel.setQuietGoalDays(it) },
@@ -883,6 +885,7 @@ private fun FlightLogShell(
             stopwatchElapsedSeconds = stopwatchElapsedSeconds,
             nickname = preferences.nickname,
             referenceGroup = preferences.referenceGroup,
+            keepStartFixed = preferences.keepStartFixed,
             isSaving = isMutating,
             onDismiss = {
                 showEditorSheet = false

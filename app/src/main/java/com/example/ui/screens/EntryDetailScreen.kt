@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -37,6 +38,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,11 +61,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.DateTimeUtils
+import com.example.model.DurationReferenceGroup
+import com.example.model.FlightEntry
 import com.example.ui.components.AnimatedFavoriteStarButton
 import com.example.ui.components.AppIcons
-import com.example.model.FlightEntry
 import com.example.ui.components.AvionicsCard
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.IntensityDots
@@ -76,10 +80,14 @@ import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoHeroTimerStyle
 import com.example.ui.theme.MonoReadoutStyle
+import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EntryDetailScreen(
     entry: FlightEntry?,
+    allEntries: List<FlightEntry>,
+    referenceGroup: DurationReferenceGroup,
     intervalMillis: Long?,
     isMutating: Boolean,
     onBack: () -> Unit,
@@ -188,7 +196,10 @@ fun EntryDetailScreen(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Hero timestamp card
+            // Hero timestamp card & duration accurate to milliseconds at top
+            val durMins = activeEntry.durationMinutes ?: 0
+            val durationMillisFormatted = String.format(Locale.US, "%02d:%02d.000", durMins / 60, durMins % 60)
+            
             val heroPrimary = MaterialTheme.colorScheme.primary
             val heroSecondary = MaterialTheme.colorScheme.secondary
             val infinite = rememberInfiniteTransition(label = "detail_hero_bob")
@@ -204,61 +215,93 @@ fun EntryDetailScreen(
                     .staggeredEntrance(0),
                 cornerRadius = 24.dp
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(22.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .drawWithCache {
-                                val auraR = (size.maxDimension * 0.78f).coerceAtLeast(1f)
-                                val auraBrush = Brush.radialGradient(
-                                    colors = listOf(heroPrimary.copy(alpha = 0.28f), heroSecondary.copy(alpha = 0.08f), Color.Transparent),
-                                    center = Offset(size.width / 2f, size.height / 2f),
-                                    radius = auraR
-                                )
-                                onDrawBehind {
-                                    val pulse = 0.88f + 0.12f * ((bobState.value + 1f) * 0.5f)
-                                    drawCircle(brush = auraBrush, radius = auraR * pulse, alpha = pulse)
-                                }
-                            }
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
+                    Text(
+                        text = durationMillisFormatted,
+                        style = MonoHeroTimerStyle.copy(fontSize = 32.sp, fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = null,
+                        Box(
                             modifier = Modifier
-                                .size(26.dp)
-                                .graphicsLayer {
-                                    translationY = bobState.value * 3.dp.toPx()
-                                    rotationZ = -35f
-                                },
-                            tint = heroPrimary
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = DateTimeUtils.formatTime(activeEntry.occurredAtMillis),
-                            style = MonoHeroTimerStyle,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = DateTimeUtils.formatFullDateWithWeekday(activeEntry.occurredAtMillis),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                                .size(50.dp)
+                                .drawWithCache {
+                                    val auraR = (size.maxDimension * 0.78f).coerceAtLeast(1f)
+                                    val auraBrush = Brush.radialGradient(
+                                        colors = listOf(heroPrimary.copy(alpha = 0.28f), heroSecondary.copy(alpha = 0.08f), Color.Transparent),
+                                        center = Offset(size.width / 2f, size.height / 2f),
+                                        radius = auraR
+                                    )
+                                    onDrawBehind {
+                                        val pulse = 0.88f + 0.12f * ((bobState.value + 1f) * 0.5f)
+                                        drawCircle(brush = auraBrush, radius = auraR * pulse, alpha = pulse)
+                                    }
+                                }
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .graphicsLayer {
+                                        translationY = bobState.value * 3.dp.toPx()
+                                        rotationZ = -35f
+                                    },
+                                tint = heroPrimary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = DateTimeUtils.formatFullDate(activeEntry.occurredAtMillis),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            val startMillis = activeEntry.occurredAtMillis
+                            val endMillis = startMillis + durMins * 60_000L
+                            Text(
+                                text = "${DateTimeUtils.formatTimeWithSeconds(startMillis)} ~ ${DateTimeUtils.formatTimeWithSeconds(endMillis)}",
+                                style = MonoReadoutStyle.copy(fontSize = 13.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
 
-            // 2x2 metric grid
+            // Compared to last time ("和上次相比") & Duration / Interval tiles
+            val previousEntry = remember(allEntries, activeEntry.id) {
+                val sorted = allEntries.sortedByDescending { it.occurredAtMillis }
+                val idx = sorted.indexOfFirst { it.id == activeEntry.id }
+                if (idx != -1 && idx + 1 < sorted.size) sorted[idx + 1] else null
+            }
+            val compareText = remember(previousEntry, activeEntry.durationMinutes) {
+                if (previousEntry != null && previousEntry.durationMinutes != null && activeEntry.durationMinutes != null) {
+                    val diff = activeEntry.durationMinutes - previousEntry.durationMinutes
+                    when {
+                        diff > 0 -> "+$diff 分钟"
+                        diff < 0 -> "$diff 分钟"
+                        else -> "与上次持平"
+                    }
+                } else {
+                    "首次记录"
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -267,9 +310,8 @@ fun EntryDetailScreen(
             ) {
                 DetailMetricTile(
                     icon = AppIcons.Timeline,
-                    label = stringResource(R.string.detail_interval_label),
-                    value = if (intervalMillis != null) DateTimeUtils.formatIntervalCompact(intervalMillis)
-                    else stringResource(R.string.counter_first_record),
+                    label = stringResource(R.string.detail_compared_to_last),
+                    value = compareText,
                     modifier = Modifier.weight(1f)
                 )
                 DetailMetricTile(
@@ -295,9 +337,16 @@ fun EntryDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        val mood = activeEntry.moodTag
-                        if (mood != null) {
-                            MoodBadge(mood = mood)
+                        val moods = activeEntry.moodTags
+                        if (moods.isNotEmpty()) {
+                            androidx.compose.foundation.layout.FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                moods.forEach { mood ->
+                                    MoodBadge(mood = mood)
+                                }
+                            }
                         } else {
                             Text(
                                 text = stringResource(R.string.detail_unset),
@@ -375,11 +424,18 @@ fun EntryDetailScreen(
                 }
             }
 
+            // Bottom Timeline Box with Red-to-Green Axis, Reference Group Segment, and Laser Pulse Effect
+            DetailTimelineBox(
+                durationMinutes = activeEntry.durationMinutes,
+                referenceGroup = referenceGroup,
+                modifier = Modifier.staggeredEntrance(4)
+            )
+
             // Audit timestamps
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .staggeredEntrance(4)
+                    .staggeredEntrance(5)
                     .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -492,6 +548,153 @@ fun EntryDetailScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun DetailTimelineBox(
+    durationMinutes: Int?,
+    referenceGroup: DurationReferenceGroup,
+    modifier: Modifier = Modifier
+) {
+    val infinite = rememberInfiniteTransition(label = "detail_laser_pulse")
+    val laserProgress = infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2_000, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "detail_laser_sweep"
+    )
+
+    AvionicsCard(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = 20.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.detail_timeline_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                val statusText = when {
+                    durationMinutes == null -> "未填时长"
+                    durationMinutes < referenceGroup.medianMinMinutes -> "过短 ⚠️"
+                    durationMinutes <= referenceGroup.medianMaxMinutes -> "正常 ✅"
+                    else -> "很持久 🔥"
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = when {
+                        durationMinutes == null -> MaterialTheme.colorScheme.surfaceVariant
+                        durationMinutes < referenceGroup.medianMinMinutes -> MaterialTheme.colorScheme.errorContainer
+                        durationMinutes <= referenceGroup.medianMaxMinutes -> MaterialTheme.colorScheme.primaryContainer
+                        else -> MaterialTheme.colorScheme.tertiaryContainer
+                    }
+                ) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            durationMinutes == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            durationMinutes < referenceGroup.medianMinMinutes -> MaterialTheme.colorScheme.onErrorContainer
+                            durationMinutes <= referenceGroup.medianMaxMinutes -> MaterialTheme.colorScheme.onPrimaryContainer
+                            else -> MaterialTheme.colorScheme.onTertiaryContainer
+                        },
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            val maxScale = 25f
+            val currentMins = (durationMinutes ?: 0).toFloat().coerceIn(0f, maxScale)
+            val ratio = (currentMins / maxScale).coerceIn(0f, 1f)
+
+            val refMinRatio = (referenceGroup.medianMinMinutes.toFloat() / maxScale).coerceIn(0f, 1f)
+            val refMaxRatio = (referenceGroup.medianMaxMinutes.toFloat() / maxScale).coerceIn(0f, 1f)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height
+                        val barHeight = 12.dp.toPx()
+                        val barTop = (h - barHeight) / 2f
+
+                        val axisBrush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xFFEF5350), // Red [0 min]
+                                Color(0xFFFFCA28), // Yellow normal
+                                Color(0xFF66BB6A), // Green optimal
+                                Color(0xFF42A5F5)  // Blue enduring
+                            )
+                        )
+                        onDrawBehind {
+                            drawRoundRect(
+                                brush = axisBrush,
+                                topLeft = Offset(0f, barTop),
+                                size = androidx.compose.ui.geometry.Size(w, barHeight),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barHeight / 2f, barHeight / 2f)
+                            )
+
+                            // Reference group range line segment
+                            val segLeft = w * refMinRatio
+                            val segRight = w * refMaxRatio
+                            drawRect(
+                                color = Color.White.copy(alpha = 0.85f),
+                                topLeft = Offset(segLeft, barTop - 4.dp.toPx()),
+                                size = androidx.compose.ui.geometry.Size((segRight - segLeft).coerceAtLeast(4f), barHeight + 8.dp.toPx())
+                            )
+
+                            // Laser pulse beam sweeping across
+                            val laserX = w * laserProgress.value
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Transparent, Color.Cyan.copy(alpha = 0.7f), Color.Transparent),
+                                    startX = laserX - 24.dp.toPx(),
+                                    endX = laserX + 24.dp.toPx()
+                                ),
+                                topLeft = Offset(0f, 0f),
+                                size = size
+                            )
+
+                            // Recorded point indicator
+                            if (durationMinutes != null) {
+                                val ptX = w * ratio
+                                drawCircle(
+                                    color = Color.White,
+                                    radius = 7.dp.toPx(),
+                                    center = Offset(ptX, h / 2f)
+                                )
+                                drawCircle(
+                                    color = Color.Magenta,
+                                    radius = 4.dp.toPx(),
+                                    center = Offset(ptX, h / 2f)
+                                )
+                            }
+                        }
+                    }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("0 分钟", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("人群参考: ${referenceGroup.medianMinMinutes}-${referenceGroup.medianMaxMinutes}分钟", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text("25+ 分钟", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 

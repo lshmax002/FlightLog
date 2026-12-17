@@ -8,6 +8,7 @@ import com.example.model.BatchFieldUpdate
 import com.example.model.EntryConstraints
 import com.example.model.EntryDraft
 import com.example.model.FlightEntry
+import com.example.model.MoodTag
 import com.example.widget.FlightWidgetUpdater
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -159,7 +160,7 @@ class FlightEntryRepository(context: Context) {
                     createdAtMillis = now,
                     updatedAtMillis = now,
                     durationMinutes = draft.durationMinutes,
-                    mood = draft.mood?.name,
+                    mood = MoodTag.toRaw(draft.moods),
                     intensity = draft.intensity,
                     note = draft.note?.trim()?.takeIf { it.isNotEmpty() },
                     isFavorite = draft.isFavorite
@@ -200,7 +201,7 @@ class FlightEntryRepository(context: Context) {
                 occurredAtMillis = updatedOccurred,
                 updatedAtMillis = now,
                 durationMinutes = draft.durationMinutes,
-                mood = draft.mood?.name,
+                mood = MoodTag.toRaw(draft.moods),
                 intensity = draft.intensity,
                 note = draft.note?.trim()?.takeIf { it.isNotEmpty() },
                 isFavorite = draft.isFavorite
@@ -281,7 +282,7 @@ class FlightEntryRepository(context: Context) {
                             updatedAtMillis = now,
                             mood = when (val m = update.mood) {
                                 BatchFieldUpdate.Unchanged -> existing.mood
-                                is BatchFieldUpdate.Set -> m.value?.name
+                                is BatchFieldUpdate.Set -> MoodTag.toRaw(m.value)
                             },
                             intensity = when (val i = update.intensity) {
                                 BatchFieldUpdate.Unchanged -> existing.intensity

@@ -19,7 +19,10 @@ data class FlightEntry(
     val isFavorite: Boolean = false
 ) {
     val moodTag: MoodTag?
-        get() = MoodTag.fromRaw(mood)
+        get() = moodTags.firstOrNull()
+
+    val moodTags: Set<MoodTag>
+        get() = MoodTag.parseMultiple(mood)
 }
 
 enum class MoodTag(
@@ -45,7 +48,19 @@ enum class MoodTag(
     companion object {
         fun fromRaw(raw: String?): MoodTag? {
             if (raw.isNullOrBlank()) return null
-            return entries.firstOrNull { it.name == raw }
+            return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
+        }
+
+        fun parseMultiple(raw: String?): Set<MoodTag> {
+            if (raw.isNullOrBlank()) return emptySet()
+            return raw.split(",")
+                .mapNotNull { name -> entries.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) } }
+                .toSet()
+        }
+
+        fun toRaw(tags: Set<MoodTag>): String? {
+            if (tags.isEmpty()) return null
+            return tags.joinToString(",") { it.name }
         }
     }
 }
@@ -137,7 +152,8 @@ data class UserPreferences(
     val pinSalt: String = "",
     val nickname: String = "",
     val hasCompletedOnboarding: Boolean = false,
-    val referenceGroup: DurationReferenceGroup = DurationReferenceGroup.GLOBAL
+    val referenceGroup: DurationReferenceGroup = DurationReferenceGroup.GLOBAL,
+    val keepStartFixed: Boolean = true
 )
 
 sealed interface UiState<out T> {
@@ -162,11 +178,31 @@ data class EntryDraft(
     val occurredAtMillis: Long,
     val useServerTimestamp: Boolean = false,
     val durationMinutes: Int? = null,
-    val mood: MoodTag? = null,
+    val moods: Set<MoodTag> = emptySet(),
     val intensity: Int? = null,
     val note: String? = null,
     val isFavorite: Boolean = false
-)
+) {
+    val mood: MoodTag? get() = moods.firstOrNull()
+
+    constructor(
+        occurredAtMillis: Long,
+        useServerTimestamp: Boolean = false,
+        durationMinutes: Int? = null,
+        mood: MoodTag?,
+        intensity: Int? = null,
+        note: String? = null,
+        isFavorite: Boolean = false
+    ) : this(
+        occurredAtMillis = occurredAtMillis,
+        useServerTimestamp = useServerTimestamp,
+        durationMinutes = durationMinutes,
+        moods = if (mood != null) setOf(mood) else emptySet(),
+        intensity = intensity,
+        note = note,
+        isFavorite = isFavorite
+    )
+}
 
 sealed interface BatchFieldUpdate<out T> {
     data object Unchanged : BatchFieldUpdate<Nothing>
@@ -175,7 +211,7 @@ sealed interface BatchFieldUpdate<out T> {
 
 @Immutable
 data class BatchEntryUpdate(
-    val mood: BatchFieldUpdate<MoodTag?> = BatchFieldUpdate.Unchanged,
+    val mood: BatchFieldUpdate<Set<MoodTag>> = BatchFieldUpdate.Unchanged,
     val intensity: BatchFieldUpdate<Int?> = BatchFieldUpdate.Unchanged,
     val isFavorite: BatchFieldUpdate<Boolean> = BatchFieldUpdate.Unchanged,
     val note: BatchFieldUpdate<String?> = BatchFieldUpdate.Unchanged

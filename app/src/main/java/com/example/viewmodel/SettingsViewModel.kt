@@ -73,4 +73,8 @@ class SettingsViewModel(
     fun setReferenceGroup(group: com.example.model.DurationReferenceGroup) {
         viewModelScope.launch { preferencesRepository.setReferenceGroup(group) }
     }
+
+    fun setKeepStartFixed(keepStart: Boolean) {
+        viewModelScope.launch { preferencesRepository.setKeepStartFixed(keepStart) }
+    }
 }
