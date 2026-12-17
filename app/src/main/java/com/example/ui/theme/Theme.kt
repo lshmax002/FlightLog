@@ -115,7 +115,7 @@ val AppShapes = Shapes(
 
 @Composable
 fun FlightLogTheme(
-    themeMode: ThemeMode = ThemeMode.DARK,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
     content: @Composable () -> Unit
 ) {
     val useDark = when (themeMode) {

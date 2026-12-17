@@ -69,8 +69,13 @@ import com.example.model.FlightEntry
 import com.example.ui.components.AnimatedFavoriteStarButton
 import com.example.ui.components.AppIcons
 import com.example.ui.components.AvionicsCard
+import com.example.ui.components.DialogActionButton
+import com.example.ui.components.DialogActionColumn
+import com.example.ui.components.DialogActionStyle
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.IntensityDots
+import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.MoodBadge
 import com.example.ui.components.TactileIconButton
 import com.example.ui.components.performConfirmHaptic
@@ -113,7 +118,7 @@ fun EntryDetailScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color.Transparent)
             .statusBarsPadding()
             .navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -213,7 +218,8 @@ fun EntryDetailScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .staggeredEntrance(0),
-                cornerRadius = 24.dp
+                cornerRadius = 24.dp,
+                glassTier = LiquidGlassTier.BAR
             ) {
                 Column(
                     modifier = Modifier
@@ -285,9 +291,16 @@ fun EntryDetailScreen(
 
             // Compared to last time ("和上次相比") & Duration / Interval tiles
             val previousEntry = remember(allEntries, activeEntry.id) {
-                val sorted = allEntries.sortedByDescending { it.occurredAtMillis }
-                val idx = sorted.indexOfFirst { it.id == activeEntry.id }
-                if (idx != -1 && idx + 1 < sorted.size) sorted[idx + 1] else null
+                var alreadyDesc = true
+                for (i in 1 until allEntries.size) {
+                    if (allEntries[i - 1].occurredAtMillis < allEntries[i].occurredAtMillis) {
+                        alreadyDesc = false
+                        break
+                    }
+                }
+                val ordered = if (alreadyDesc) allEntries else allEntries.sortedByDescending { it.occurredAtMillis }
+                val idx = ordered.indexOfFirst { it.id == activeEntry.id }
+                if (idx != -1 && idx + 1 < ordered.size) ordered[idx + 1] else null
             }
             val compareText = remember(previousEntry, activeEntry.durationMinutes) {
                 if (previousEntry != null && previousEntry.durationMinutes != null && activeEntry.durationMinutes != null) {
@@ -460,8 +473,9 @@ fun EntryDetailScreen(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            val isDark = LocalFlightLogColors.current.isDark
             val deleteInteraction = remember { MutableInteractionSource() }
-            OutlinedButton(
+            LiquidGlassButton(
                 onClick = {
                     view.performTapHaptic()
                     showDeleteDialog = true
@@ -471,22 +485,34 @@ fun EntryDetailScreen(
                 modifier = Modifier
                     .weight(0.9f)
                     .height(50.dp)
-                    .pressScale(deleteInteraction, pressedScale = 0.96f)
                     .testTag("detail_delete_button"),
-                shape = RoundedCornerShape(15.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                shape = RoundedCornerShape(16.dp),
+                tier = LiquidGlassTier.BUTTON,
+                tint = MaterialTheme.colorScheme.errorContainer.copy(alpha = if (isDark) 0.40f else 0.56f),
+                contentColor = MaterialTheme.colorScheme.error,
+                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.62f),
+                rippleColor = MaterialTheme.colorScheme.error,
+                pressedScale = 0.96f
             ) {
-                Icon(
-                    imageVector = AppIcons.DeleteOutline,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.detail_delete))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = AppIcons.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.detail_delete),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
             val editInteraction = remember { MutableInteractionSource() }
-            Button(
+            LiquidGlassButton(
                 onClick = {
                     view.performTapHaptic()
                     onEditClick(activeEntry)
@@ -496,20 +522,30 @@ fun EntryDetailScreen(
                 modifier = Modifier
                     .weight(1.4f)
                     .height(50.dp)
-                    .pressScale(editInteraction, pressedScale = 0.96f)
                     .testTag("detail_edit_button"),
-                shape = RoundedCornerShape(15.dp)
+                shape = RoundedCornerShape(16.dp),
+                tier = LiquidGlassTier.BUTTON,
+                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                pressedScale = 0.96f
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.detail_edit),
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.detail_edit),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }
@@ -518,33 +554,36 @@ fun EntryDetailScreen(
     if (showDeleteDialog && !isDeleting && targetForDelete != null) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text(stringResource(R.string.detail_delete_title)) },
+            shape = RoundedCornerShape(26.dp),
+            title = {
+                Text(
+                    text = stringResource(R.string.detail_delete_title),
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = { Text(stringResource(R.string.detail_delete_message)) },
             confirmButton = {
-                Button(
-                    onClick = {
-                        view.performConfirmHaptic()
-                        showDeleteDialog = false
-                        isDeleting = true
-                        onDeleteConfirm(targetForDelete.id)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ),
-                    modifier = Modifier.testTag("confirm_delete_button")
-                ) {
-                    Text(stringResource(R.string.detail_delete_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        view.performTapHaptic()
-                        showDeleteDialog = false
-                    }
-                ) {
-                    Text(stringResource(R.string.detail_cancel))
+                DialogActionColumn {
+                    DialogActionButton(
+                        text = stringResource(R.string.detail_delete_confirm),
+                        onClick = {
+                            view.performConfirmHaptic()
+                            showDeleteDialog = false
+                            isDeleting = true
+                            onDeleteConfirm(targetForDelete.id)
+                        },
+                        style = DialogActionStyle.DESTRUCTIVE,
+                        testTag = "confirm_delete_button"
+                    )
+                    DialogActionButton(
+                        text = stringResource(R.string.detail_cancel),
+                        onClick = {
+                            view.performTapHaptic()
+                            showDeleteDialog = false
+                        },
+                        style = DialogActionStyle.OUTLINED,
+                        testTag = "cancel_delete_button"
+                    )
                 }
             }
         )

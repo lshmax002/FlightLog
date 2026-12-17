@@ -91,9 +91,12 @@ import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
 import com.example.ui.components.AppIcons
 import com.example.ui.components.FlightMotion
+import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.PinPadContent
 import com.example.ui.components.TactileIconButton
 import com.example.ui.components.drawFourPointStar
+import com.example.ui.components.liquidGlass
 import com.example.ui.components.performConfirmHaptic
 import com.example.ui.components.performTapHaptic
 import com.example.ui.components.performTickHaptic
@@ -196,12 +199,19 @@ fun WelcomeOnboardingScreen(
 
     val bgBrush = remember(bg, surfaceVariant, extended.isDark) {
         Brush.verticalGradient(
-            listOf(bg, surfaceVariant.copy(alpha = if (extended.isDark) 0.50f else 0.78f), bg)
+            listOf(
+                bg.copy(alpha = if (extended.isDark) 0.30f else 0.22f),
+                surfaceVariant.copy(alpha = if (extended.isDark) 0.26f else 0.32f),
+                bg.copy(alpha = if (extended.isDark) 0.42f else 0.34f)
+            )
         )
     }
     val scrimBrush = remember(bg, extended.isDark) {
         Brush.verticalGradient(
-            listOf(bg.copy(alpha = if (extended.isDark) 0.65f else 0.75f), bg.copy(alpha = if (extended.isDark) 0.90f else 0.92f))
+            listOf(
+                bg.copy(alpha = if (extended.isDark) 0.44f else 0.50f),
+                bg.copy(alpha = if (extended.isDark) 0.70f else 0.72f)
+            )
         )
     }
     val sweepBrush = remember(primary, secondary) {
@@ -239,10 +249,13 @@ fun WelcomeOnboardingScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Step Indicator Badge
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, primary.copy(alpha = 0.35f))
+            Box(
+                modifier = Modifier.liquidGlass(
+                    shape = RoundedCornerShape(999.dp),
+                    tier = LiquidGlassTier.CHIP,
+                    tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.44f else 0.56f),
+                    borderColor = primary.copy(alpha = 0.38f)
+                )
             ) {
                 Text(
                     text = "步骤 ${step + 1} / 3 · 航迹起航向导",
@@ -292,7 +305,7 @@ fun WelcomeOnboardingScreen(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Surface(
+                Box(
                     modifier = Modifier
                         .size(62.dp)
                         .graphicsLayer {
@@ -300,11 +313,15 @@ fun WelcomeOnboardingScreen(
                             scaleY = emblemScale.value
                             alpha = emblemAlpha.value
                             translationY = bobState.value * 3.dp.toPx()
-                        },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.5.dp, primary.copy(alpha = 0.5f)),
-                    tonalElevation = 4.dp
+                        }
+                        .liquidGlass(
+                            shape = CircleShape,
+                            tier = LiquidGlassTier.KEY,
+                            tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.48f else 0.66f),
+                            borderColor = primary.copy(alpha = 0.55f),
+                            borderWidth = 1.4.dp
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -343,15 +360,17 @@ fun WelcomeOnboardingScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             // Step Content Card
-            Surface(
+            val stepCardShape = remember { RoundedCornerShape(26.dp) }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 500.dp)
-                    .graphicsLayer { alpha = cardAlpha.value },
-                shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, LocalFlightLogColors.current.hairlineBorder),
-                tonalElevation = 6.dp
+                    .graphicsLayer { alpha = cardAlpha.value }
+                    .liquidGlass(
+                        shape = stepCardShape,
+                        tier = LiquidGlassTier.BAR
+                    )
+                    .clip(stepCardShape)
             ) {
                 Column(
                     modifier = Modifier
@@ -452,7 +471,7 @@ fun WelcomeOnboardingScreen(
 
                             Spacer(modifier = Modifier.height(20.dp))
 
-                            Button(
+                            LiquidGlassButton(
                                 onClick = {
                                     view.performTapHaptic()
                                     step = 1
@@ -461,7 +480,10 @@ fun WelcomeOnboardingScreen(
                                     .fillMaxWidth()
                                     .height(50.dp)
                                     .testTag("onboarding_next_to_ref"),
-                                shape = RoundedCornerShape(16.dp)
+                                shape = RoundedCornerShape(16.dp),
+                                tint = primary.copy(alpha = 0.82f),
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                borderColor = primary.copy(alpha = 0.72f)
                             ) {
                                 Text(
                                     text = "下一步：选择参考人群",
@@ -565,24 +587,33 @@ fun WelcomeOnboardingScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                TextButton(
+                                LiquidGlassButton(
                                     onClick = {
                                         view.performTapHaptic()
                                         step = 0
                                     },
-                                    modifier = Modifier.weight(1f).height(48.dp)
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentColor = MaterialTheme.colorScheme.onSurface
                                 ) {
-                                    Text("上一步")
+                                    Text("上一步", style = MaterialTheme.typography.labelLarge)
                                 }
-                                Button(
+                                LiquidGlassButton(
                                     onClick = {
                                         view.performTapHaptic()
                                         step = 2
                                     },
                                     modifier = Modifier.weight(1.4f).height(48.dp),
-                                    shape = RoundedCornerShape(14.dp)
+                                    shape = RoundedCornerShape(14.dp),
+                                    tint = primary.copy(alpha = 0.82f),
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    borderColor = primary.copy(alpha = 0.72f)
                                 ) {
-                                    Text("下一步：设置应用锁", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "下一步：设置应用锁",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }

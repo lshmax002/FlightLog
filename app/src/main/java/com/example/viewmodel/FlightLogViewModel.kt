@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,6 +14,7 @@ import com.example.model.MoodTag
 import com.example.model.StopwatchResult
 import com.example.model.TrendPeriodMode
 import com.example.model.UiState
+import com.example.widget.FlightWidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -27,6 +29,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 sealed interface FlightUiEvent {
     data class EntryQuickAdded(val entryId: String) : FlightUiEvent
@@ -44,8 +48,11 @@ sealed interface FlightUiEvent {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FlightLogViewModel(
-    private val repository: FlightEntryRepository
+    private val repository: FlightEntryRepository,
+    appContext: Context
 ) : ViewModel() {
+
+    private val appContext: Context = appContext.applicationContext
 
     private val retryTrigger = MutableStateFlow(0)
 
@@ -66,6 +73,7 @@ class FlightLogViewModel(
 
     private val _isMutating = MutableStateFlow(false)
     val isMutating: StateFlow<Boolean> = _isMutating.asStateFlow()
+    private val swipeDeleteMutex = Mutex()
 
     private val _historyRange = MutableStateFlow(HistoryRangeFilter.ALL)
     val historyRange: StateFlow<HistoryRangeFilter> = _historyRange.asStateFlow()
@@ -94,7 +102,9 @@ class FlightLogViewModel(
     private val _trendPeriodOffset = MutableStateFlow(0)
     val trendPeriodOffset: StateFlow<Int> = _trendPeriodOffset.asStateFlow()
 
-    private val _stopwatchStartMillis = MutableStateFlow<Long?>(null)
+    private val _stopwatchStartMillis = MutableStateFlow(
+        FlightWidgetUpdater.getActiveStopwatchStartElapsed(this.appContext)
+    )
     val stopwatchStartMillis: StateFlow<Long?> = _stopwatchStartMillis.asStateFlow()
 
     private val _events = MutableSharedFlow<FlightUiEvent>(extraBufferCapacity = 8)
@@ -105,7 +115,7 @@ class FlightLogViewModel(
     }
 
     fun quickAdd() {
-        if (_isMutating.value) return
+        if (_isMutating.value || _stopwatchStartMillis.value != null) return
         viewModelScope.launch {
             _isMutating.value = true
             val result = try {
@@ -176,13 +186,9 @@ class FlightLogViewModel(
     }
 
     fun swipeDeleteEntry(entry: FlightEntry) {
-        if (_isMutating.value) return
         viewModelScope.launch {
-            _isMutating.value = true
-            val result = try {
+            val result = swipeDeleteMutex.withLock {
                 repository.deleteEntry(entry.id)
-            } finally {
-                _isMutating.value = false
             }
             result.fold(
                 onSuccess = { _events.tryEmit(FlightUiEvent.EntrySwipeDeleted(entry)) },
@@ -278,12 +284,15 @@ class FlightLogViewModel(
     }
 
     fun startStopwatch() {
-        _stopwatchStartMillis.value = SystemClock.elapsedRealtime()
+        val startedAt = SystemClock.elapsedRealtime()
+        _stopwatchStartMillis.value = startedAt
+        FlightWidgetUpdater.setTimerRunning(appContext, running = true, startElapsedMs = startedAt)
     }
 
     fun stopStopwatchAndConsume(): StopwatchResult? {
         val start = _stopwatchStartMillis.value ?: return null
         _stopwatchStartMillis.value = null
+        FlightWidgetUpdater.setTimerRunning(appContext, running = false)
         val elapsedMillis = (SystemClock.elapsedRealtime() - start).coerceAtLeast(0L)
         val elapsedSeconds = (elapsedMillis / 1_000L).toInt().coerceIn(0, EntryConstraints.MAX_DURATION_MINUTES * 60)
         val roundedMinutes = ((elapsedMillis + 30_000L) / 60_000L).toInt()

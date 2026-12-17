@@ -59,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -102,6 +103,9 @@ import com.example.model.EntryConstraints
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.MonoReadoutStyle
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -205,14 +209,18 @@ fun PinLockScreen(
     )
     val bgBrush = remember(bg, surfaceVariant, extended.isDark) {
         Brush.verticalGradient(
-            colors = listOf(bg, surfaceVariant.copy(alpha = if (extended.isDark) 0.45f else 0.75f), bg)
+            colors = listOf(
+                bg.copy(alpha = if (extended.isDark) 0.18f else 0.12f),
+                surfaceVariant.copy(alpha = if (extended.isDark) 0.16f else 0.20f),
+                bg.copy(alpha = if (extended.isDark) 0.30f else 0.22f)
+            )
         )
     }
     val scrimBrush = remember(bg, extended.isDark) {
         Brush.verticalGradient(
             listOf(
-                bg.copy(alpha = if (extended.isDark) 0.68f else 0.76f),
-                bg.copy(alpha = if (extended.isDark) 0.88f else 0.90f)
+                bg.copy(alpha = if (extended.isDark) 0.26f else 0.28f),
+                bg.copy(alpha = if (extended.isDark) 0.50f else 0.46f)
             )
         )
     }
@@ -245,14 +253,27 @@ fun PinLockScreen(
             .testTag("pin_lock_screen")
     ) {
         val isShortScreen = maxHeight < 700.dp
+        val outerBackdrop = LocalLiquidBackdrop.current
+        val pinDecorBackdrop = rememberLayerBackdrop()
+        val combinedPinBackdrop = if (outerBackdrop != null) {
+            rememberCombinedBackdrop(outerBackdrop, pinDecorBackdrop)
+        } else {
+            pinDecorBackdrop
+        }
 
+        // Capture horizon + scrim + orbital contour rings as a sibling layer so the glass keypad refracts them
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(pinDecorBackdrop)
+        ) {
         // Subtle serene aviation horizon backdrop
         Image(
             painter = painterResource(id = R.drawable.img_auth_horizon_1797411347955),
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
-            alpha = if (extended.isDark) 0.22f else 0.08f
+            alpha = if (extended.isDark) 0.26f else 0.10f
         )
         Box(
             modifier = Modifier
@@ -345,6 +366,9 @@ fun PinLockScreen(
                 }
         )
 
+        }
+
+        CompositionLocalProvider(LocalLiquidBackdrop provides combinedPinBackdrop) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -353,11 +377,14 @@ fun PinLockScreen(
                 .padding(horizontal = 24.dp, vertical = if (isShortScreen) 14.dp else 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top discreet avionics badge
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.65f else 0.85f),
-                border = BorderStroke(1.dp, primary.copy(alpha = 0.28f))
+            // Top discreet avionics liquid glass badge
+            Box(
+                modifier = Modifier.liquidGlass(
+                    shape = RoundedCornerShape(999.dp),
+                    tier = LiquidGlassTier.CHIP,
+                    tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.42f else 0.54f),
+                    borderColor = primary.copy(alpha = 0.36f)
+                )
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -432,6 +459,7 @@ fun PinLockScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
+        }
         }
 
         // Foreground takeoff celebration FX overlay on successful unlock (cached shaders/paths)
@@ -559,10 +587,13 @@ fun PinPadContent(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (stepLabel != null) {
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
-                border = BorderStroke(1.dp, primary.copy(alpha = 0.25f))
+            Box(
+                modifier = Modifier.liquidGlass(
+                    shape = RoundedCornerShape(999.dp),
+                    tier = LiquidGlassTier.CHIP,
+                    tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.44f else 0.56f),
+                    borderColor = primary.copy(alpha = 0.34f)
+                )
             ) {
                 Text(
                     text = stepLabel,
@@ -611,22 +642,26 @@ fun PinPadContent(
                 animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                 label = "emblem_scale"
             )
-            Surface(
+            Box(
                 modifier = Modifier
                     .size(emblemSize)
                     .graphicsLayer {
                         val s = emblemScaleState.value
                         scaleX = s
                         scaleY = s
-                    },
-                shape = CircleShape,
-                color = if (isSuccess) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.78f else 0.95f)
-                },
-                border = BorderStroke(1.5.dp, accentColor.copy(alpha = 0.5f)),
-                tonalElevation = 2.dp
+                    }
+                    .liquidGlass(
+                        shape = CircleShape,
+                        tier = LiquidGlassTier.KEY,
+                        tint = if (isSuccess) {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (extended.isDark) 0.58f else 0.72f)
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.44f else 0.62f)
+                        },
+                        borderColor = accentColor.copy(alpha = 0.58f),
+                        borderWidth = 1.4.dp
+                    ),
+                contentAlignment = Alignment.Center
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     val lift = digits.length * 1.1f
@@ -696,17 +731,31 @@ fun PinPadContent(
 
         Spacer(modifier = Modifier.height(if (compact) 16.dp else 24.dp))
 
-        // 6-beacon illuminated runway indicator
-        RunwayPinIndicator(
-            pinLength = pinLength,
-            filledCount = if (isSuccess) pinLength else digits.length,
-            accentColor = accentColor,
-            isError = isErrorFlashing || errorText != null,
-            isSuccess = isSuccess,
+        // 6-beacon illuminated runway indicator housed inside a sleek liquid glass capsule tray
+        Box(
             modifier = Modifier
                 .offset { IntOffset(shakeOffset.value.dp.roundToPx(), 0) }
-                .testTag("pin_runway_indicator")
-        )
+                .liquidGlass(
+                    shape = RoundedCornerShape(999.dp),
+                    tier = LiquidGlassTier.CHIP,
+                    borderColor = when {
+                        isSuccess -> secondary.copy(alpha = 0.55f)
+                        isErrorFlashing || errorText != null -> errorColor.copy(alpha = 0.60f)
+                        else -> Color.Unspecified
+                    }
+                )
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            RunwayPinIndicator(
+                pinLength = pinLength,
+                filledCount = if (isSuccess) pinLength else digits.length,
+                accentColor = accentColor,
+                isError = isErrorFlashing || errorText != null,
+                isSuccess = isSuccess,
+                modifier = Modifier.testTag("pin_runway_indicator")
+            )
+        }
 
         Spacer(modifier = Modifier.height(if (compact) 6.dp else 10.dp))
         Text(
@@ -975,23 +1024,26 @@ private fun PinDigitKey(
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "key_corner_$digit"
     )
-    val idleContainer = if (extended.isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+    val idleTint = if (extended.isDark) {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.36f)
     } else {
-        MaterialTheme.colorScheme.surface
+        Color.White.copy(alpha = 0.42f)
     }
+    val pressedTint = MaterialTheme.colorScheme.primaryContainer.copy(
+        alpha = if (extended.isDark) 0.72f else 0.80f
+    )
     val containerColor by animateColorAsState(
-        targetValue = if (isPressed) MaterialTheme.colorScheme.primaryContainer else idleContainer,
-        animationSpec = tween(110),
+        targetValue = if (isPressed) pressedTint else idleTint,
+        animationSpec = tween(100),
         label = "key_bg_$digit"
     )
     val borderColor by animateColorAsState(
         targetValue = if (isPressed) {
-            MaterialTheme.colorScheme.primary
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
         } else {
-            extended.hairlineBorder.copy(alpha = if (extended.isDark) 0.9f else 0.85f)
+            Color.Transparent
         },
-        animationSpec = tween(110),
+        animationSpec = tween(100),
         label = "key_border_$digit"
     )
     val contentColor by animateColorAsState(
@@ -1000,14 +1052,13 @@ private fun PinDigitKey(
         } else {
             MaterialTheme.colorScheme.onSurface
         },
-        animationSpec = tween(110),
+        animationSpec = tween(100),
         label = "key_fg_$digit"
     )
 
     val shape = RoundedCornerShape(cornerRadius)
-    val shadowElev = if (!extended.isDark && !isPressed) 3.dp else 0.dp
 
-    Surface(
+    Box(
         modifier = modifier
             .size(size)
             .graphicsLayer {
@@ -1015,11 +1066,12 @@ private fun PinDigitKey(
                 scaleX = s
                 scaleY = s
             }
-            .shadow(
-                elevation = shadowElev,
+            .liquidGlass(
                 shape = shape,
-                ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                tier = LiquidGlassTier.KEY,
+                tint = containerColor,
+                borderColor = if (isPressed) borderColor else Color.Unspecified,
+                borderWidth = if (isPressed) 1.6.dp else 1.15.dp
             )
             .clip(shape)
             .clickable(
@@ -1028,20 +1080,16 @@ private fun PinDigitKey(
                 indication = ripple(bounded = true, color = MaterialTheme.colorScheme.primary),
                 onClick = onClick
             ),
-        shape = shape,
-        color = containerColor,
-        border = BorderStroke(if (isPressed) 1.6.dp else 1.dp, borderColor)
+        contentAlignment = Alignment.Center
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = digit,
-                style = MonoMetricStyle.copy(
-                    fontSize = if (compact) 21.sp else 25.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = contentColor
-            )
-        }
+        Text(
+            text = digit,
+            style = MonoMetricStyle.copy(
+                fontSize = if (compact) 21.sp else 25.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = contentColor
+        )
     }
 }
 
@@ -1070,13 +1118,19 @@ private fun PinActionKey(
         ),
         label = "action_key_scale"
     )
+    val isDark = LocalFlightLogColors.current.isDark
+    val idleBg = if (isDark) {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.24f)
+    } else {
+        Color.White.copy(alpha = 0.28f)
+    }
     val bgColor by animateColorAsState(
         targetValue = if (isPressed && enabled) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
         } else {
-            Color.Transparent
+            idleBg
         },
-        animationSpec = tween(110),
+        animationSpec = tween(100),
         label = "action_key_bg"
     )
 
@@ -1089,8 +1143,19 @@ private fun PinActionKey(
                 scaleX = s
                 scaleY = s
             }
+            .then(
+                if (visible) {
+                    Modifier.liquidGlass(
+                        shape = CircleShape,
+                        tier = LiquidGlassTier.KEY,
+                        tint = bgColor,
+                        borderColor = if (isPressed && enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.78f) else Color.Unspecified
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .clip(CircleShape)
-            .background(bgColor)
             .clickable(
                 enabled = visible && enabled,
                 interactionSource = interactionSource,

@@ -47,67 +47,147 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Center circular launch dial -->
+        <!-- Center circular launch dial / aircraft chronometer dial -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1">
 
-            <LinearLayout
+            <FrameLayout
                 android:id="@+id/widget_btn_plus_one"
-                android:layout_width="88dp"
-                android:layout_height="88dp"
+                android:layout_width="92dp"
+                android:layout_height="92dp"
                 android:layout_gravity="center"
                 android:background="@drawable/widget_btn_circle"
-                android:contentDescription="@string/widget_cd_plus_one"
-                android:gravity="center"
-                android:orientation="vertical">
+                android:contentDescription="@string/widget_cd_plus_one">
 
-                <ImageView
-                    android:id="@+id/widget_btn_icon"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_widget_plane" />
+                <LinearLayout
+                    android:id="@+id/widget_normal_content"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/widget_today_count"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:paddingTop="1dp"
-                    android:text="0"
-                    android:textColor="#F8FAFC"
-                    android:textSize="26sp"
-                    android:textStyle="bold" />
+                    <ImageView
+                        android:id="@+id/widget_btn_icon"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_widget_plane" />
 
-                <TextView
-                    android:id="@+id/widget_btn_text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:paddingTop="1dp"
-                    android:text="@string/widget_tap_plus_one"
-                    android:textColor="#BFDBFE"
-                    android:textSize="11sp" />
-            </LinearLayout>
+                    <TextView
+                        android:id="@+id/widget_today_count"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingTop="1dp"
+                        android:text="0"
+                        android:textColor="#F8FAFC"
+                        android:textSize="26sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_btn_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingTop="1dp"
+                        android:text="@string/widget_tap_plus_one"
+                        android:textColor="#BFDBFE"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <!-- Active timed-takeoff state: circular aircraft chronometer bezel -->
+                <FrameLayout
+                    android:id="@+id/widget_timer_panel"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:importantForAccessibility="no"
+                        android:scaleType="fitXY"
+                        android:src="@drawable/ic_widget_gauge_dial_ticks" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="10dp">
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:layout_width="6dp"
+                                android:layout_height="6dp"
+                                android:layout_marginEnd="3dp"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_widget_beacon_dot" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:includeFontPadding="false"
+                                android:letterSpacing="0.10"
+                                android:maxLines="1"
+                                android:text="FLT"
+                                android:textColor="#FBBF24"
+                                android:textSize="8.5sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <Chronometer
+                            android:id="@+id/widget_timer_chronometer"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:fontFeatureSettings="tnum"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:paddingTop="2dp"
+                            android:textColor="#FEF3C7"
+                            android:textSize="16.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:paddingTop="2dp"
+                            android:text="@string/widget_timer_running_btn"
+                            android:textColor="#FCD34D"
+                            android:textSize="9.5sp" />
+                    </LinearLayout>
+                </FrameLayout>
+            </FrameLayout>
         </FrameLayout>
 
-        <!-- Footer elapsed / streak -->
+        <!-- Footer precise quiet time (or return-to-timer hint while running) -->
         <TextView
             android:id="@+id/widget_footer_text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:fontFamily="monospace"
+            android:fontFeatureSettings="tnum"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="@string/widget_today_short"
+            android:text="静默 —"
             android:textColor="#34D399"
-            android:textSize="12sp" />
+            android:textSize="12sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <ProgressBar
@@ -126,4 +206,46 @@
         android:minHeight="0dp"
         android:minWidth="0dp"
         android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/widget_blocked_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_bg_blocked"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_widget_blocked" />
+
+        <TextView
+            android:id="@+id/widget_blocked_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingTop="6dp"
+            android:text="@string/widget_blocked_title"
+            android:textColor="#FEF3C7"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_blocked_reason"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="3"
+            android:paddingTop="4dp"
+            android:text="@string/widget_blocked_reason"
+            android:textColor="#FCD34D"
+            android:textSize="10sp" />
+    </LinearLayout>
 </FrameLayout>

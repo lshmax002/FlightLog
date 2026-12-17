@@ -1,0 +1,417 @@
+package com.example.ui.components
+
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.ui.theme.LocalFlightLogColors
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
+import kotlin.math.min
+
+/**
+ * Current captured backdrop layer provided by the active container (e.g. live starry night /
+ * sunny sky, or sky + scrollable screen content for floating bars and FABs).
+ *
+ * Must be set to `null` inside separate Android windows such as `Dialog` / `ModalBottomSheet`
+ * so glass elements cleanly fall back to optical frosted glass without cross-window capture.
+ */
+val LocalLiquidBackdrop = compositionLocalOf<Backdrop?> { null }
+
+/**
+ * Bottom clearance inset reserved for the floating liquid glass bottom navigation bar on
+ * compact top-level screens so scrollable content can glide visibly underneath the dock.
+ */
+val LocalBottomGlassBarInset = compositionLocalOf { 0.dp }
+
+/**
+ * Optical hierarchy balancing refractive drama on focal controls against silky frame pacing
+ * inside dense scrollable lists.
+ */
+enum class LiquidGlassTier {
+    /** Content cards & boxes inside scrollable lists: crisp frost + gentle edge lens. */
+    CARD,
+    /** Floating navigation dock, rail, top-bar action pill, batch dock, and toast banner. */
+    BAR,
+    /** Tactile action buttons and prominent interactive pills. */
+    BUTTON,
+    /** Spherical/squircle PIN keypad keys & hero emblem with jewel-like refraction. */
+    KEY,
+    /** Floating primary add button (`+` FAB) with rich tinted chromatic refraction. */
+    FAB,
+    /** Lightweight chips, status badges, and runway indicator tray. */
+    CHIP
+}
+
+@Immutable
+private data class GlassSpec(
+    val blurRadius: Dp,
+    val useVibrancy: Boolean,
+    val refractionHeight: Dp,
+    val refractionAmount: Dp,
+    val depthEffect: Boolean,
+    val chromaticAberration: Boolean,
+    val useShadow: Boolean,
+    val fallbackShadow: Dp,
+    val borderWidth: Dp,
+    val topSheenAlphaDark: Float,
+    val topSheenAlphaLight: Float
+)
+
+private fun specFor(tier: LiquidGlassTier): GlassSpec = when (tier) {
+    LiquidGlassTier.CARD -> GlassSpec(
+        blurRadius = 12.dp,
+        useVibrancy = false,
+        refractionHeight = 5.dp,
+        refractionAmount = 9.dp,
+        depthEffect = false,
+        chromaticAberration = false,
+        useShadow = false,
+        fallbackShadow = 0.dp,
+        borderWidth = 1.dp,
+        topSheenAlphaDark = 0.18f,
+        topSheenAlphaLight = 0.62f
+    )
+    LiquidGlassTier.BAR -> GlassSpec(
+        blurRadius = 20.dp,
+        useVibrancy = true,
+        refractionHeight = 14.dp,
+        refractionAmount = 26.dp,
+        depthEffect = true,
+        chromaticAberration = true,
+        useShadow = true,
+        fallbackShadow = 12.dp,
+        borderWidth = 1.15.dp,
+        topSheenAlphaDark = 0.28f,
+        topSheenAlphaLight = 0.86f
+    )
+    LiquidGlassTier.BUTTON -> GlassSpec(
+        blurRadius = 14.dp,
+        useVibrancy = true,
+        refractionHeight = 9.dp,
+        refractionAmount = 18.dp,
+        depthEffect = true,
+        chromaticAberration = false,
+        useShadow = false,
+        fallbackShadow = 4.dp,
+        borderWidth = 1.dp,
+        topSheenAlphaDark = 0.24f,
+        topSheenAlphaLight = 0.78f
+    )
+    LiquidGlassTier.KEY -> GlassSpec(
+        blurRadius = 16.dp,
+        useVibrancy = true,
+        refractionHeight = 12.dp,
+        refractionAmount = 24.dp,
+        depthEffect = true,
+        chromaticAberration = true,
+        useShadow = true,
+        fallbackShadow = 6.dp,
+        borderWidth = 1.1.dp,
+        topSheenAlphaDark = 0.28f,
+        topSheenAlphaLight = 0.86f
+    )
+    LiquidGlassTier.FAB -> GlassSpec(
+        blurRadius = 16.dp,
+        useVibrancy = true,
+        refractionHeight = 13.dp,
+        refractionAmount = 26.dp,
+        depthEffect = true,
+        chromaticAberration = true,
+        useShadow = true,
+        fallbackShadow = 10.dp,
+        borderWidth = 1.25.dp,
+        topSheenAlphaDark = 0.34f,
+        topSheenAlphaLight = 0.82f
+    )
+    LiquidGlassTier.CHIP -> GlassSpec(
+        blurRadius = 10.dp,
+        useVibrancy = false,
+        refractionHeight = 0.dp,
+        refractionAmount = 0.dp,
+        depthEffect = false,
+        chromaticAberration = false,
+        useShadow = false,
+        fallbackShadow = 0.dp,
+        borderWidth = 0.9.dp,
+        topSheenAlphaDark = 0.22f,
+        topSheenAlphaLight = 0.72f
+    )
+}
+
+/**
+ * Default translucent glass body tint tuned for crisp text legibility against both the deep
+ * starry night sky (dark mode) and the bright sky-blue cloudscape (light mode).
+ */
+@Composable
+fun liquidGlassDefaultTint(
+    tier: LiquidGlassTier,
+    isDark: Boolean = LocalFlightLogColors.current.isDark,
+    liveBackdrop: Boolean = true
+): Color {
+    val surface = MaterialTheme.colorScheme.surface
+    return if (isDark) {
+        val alpha = when (tier) {
+            LiquidGlassTier.CARD -> if (liveBackdrop) 0.56f else 0.78f
+            LiquidGlassTier.BAR -> if (liveBackdrop) 0.44f else 0.84f
+            LiquidGlassTier.BUTTON -> if (liveBackdrop) 0.48f else 0.76f
+            LiquidGlassTier.KEY -> if (liveBackdrop) 0.40f else 0.72f
+            LiquidGlassTier.FAB -> if (liveBackdrop) 0.72f else 0.88f
+            LiquidGlassTier.CHIP -> if (liveBackdrop) 0.44f else 0.70f
+        }
+        surface.copy(alpha = alpha)
+    } else {
+        val alpha = when (tier) {
+            LiquidGlassTier.CARD -> if (liveBackdrop) 0.60f else 0.80f
+            LiquidGlassTier.BAR -> if (liveBackdrop) 0.48f else 0.84f
+            LiquidGlassTier.BUTTON -> if (liveBackdrop) 0.52f else 0.78f
+            LiquidGlassTier.KEY -> if (liveBackdrop) 0.44f else 0.76f
+            LiquidGlassTier.FAB -> if (liveBackdrop) 0.76f else 0.90f
+            LiquidGlassTier.CHIP -> if (liveBackdrop) 0.48f else 0.74f
+        }
+        Color.White.copy(alpha = alpha)
+    }
+}
+
+/**
+ * Applies Kyant0's AndroidLiquidGlass (`io.github.kyant0:backdrop`) real-time backdrop blur,
+ * vibrancy, optical lens refraction, specular highlight, and Fresnel rim lighting.
+ *
+ * Automatically degrades to a matching luminous frosted-glass surface when no live [backdrop] is
+ * available (e.g. inside separate `Dialog` windows), in Compose previews, or on Android < 12.
+ */
+fun Modifier.liquidGlass(
+    shape: Shape,
+    tier: LiquidGlassTier = LiquidGlassTier.CARD,
+    tint: Color = Color.Unspecified,
+    borderColor: Color = Color.Unspecified,
+    borderWidth: Dp = Dp.Unspecified,
+    backdropOverride: Backdrop? = null
+): Modifier = composed {
+    val isDark = LocalFlightLogColors.current.isDark
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val isInspection = LocalInspectionMode.current
+    val backdrop = backdropOverride ?: LocalLiquidBackdrop.current
+    val canUseLiveBackdrop = backdrop != null && !isInspection && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val canUseLens = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    val spec = remember(tier) { specFor(tier) }
+    val resolvedTint = if (tint != Color.Unspecified) {
+        if (canUseLiveBackdrop) tint else tint.copy(alpha = (tint.alpha + 0.16f).coerceAtMost(0.94f))
+    } else {
+        liquidGlassDefaultTint(tier = tier, isDark = isDark, liveBackdrop = canUseLiveBackdrop)
+    }
+    val resolvedStroke = if (borderWidth != Dp.Unspecified) borderWidth else spec.borderWidth
+    val isVibrantTint = tint != Color.Unspecified && tint.luminance() < 0.62f && !isDark && tint.alpha >= 0.6f
+    val topSheenAlpha = when {
+        isVibrantTint -> 0.42f
+        isDark -> spec.topSheenAlphaDark
+        else -> spec.topSheenAlphaLight
+    }
+    val bottomRimColor = if (borderColor != Color.Unspecified) {
+        borderColor
+    } else if (isDark) {
+        primary.copy(alpha = if (tier == LiquidGlassTier.BAR || tier == LiquidGlassTier.KEY) 0.28f else 0.16f)
+    } else {
+        secondary.copy(alpha = 0.22f)
+    }
+    val topRimColor = if (isDark) {
+        Color.White.copy(alpha = (topSheenAlpha * 1.15f).coerceAtMost(0.46f))
+    } else {
+        Color.White.copy(alpha = topSheenAlpha.coerceAtMost(0.92f))
+    }
+    val midRimColor = if (borderColor != Color.Unspecified) {
+        borderColor.copy(alpha = (borderColor.alpha * 0.55f).coerceAtLeast(0.10f))
+    } else if (isDark) {
+        Color.White.copy(alpha = 0.08f)
+    } else {
+        Color.White.copy(alpha = 0.34f)
+    }
+    val topMeniscusAlpha = if (isDark) topSheenAlpha * 0.52f else topSheenAlpha * 0.38f
+
+    if (canUseLiveBackdrop && backdrop != null) {
+        this.drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                if (spec.useVibrancy) {
+                    vibrancy()
+                }
+                val blurPx = spec.blurRadius.toPx()
+                if (blurPx > 0.5f) {
+                    blur(blurPx)
+                }
+                if (canUseLens && spec.refractionHeight > 0.dp && spec.refractionAmount > 0.dp) {
+                    val minDim = size.minDimension
+                    if (minDim > 8f) {
+                        val hPx = min(spec.refractionHeight.toPx(), minDim * 0.40f)
+                        val aPx = min(spec.refractionAmount.toPx(), minDim * 0.48f)
+                        lens(
+                            refractionHeight = hPx,
+                            refractionAmount = aPx,
+                            depthEffect = spec.depthEffect,
+                            chromaticAberration = spec.chromaticAberration
+                        )
+                    }
+                }
+            },
+            highlight = if (tier == LiquidGlassTier.BAR || tier == LiquidGlassTier.KEY || tier == LiquidGlassTier.FAB) {
+                { Highlight.Default }
+            } else {
+                null
+            },
+            shadow = if (spec.useShadow) {
+                { Shadow.Default }
+            } else {
+                null
+            },
+            onDrawSurface = {
+                // Translucent glass body tint
+                drawRect(color = resolvedTint)
+                // Soft vertical internal meniscus light catch
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.White.copy(alpha = topMeniscusAlpha),
+                        0.42f to Color.Transparent,
+                        1.0f to bottomRimColor.copy(alpha = if (isDark) 0.08f else 0.06f)
+                    )
+                )
+                // Crisp diagonal Fresnel edge rim following the exact shape outline
+                val strokePx = resolvedStroke.toPx()
+                if (strokePx > 0.1f) {
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    drawOutline(
+                        outline = outline,
+                        brush = Brush.linearGradient(
+                            0.0f to topRimColor,
+                            0.46f to midRimColor,
+                            1.0f to bottomRimColor.copy(alpha = (bottomRimColor.alpha * 0.9f).coerceAtLeast(0.14f)),
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width, size.height)
+                        ),
+                        style = Stroke(width = strokePx * 1.4f)
+                    )
+                }
+            }
+        )
+    } else {
+        val shadowMod = if (spec.fallbackShadow > 0.dp) {
+            Modifier.shadow(
+                elevation = spec.fallbackShadow,
+                shape = shape,
+                ambientColor = if (isDark) Color.Black.copy(alpha = 0.55f) else primary.copy(alpha = 0.18f),
+                spotColor = if (isDark) Color.Black.copy(alpha = 0.65f) else primary.copy(alpha = 0.24f)
+            )
+        } else {
+            Modifier
+        }
+        this
+            .then(shadowMod)
+            .clip(shape)
+            .background(resolvedTint, shape)
+            .drawWithCache {
+                val meniscus = Brush.verticalGradient(
+                    0.0f to Color.White.copy(alpha = topMeniscusAlpha * 1.15f),
+                    0.46f to Color.Transparent,
+                    1.0f to bottomRimColor.copy(alpha = if (isDark) 0.10f else 0.08f)
+                )
+                onDrawBehind {
+                    drawRect(brush = meniscus)
+                }
+            }
+            .border(
+                width = resolvedStroke,
+                brush = Brush.linearGradient(
+                    0.0f to topRimColor,
+                    0.46f to midRimColor,
+                    1.0f to bottomRimColor
+                ),
+                shape = shape
+            )
+    }
+}
+
+/**
+ * Interactive liquid glass button container enforcing a 48.dp minimum touch target,
+ * press-scale spring physics, Material ripple, and optical glass backdrop refraction.
+ */
+@Composable
+fun LiquidGlassButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = RoundedCornerShape(16.dp),
+    tier: LiquidGlassTier = LiquidGlassTier.BUTTON,
+    tint: Color = Color.Unspecified,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    borderColor: Color = Color.Unspecified,
+    rippleColor: Color = MaterialTheme.colorScheme.primary,
+    pressedScale: Float = 0.96f,
+    backdropOverride: Backdrop? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val effectiveContentColor = if (enabled) contentColor else contentColor.copy(alpha = 0.45f)
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .pressScale(interactionSource, pressedScale = if (enabled) pressedScale else 1f)
+            .liquidGlass(
+                shape = shape,
+                tier = tier,
+                tint = tint,
+                borderColor = borderColor,
+                backdropOverride = backdropOverride
+            )
+            .clip(shape)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true, color = rippleColor),
+                onClick = onClick
+            ),
+        contentAlignment = contentAlignment
+    ) {
+        CompositionLocalProvider(LocalContentColor provides effectiveContentColor) {
+            content()
+        }
+    }
+}

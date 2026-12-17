@@ -2,8 +2,8 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Nocturne Avionics — Dark Aviation Blue Palette (Default)
-val MidnightBg = Color(0xFF09111F)
+// Nocturne Avionics — Deep Midnight Starfield Palette
+val MidnightBg = Color(0xFF03050B)
 val MidnightSurface = Color(0xFF101B2E)
 val MidnightSurfaceVariant = Color(0xFF162540)
 val MidnightSurfaceHigh = Color(0xFF1D3052)
@@ -29,14 +29,14 @@ val InkPrimaryDark = Color(0xFFF1F5FC)
 val InkSecondaryDark = Color(0xFF9FB0CC)
 val InkMutedDark = Color(0xFF6B7E9E)
 
-// Morning Sky — Light Aviation Blue Palette
-val MistBg = Color(0xFFF3F7FE)
+// Morning Sky — Light Sky-Blue Palette
+val MistBg = Color(0xFFC2E6FF)
 val MistSurface = Color(0xFFFFFFFF)
 val MistSurfaceVariant = Color(0xFFE6EFFC)
 val MistSurfaceHigh = Color(0xFFD8E6FA)
 val MistSurfaceHighest = Color(0xFFC7DAF6)
-val MistBorder = Color(0xFFC2D4EE)
-val MistBorderSubtle = Color(0xFFDCE7F7)
+val MistBorder = Color(0xFFB5D6F2)
+val MistBorderSubtle = Color(0xFFD4E6F8)
 
 val AviationBlueLight = Color(0xFF1D63ED)
 val AviationBlueContainerLight = Color(0xFFDBEAFE)
@@ -51,9 +51,9 @@ val InstrumentAmberContainerLight = Color(0xFFFEF3C7)
 val SoftRoseLight = Color(0xFFE11D48)
 val SoftRoseContainerLight = Color(0xFFFFE4E6)
 
-val InkPrimaryLight = Color(0xFF0D1B36)
-val InkSecondaryLight = Color(0xFF445675)
-val InkMutedLight = Color(0xFF6A7D9C)
+val InkPrimaryLight = Color(0xFF0A1D3D)
+val InkSecondaryLight = Color(0xFF28466E)
+val InkMutedLight = Color(0xFF44658E)
 
 // Heatmap scale (aviation blue ramp)
 val HeatmapDark0 = Color(0xFF15233D)

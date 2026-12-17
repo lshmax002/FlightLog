@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -53,6 +54,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
@@ -68,9 +70,11 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -99,6 +103,7 @@ import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoReadoutStyle
 import java.util.Calendar
 import java.util.TimeZone
+import kotlinx.coroutines.launch
 
 private val DURATION_PRESETS = listOf(5, 10, 15, 20, 30, 45)
 
@@ -129,13 +134,18 @@ fun EntryEditorSheet(
         editingEntry?.durationMinutes ?: prefilledDurationMinutes
     }
 
-    var startMillis by remember(editingEntry?.id) { mutableStateOf(initialStartMillis) }
-    var endMillis by remember(editingEntry?.id) {
-        mutableStateOf(initialStartMillis + (initialDurMins ?: 0) * 60_000L)
+    val initialEndMillis = remember(editingEntry?.id, prefilledDurationMinutes) {
+        initialStartMillis + (initialDurMins ?: 0) * 60_000L
     }
+    val initialDurationText = remember(editingEntry?.id, prefilledDurationMinutes) {
+        initialDurMins?.toString().orEmpty()
+    }
+
+    var startMillis by remember(editingEntry?.id) { mutableStateOf(initialStartMillis) }
+    var endMillis by remember(editingEntry?.id) { mutableStateOf(initialEndMillis) }
     var dateTimeModified by remember(editingEntry?.id) { mutableStateOf(false) }
     var durationText by remember(editingEntry?.id, prefilledDurationMinutes) {
-        mutableStateOf(initialDurMins?.toString().orEmpty())
+        mutableStateOf(initialDurationText)
     }
     var selectedMoods by remember(editingEntry?.id) {
         mutableStateOf(editingEntry?.moodTags ?: emptySet())
@@ -162,38 +172,33 @@ fun EntryEditorSheet(
     }
 
     val isNewEntry = editingEntry == null
-    val hasUnsavedEditChanges = editingEntry != null && (
-        dateTimeModified ||
-            durationText != editingEntry.durationMinutes?.toString().orEmpty() ||
-            selectedMoods != editingEntry.moodTags ||
-            selectedIntensity != editingEntry.intensity ||
-            noteText != editingEntry.note.orEmpty() ||
-            isFavorite != editingEntry.isFavorite
-        )
+    val hasUnsavedContent = hasEntryEditorUnsavedContent(
+        fromStopwatch = fromStopwatch,
+        initialStartMillis = initialStartMillis,
+        currentStartMillis = startMillis,
+        initialEndMillis = initialEndMillis,
+        currentEndMillis = endMillis,
+        initialDurationText = initialDurationText,
+        currentDurationText = durationText,
+        initialMoods = editingEntry?.moodTags ?: emptySet(),
+        currentMoods = selectedMoods,
+        initialIntensity = editingEntry?.intensity,
+        currentIntensity = selectedIntensity,
+        initialNote = editingEntry?.note.orEmpty(),
+        currentNote = noteText,
+        initialFavorite = editingEntry?.isFavorite ?: false,
+        currentFavorite = isFavorite
+    )
     // Timed takeoff & new/backfill entry sheets always ask for confirmation before dismissing
-    val shouldGuardDismiss = isNewEntry || fromStopwatch || hasUnsavedEditChanges
+    val shouldGuardDismiss = isNewEntry || fromStopwatch || hasUnsavedContent
 
     val currentIsSaving by rememberUpdatedState(isSaving)
     val currentShouldGuard by rememberUpdatedState(shouldGuardDismiss)
     val currentAllowDismiss by rememberUpdatedState(allowDismiss)
 
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { target ->
-            if (target == SheetValue.Hidden && !currentAllowDismiss) {
-                when {
-                    currentIsSaving -> false
-                    currentShouldGuard -> {
-                        showDiscardDialog = true
-                        false
-                    }
-                    else -> true
-                }
-            } else {
-                true
-            }
-        }
-    )
+    var sheetReopenKey by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
 
     fun requestClose() {
         if (isSaving) return
@@ -209,17 +214,98 @@ fun EntryEditorSheet(
     val durationErrorMsg = stringResource(R.string.editor_duration_error)
     val dividerColor = extended.hairlineBorder.copy(alpha = 0.55f)
 
-    ModalBottomSheet(
-        onDismissRequest = { requestClose() },
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
+    fun attemptSave(): Boolean {
+        if (isSaving) return false
+        val now = System.currentTimeMillis()
+        if (dateTimeModified && startMillis > now + 60_000L) {
+            view.performRejectHaptic()
+            validationError = futureErrorMsg
+            return false
+        }
+        val parsedDuration = if (durationText.isBlank()) {
+            null
+        } else {
+            val value = durationText.toIntOrNull()
+            if (value == null || value !in EntryConstraints.MIN_DURATION_MINUTES..EntryConstraints.MAX_DURATION_MINUTES) {
+                view.performRejectHaptic()
+                validationError = durationErrorMsg
+                return false
+            }
+            value
+        }
+        view.performConfirmHaptic()
+        validationError = null
+        showDiscardDialog = false
+        allowDismiss = true
+        val draft = EntryDraft(
+            occurredAtMillis = startMillis,
+            useServerTimestamp = editingEntry == null && !dateTimeModified,
+            durationMinutes = parsedDuration,
+            moods = selectedMoods,
+            intensity = selectedIntensity,
+            note = noteText.trim().takeIf { it.isNotEmpty() },
+            isFavorite = isFavorite
+        )
+        onSave(draft, dateTimeModified)
+        return true
+    }
+
+    key(sheetReopenKey) {
+        val sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            confirmValueChange = { target ->
+                if (target == SheetValue.Hidden && !currentAllowDismiss) {
+                    when {
+                        currentIsSaving -> false
+                        currentShouldGuard -> {
+                            showDiscardDialog = true
+                            false
+                        }
+                        else -> true
+                    }
+                } else {
+                    true
+                }
+            }
+        )
+
+        fun keepEditing() {
+            showDiscardDialog = false
+            scope.launch {
+                if (!sheetState.isVisible) {
+                    runCatching { sheetState.show() }
+                    if (!sheetState.isVisible) {
+                        sheetReopenKey += 1
+                    }
+                }
+            }
+        }
+
+        // Safety net: if a gesture/predictive back ever settles the sheet to Hidden while guarded, restore it
+        LaunchedEffect(sheetState.currentValue, sheetState.isVisible, allowDismiss, showDiscardDialog) {
+            if (!allowDismiss && !showDiscardDialog && !sheetState.isVisible && sheetState.currentValue == SheetValue.Hidden) {
+                runCatching { sheetState.show() }
+                if (!sheetState.isVisible && !allowDismiss && !showDiscardDialog) {
+                    sheetReopenKey += 1
+                }
+            }
+        }
+
+        ModalBottomSheet(
+            onDismissRequest = { requestClose() },
+            sheetState = sheetState,
+            properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            BackHandler(enabled = true) {
+                requestClose()
+            }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp)
                 .navigationBarsPadding()
@@ -719,38 +805,7 @@ fun EntryEditorSheet(
 
             val saveInteraction = remember { MutableInteractionSource() }
             Button(
-                onClick = {
-                    val now = System.currentTimeMillis()
-                    if (dateTimeModified && startMillis > now + 60_000L) {
-                        view.performRejectHaptic()
-                        validationError = futureErrorMsg
-                        return@Button
-                    }
-                    val parsedDuration = if (durationText.isBlank()) {
-                        null
-                    } else {
-                        val value = durationText.toIntOrNull()
-                        if (value == null || value !in EntryConstraints.MIN_DURATION_MINUTES..EntryConstraints.MAX_DURATION_MINUTES) {
-                            view.performRejectHaptic()
-                            validationError = durationErrorMsg
-                            return@Button
-                        }
-                        value
-                    }
-                    view.performConfirmHaptic()
-                    validationError = null
-                    allowDismiss = true
-                    val draft = EntryDraft(
-                        occurredAtMillis = startMillis,
-                        useServerTimestamp = editingEntry == null && !dateTimeModified,
-                        durationMinutes = parsedDuration,
-                        moods = selectedMoods,
-                        intensity = selectedIntensity,
-                        note = noteText.trim().takeIf { it.isNotEmpty() },
-                        isFavorite = isFavorite
-                    )
-                    onSave(draft, dateTimeModified)
-                },
+                onClick = { attemptSave() },
                 enabled = !isSaving,
                 interactionSource = saveInteraction,
                 modifier = Modifier
@@ -791,65 +846,47 @@ fun EntryEditorSheet(
         }
     }
 
-    if (showDiscardDialog) {
-        val elapsedReadable = remember(stopwatchElapsedSeconds) {
-            FlightDebriefEngine.formatElapsedReadable(stopwatchElapsedSeconds ?: 0)
-        }
-        AlertDialog(
-            onDismissRequest = {
-                view.performTapHaptic()
-                showDiscardDialog = false
-            },
-            title = {
-                Text(
-                    text = stringResource(
-                        when {
-                            fromStopwatch -> R.string.editor_discard_title_timed
-                            isNewEntry -> R.string.editor_discard_title_new
-                            else -> R.string.editor_discard_title_edit
-                        }
-                    ),
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = when {
-                        fromStopwatch -> stringResource(R.string.editor_discard_message_timed, elapsedReadable)
-                        isNewEntry -> stringResource(R.string.editor_discard_message_new)
-                        else -> stringResource(R.string.editor_discard_message_edit)
-                    }
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        view.performTapHaptic()
-                        showDiscardDialog = false
-                        allowDismiss = true
-                        onDismiss()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ),
-                    modifier = Modifier.testTag("editor_discard_confirm_button")
-                ) {
-                    Text(stringResource(R.string.editor_discard_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        view.performTapHaptic()
-                        showDiscardDialog = false
-                    },
-                    modifier = Modifier.testTag("editor_discard_keep_button")
-                ) {
-                    Text(stringResource(R.string.editor_discard_keep))
-                }
+        if (showDiscardDialog) {
+            val elapsedReadable = remember(stopwatchElapsedSeconds) {
+                FlightDebriefEngine.formatElapsedReadable(stopwatchElapsedSeconds ?: 0)
             }
-        )
+            val discardTitle = stringResource(
+                when {
+                    fromStopwatch -> R.string.editor_discard_title_timed
+                    isNewEntry && hasUnsavedContent -> R.string.editor_discard_title_new_dirty
+                    isNewEntry -> R.string.editor_discard_title_new
+                    else -> R.string.editor_discard_title_edit
+                }
+            )
+            val discardMessage = when {
+                fromStopwatch -> stringResource(R.string.editor_discard_message_timed, elapsedReadable)
+                isNewEntry && hasUnsavedContent -> stringResource(R.string.editor_discard_message_new_dirty)
+                isNewEntry -> stringResource(R.string.editor_discard_message_new)
+                else -> stringResource(R.string.editor_discard_message_edit)
+            }
+            UnsavedChangesDialog(
+                title = discardTitle,
+                message = discardMessage,
+                hasUnsavedContent = hasUnsavedContent,
+                onContinueEditing = { keepEditing() },
+                onDiscard = {
+                    showDiscardDialog = false
+                    allowDismiss = true
+                    onDismiss()
+                },
+                onSave = {
+                    if (!attemptSave()) {
+                        keepEditing()
+                        scope.launch { scrollState.animateScrollTo(scrollState.maxValue) }
+                    }
+                },
+                isSaving = isSaving,
+                dialogTestTag = "editor_discard_dialog",
+                saveButtonTestTag = "editor_discard_save_button",
+                keepButtonTestTag = "editor_discard_keep_button",
+                discardButtonTestTag = "editor_discard_confirm_button"
+            )
+        }
     }
 
     val showDatePicker = activePickerTarget == PickerTarget.START_DATE || activePickerTarget == PickerTarget.END_DATE

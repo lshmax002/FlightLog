@@ -66,6 +66,7 @@ import com.example.ui.components.ErrorStateCard
 import com.example.ui.components.FlightMotion
 import com.example.ui.components.FrequencyTrendChartCard
 import com.example.ui.components.LoadingStateBox
+import com.example.ui.components.LocalBottomGlassBarInset
 import com.example.ui.components.MonthHeatmapCard
 import com.example.ui.components.TactileIconButton
 import com.example.ui.components.performTickHaptic
@@ -147,6 +148,8 @@ fun TrendsScreen(
             }
             val dash = stringResource(R.string.trends_insufficient_interval)
 
+            val bottomBarInset = LocalBottomGlassBarInset.current
+            val isDark = LocalFlightLogColors.current.isDark
             Box(
                 modifier = modifier.fillMaxSize(),
                 contentAlignment = Alignment.TopCenter
@@ -155,7 +158,12 @@ fun TrendsScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 680.dp),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 12.dp,
+                        bottom = 12.dp + bottomBarInset
+                    ),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     // Week / Month Segmented Switch
@@ -177,9 +185,13 @@ fun TrendsScreen(
                                         count = TrendPeriodMode.entries.size
                                     ),
                                     colors = SegmentedButtonDefaults.colors(
-                                        activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        activeContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.68f else 0.78f),
                                         activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        inactiveContainerColor = MaterialTheme.colorScheme.surface
+                                        inactiveContainerColor = if (isDark) {
+                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.48f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.60f)
+                                        }
                                     ),
                                     modifier = Modifier.testTag("trends_mode_${itemMode.name.lowercase()}")
                                 ) {

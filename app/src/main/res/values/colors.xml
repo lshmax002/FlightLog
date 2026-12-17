@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="midnight_bg">#0A0F1A</color>
+    <color name="midnight_bg">#03050B</color>
+    <color name="window_launch_bg">#87CEFA</color>
 </resources>

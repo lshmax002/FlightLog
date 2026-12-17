@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -40,13 +41,20 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +71,7 @@ import com.example.model.EntryConstraints
 import com.example.model.MoodTag
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoReadoutStyle
+import kotlinx.coroutines.launch
 
 private enum class BatchNoteMode {
     UNCHANGED,
@@ -79,12 +88,16 @@ fun BatchEditSheet(
     onApply: (BatchEntryUpdate) -> Unit
 ) {
     val view = LocalView.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var favoriteUpdate by remember { mutableStateOf<BatchFieldUpdate<Boolean>>(BatchFieldUpdate.Unchanged) }
     var moodUpdate by remember { mutableStateOf<BatchFieldUpdate<Set<MoodTag>>>(BatchFieldUpdate.Unchanged) }
     var intensityUpdate by remember { mutableStateOf<BatchFieldUpdate<Int?>>(BatchFieldUpdate.Unchanged) }
     var noteMode by remember { mutableStateOf(BatchNoteMode.UNCHANGED) }
     var noteText by remember { mutableStateOf("") }
+    var showDiscardDialog by remember { mutableStateOf(false) }
+    var allowDismiss by remember { mutableStateOf(false) }
+    var sheetReopenKey by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
 
     val draftUpdate = BatchEntryUpdate(
         mood = moodUpdate,
@@ -97,6 +110,29 @@ fun BatchEditSheet(
         }
     )
 
+    val hasChanges = draftUpdate.hasAnyChange
+    val currentIsSaving by rememberUpdatedState(isSaving)
+    val currentHasChanges by rememberUpdatedState(hasChanges)
+    val currentAllowDismiss by rememberUpdatedState(allowDismiss)
+
+    fun requestClose() {
+        if (isSaving) return
+        if (hasChanges) {
+            showDiscardDialog = true
+        } else {
+            allowDismiss = true
+            onDismiss()
+        }
+    }
+
+    fun applyChanges() {
+        if (isSaving || !hasChanges || selectedCount <= 0) return
+        view.performConfirmHaptic()
+        showDiscardDialog = false
+        allowDismiss = true
+        onApply(draftUpdate)
+    }
+
     val chipColors = FilterChipDefaults.filterChipColors(
         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -105,17 +141,61 @@ fun BatchEditSheet(
     val unchangedLabel = stringResource(R.string.batch_edit_unchanged)
     val clearLabel = stringResource(R.string.batch_edit_clear_field)
 
-    ModalBottomSheet(
-        onDismissRequest = { if (!isSaving) onDismiss() },
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+    key(sheetReopenKey) {
+        val sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            confirmValueChange = { target ->
+                if (target == SheetValue.Hidden && !currentAllowDismiss) {
+                    when {
+                        currentIsSaving -> false
+                        currentHasChanges -> {
+                            showDiscardDialog = true
+                            false
+                        }
+                        else -> true
+                    }
+                } else {
+                    true
+                }
+            }
+        )
+
+        fun keepEditing() {
+            showDiscardDialog = false
+            scope.launch {
+                if (!sheetState.isVisible) {
+                    runCatching { sheetState.show() }
+                    if (!sheetState.isVisible) {
+                        sheetReopenKey += 1
+                    }
+                }
+            }
+        }
+
+        LaunchedEffect(sheetState.currentValue, sheetState.isVisible, allowDismiss, showDiscardDialog) {
+            if (!allowDismiss && !showDiscardDialog && !sheetState.isVisible && sheetState.currentValue == SheetValue.Hidden) {
+                runCatching { sheetState.show() }
+                if (!sheetState.isVisible && !allowDismiss && !showDiscardDialog) {
+                    sheetReopenKey += 1
+                }
+            }
+        }
+
+        ModalBottomSheet(
+            onDismissRequest = { requestClose() },
+            sheetState = sheetState,
+            properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            BackHandler(enabled = true) {
+                requestClose()
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
                 .navigationBarsPadding()
@@ -132,7 +212,7 @@ fun BatchEditSheet(
                     fontWeight = FontWeight.Bold
                 )
                 TactileIconButton(
-                    onClick = { if (!isSaving) onDismiss() },
+                    onClick = { requestClose() },
                     modifier = Modifier.testTag("batch_edit_close_button")
                 ) {
                     Box(
@@ -356,10 +436,7 @@ fun BatchEditSheet(
 
             val applyInteraction = remember { MutableInteractionSource() }
             Button(
-                onClick = {
-                    view.performConfirmHaptic()
-                    onApply(draftUpdate)
-                },
+                onClick = { applyChanges() },
                 enabled = !isSaving && draftUpdate.hasAnyChange && selectedCount > 0,
                 interactionSource = applyInteraction,
                 modifier = Modifier
@@ -393,6 +470,27 @@ fun BatchEditSheet(
                     }
                 }
             }
+            }
+        }
+
+        if (showDiscardDialog) {
+            UnsavedChangesDialog(
+                title = stringResource(R.string.batch_edit_discard_title),
+                message = stringResource(R.string.batch_edit_discard_message, selectedCount),
+                hasUnsavedContent = hasChanges && selectedCount > 0,
+                onContinueEditing = { keepEditing() },
+                onDiscard = {
+                    showDiscardDialog = false
+                    allowDismiss = true
+                    onDismiss()
+                },
+                onSave = { applyChanges() },
+                isSaving = isSaving,
+                dialogTestTag = "batch_edit_discard_dialog",
+                saveButtonTestTag = "batch_edit_discard_save_button",
+                keepButtonTestTag = "batch_edit_discard_keep_button",
+                discardButtonTestTag = "batch_edit_discard_confirm_button"
+            )
         }
     }
 }

@@ -26,9 +26,20 @@
     <string name="widget_today_short">今日起飞</string>
     <string name="widget_streak_short">静默</string>
     <string name="widget_launch_short">起飞 +1</string>
+    <string name="widget_launch_circle">起飞</string>
     <string name="widget_tap_plus_one">轻触 +1</string>
     <string name="widget_week_badge_fmt">周 %1$d</string>
     <string name="widget_elapsed_fmt">距上次 %1$s</string>
+    <string name="widget_quiet_inline_fmt">静默 %1$s</string>
+    <string name="widget_unit_sec">秒</string>
+    <string name="widget_unit_min">分钟</string>
+    <string name="widget_unit_hour">小时</string>
+    <string name="widget_timer_running_circle_short">计时</string>
+    <string name="widget_timer_gauge_tag_compact">FLT 计时</string>
+    <string name="widget_timer_gauge_tag_wide">FLT TIME</string>
+    <string name="widget_timer_gauge_tag_full">FLT CHRONO · 飞行计时中</string>
+    <string name="widget_timer_gauge_sub">飞行计时中</string>
+    <string name="widget_timer_gauge_hint">点击返回计时页</string>
     <string name="widget_last_7_days">近 7 天趋势</string>
     <string name="widget_privacy_masked">已隐藏数字</string>
     <string name="widget_cd_plus_one">一键记录起飞加一</string>
@@ -90,6 +101,9 @@
     <string name="history_swipe_favorite">收藏</string>
     <string name="history_swipe_unfavorite">取消收藏</string>
     <string name="history_swipe_delete">删除</string>
+    <string name="history_pending_deleted_label">已删除</string>
+    <string name="history_undo_delete_label">撤销</string>
+    <string name="history_undo_delete_cd">撤销删除该条记录</string>
     <string name="favorite_added_toast">已加入收藏</string>
     <string name="favorite_removed_toast">已取消收藏</string>
     <string name="cd_favorite_add">收藏这条记录</string>
@@ -365,14 +379,21 @@
     <string name="editor_intensity_4">饱满 · 4 星</string>
     <string name="editor_intensity_5">强烈 · 5 星</string>
     <string name="editor_intensity_star_cd">选择感受强度 %1$d 星</string>
-    <string name="editor_discard_title_timed">放弃本次计时记录？</string>
-    <string name="editor_discard_message_timed">刚刚记录的计时起飞（%1$s）尚未保存，关闭后将直接丢弃且无法找回。</string>
+    <string name="editor_discard_title_timed">尚未保存本次计时记录</string>
+    <string name="editor_discard_message_timed">刚刚记录的计时起飞（%1$s）尚未保存，你可以选择保存、继续修改，或直接放弃。</string>
     <string name="editor_discard_title_new">放弃本次添加？</string>
-    <string name="editor_discard_message_new">当前补录的记录尚未保存，确认要退出并放弃吗？</string>
-    <string name="editor_discard_title_edit">放弃未保存的修改？</string>
-    <string name="editor_discard_message_edit">你对这条记录所做的修改尚未保存，关闭后将保留原记录内容。</string>
-    <string name="editor_discard_keep">继续编辑</string>
-    <string name="editor_discard_confirm">确认放弃</string>
+    <string name="editor_discard_message_new">当前尚未填写任何内容，确认要退出并放弃本次添加吗？</string>
+    <string name="editor_discard_title_new_dirty">尚未保存本次添加</string>
+    <string name="editor_discard_message_new_dirty">你刚刚添加的记录内容尚未保存，你可以选择保存、继续修改，或直接放弃。</string>
+    <string name="editor_discard_title_edit">尚未保存本次修改</string>
+    <string name="editor_discard_message_edit">你对这条记录所做的修改尚未保存，你可以选择保存、继续修改，或直接放弃。</string>
+    <string name="editor_discard_save">保存</string>
+    <string name="editor_discard_keep">继续修改</string>
+    <string name="editor_discard_confirm">放弃</string>
+    <string name="batch_edit_discard_title">尚未保存批量修改</string>
+    <string name="batch_edit_discard_message">你已调整选中 %1$d 条记录的修改项，尚未应用，你可以选择保存、继续修改，或直接放弃。</string>
+    <string name="nickname_discard_title">尚未保存称呼修改</string>
+    <string name="nickname_discard_message">你修改的称呼尚未保存，你可以选择保存、继续修改，或直接放弃。</string>
     <string name="debrief_card_title">塔台航程简评</string>
     <string name="debrief_recorded_fmt">本次计时 %1$s</string>
     <string name="debrief_reference_fmt">%1$s · 参考 4–15 分钟（中位 4–7 分钟）</string>
@@ -383,4 +404,16 @@
     <string name="editor_end_time_label">结束时间</string>
     <string name="detail_compared_to_last">和上次相比</string>
     <string name="detail_timeline_title">参考人群节律时间轴</string>
+
+    <!-- Timer Lock & Widget Blocked -->
+    <string name="widget_blocked_title">无法起飞</string>
+    <string name="widget_blocked_reason_short">正在计时中，请先结束</string>
+    <string name="widget_blocked_reason">正在计时起飞中，请先结束计时</string>
+    <string name="widget_timer_running_btn">计时中</string>
+    <string name="counter_timer_locked_title">计时飞行中</string>
+    <string name="counter_timer_locked_sub">请先结束当前计时</string>
+    <string name="timer_blocked_dialog_title">暂时无法起飞</string>
+    <string name="timer_blocked_dialog_message">当前正在计时起飞中，请先点击「停止计时」结束并处理本次航程后，再进行起飞或补录操作。</string>
+    <string name="timer_blocked_dialog_go_counter">返回计时页</string>
+    <string name="timer_blocked_dialog_ok">我知道了</string>
 </resources>

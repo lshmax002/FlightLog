@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +72,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 private class StarSeed(
     val xFrac: Float,
@@ -173,9 +175,16 @@ fun OrbitalTakeoffDial(
     isMutating: Boolean,
     pulseTrigger: Int,
     onQuickAdd: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showPlusOneBadge: Boolean = true,
+    isTimerRunning: Boolean = false,
+    lastPlayedPulse: Int = 0,
+    returnPulse: Boolean = false,
+    onPulseConsumed: (Int) -> Unit = {},
+    onBlockedByTimer: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressProgressState = animateFloatAsState(
@@ -187,14 +196,18 @@ fun OrbitalTakeoffDial(
     // Master takeoff choreography [0f -> 1f], strictly read in draw/graphicsLayer phases
     val launchProgress = remember { Animatable(1f) }
     LaunchedEffect(pulseTrigger) {
-        if (pulseTrigger > 0) {
+        if (pulseTrigger > 0 && pulseTrigger != lastPlayedPulse && !isTimerRunning) {
+            onPulseConsumed(pulseTrigger)
+            if (returnPulse) {
+                delay(60L)
+            }
             launchProgress.snapTo(0f)
             launchProgress.animateTo(1f, animationSpec = tween(durationMillis = 1_120, easing = LinearEasing))
         }
     }
     // Only recomposes twice per launch (start and end)
-    val isLaunching by remember(pulseTrigger) {
-        derivedStateOf { pulseTrigger > 0 && launchProgress.value < 0.999f }
+    val isLaunching by remember(pulseTrigger, isTimerRunning) {
+        derivedStateOf { pulseTrigger > 0 && !isTimerRunning && launchProgress.value < 0.999f }
     }
 
     val infinite = rememberInfiniteTransition(label = "dial_ambient")
@@ -336,9 +349,14 @@ fun OrbitalTakeoffDial(
                             val launchSparkle = if (drawLaunching && drawT < 0.55f) {
                                 1f + sin((drawT / 0.55f) * PI).toFloat() * 0.45f
                             } else 1f
-                            val baseColor = if (star.isEmerald) secondary else primary
+                            val baseColor = if (extended.isDark) {
+                                if (star.isEmerald) secondary else primary
+                            } else {
+                                if (star.isEmerald) Color(0xFFE0F2FE) else Color.White
+                            }
                             val pos = Offset(size.width * star.xFrac, size.height * star.yFrac + drift)
-                            val a = (0.34f * twinkle * launchSparkle).coerceAtMost(0.9f)
+                            val baseAlpha = if (extended.isDark) 0.34f else 0.42f
+                            val a = (baseAlpha * twinkle * launchSparkle).coerceAtMost(0.9f)
                             if (star.isCross) {
                                 drawFourPointStar(
                                     path = starPath,
@@ -474,21 +492,30 @@ fun OrbitalTakeoffDial(
         )
 
         // 2. Center tactile launch button (all border/flash/recoil rendered in draw/graphicsLayer)
+        val tertiaryContainer = MaterialTheme.colorScheme.tertiaryContainer
         LaunchDialButton(
             isMutating = isMutating,
+            isTimerRunning = isTimerRunning,
             interactionSource = interactionSource,
             pressProgressState = pressProgressState,
             launchProgress = launchProgress,
             pulseTrigger = pulseTrigger,
             primary = primary,
             secondary = secondary,
+            tertiary = tertiary,
             primaryContainer = primaryContainer,
+            tertiaryContainer = tertiaryContainer,
             surface = surface,
             bright = bright,
             isDark = extended.isDark,
             onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onQuickAdd()
+                if (isTimerRunning) {
+                    view.performRejectHaptic()
+                    onBlockedByTimer()
+                } else {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onQuickAdd()
+                }
             }
         )
 
@@ -540,7 +567,7 @@ fun OrbitalTakeoffDial(
                                 planeHaloR = planeHaloR,
                                 thrusterBrush = thrusterBrush,
                                 thrusterR = thrusterR,
-                                badgeAuraBrush = badgeAuraBrush,
+                                badgeAuraBrush = if (showPlusOneBadge) badgeAuraBrush else null,
                                 badgeAuraR = badgeAuraR,
                                 upperPath = upperPath,
                                 lowerPath = lowerPath,
@@ -553,7 +580,7 @@ fun OrbitalTakeoffDial(
         }
 
         // 4. Floating glowing "+1" badge (pure graphicsLayer kinematics, 0 recompositions)
-        if (isLaunching) {
+        if (isLaunching && showPlusOneBadge) {
             Text(
                 text = "+1",
                 style = MonoMetricStyle.copy(fontSize = 28.sp, fontWeight = FontWeight.ExtraBold),
@@ -595,13 +622,16 @@ fun OrbitalTakeoffDial(
 @Composable
 private fun LaunchDialButton(
     isMutating: Boolean,
+    isTimerRunning: Boolean,
     interactionSource: MutableInteractionSource,
     pressProgressState: State<Float>,
     launchProgress: Animatable<Float, *>,
     pulseTrigger: Int,
     primary: Color,
     secondary: Color,
+    tertiary: Color,
     primaryContainer: Color,
+    tertiaryContainer: Color,
     surface: Color,
     bright: Color,
     isDark: Boolean,
@@ -624,8 +654,10 @@ private fun LaunchDialButton(
             .drawWithCache {
                 val r = size.minDimension / 2f
                 val center = Offset(r, r)
+                val accent = if (isTimerRunning) tertiary else primary
+                val accentContainer = if (isTimerRunning) tertiaryContainer else primaryContainer
                 val restingBrush = Brush.radialGradient(
-                    colors = listOf(primaryContainer, surface),
+                    colors = listOf(accentContainer.copy(alpha = if (isDark) 0.92f else 0.96f), surface.copy(alpha = if (isDark) 0.90f else 0.94f)),
                     center = Offset(r * 0.88f, r * 0.76f),
                     radius = (r * 1.18f).coerceAtLeast(1f)
                 )
@@ -638,7 +670,7 @@ private fun LaunchDialButton(
                     colors = listOf(
                         bright.copy(alpha = if (isDark) 0.34f else 0.72f),
                         Color.Transparent,
-                        primary.copy(alpha = if (isDark) 0.14f else 0.10f)
+                        accent.copy(alpha = if (isDark) 0.16f else 0.12f)
                     ),
                     start = Offset(0f, 0f),
                     end = Offset(size.width, size.height)
@@ -649,7 +681,7 @@ private fun LaunchDialButton(
                 onDrawBehind {
                     val press = pressProgressState.value
                     val t = launchProgress.value
-                    val flash = if (pulseTrigger > 0 && t < 0.38f) (1f - t / 0.38f).pow(1.4f) else 0f
+                    val flash = if (!isTimerRunning && pulseTrigger > 0 && t < 0.38f) (1f - t / 0.38f).pow(1.4f) else 0f
 
                     drawCircle(brush = restingBrush, radius = r, center = center)
                     val overlayAlpha = (flash * 0.9f + press * 0.32f).coerceIn(0f, 1f)
@@ -664,7 +696,7 @@ private fun LaunchDialButton(
                         style = innerRimStroke
                     )
                     // Outer crisp ring shifting emerald on launch / brightening on press
-                    val rimColor = lerp(primary.copy(alpha = 0.65f + press * 0.35f), secondary, flash * 0.9f)
+                    val rimColor = lerp(accent.copy(alpha = 0.65f + press * 0.35f), secondary, flash * 0.9f)
                     drawCircle(
                         color = rimColor,
                         radius = r - 1.dp.toPx(),
@@ -674,7 +706,7 @@ private fun LaunchDialButton(
                     // Tightening charge-up halo while pressing
                     if (press > 0.02f) {
                         drawCircle(
-                            color = primary.copy(alpha = press * 0.48f),
+                            color = accent.copy(alpha = press * 0.48f),
                             radius = r - (6f + (1f - press) * 14f).dp.toPx(),
                             center = center,
                             style = chargeStroke
@@ -685,7 +717,7 @@ private fun LaunchDialButton(
             .clickable(
                 enabled = !isMutating,
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true, color = primary),
+                indication = ripple(bounded = true, color = if (isTimerRunning) tertiary else primary),
                 onClick = onClick
             )
             .testTag("quick_add_button"),
@@ -696,14 +728,16 @@ private fun LaunchDialButton(
             modifier = Modifier.padding(top = 2.dp)
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.Send,
-                contentDescription = stringResource(R.string.counter_launch_action),
+                imageVector = if (isTimerRunning) AppIcons.Timer else Icons.AutoMirrored.Rounded.Send,
+                contentDescription = stringResource(
+                    if (isTimerRunning) R.string.counter_timer_locked_title else R.string.counter_launch_action
+                ),
                 modifier = Modifier
                     .size(38.dp)
                     .graphicsLayer {
                         val t = launchProgress.value
                         val press = pressProgressState.value
-                        val launching = pulseTrigger > 0 && t < 0.999f
+                        val launching = !isTimerRunning && pulseTrigger > 0 && t < 0.999f
                         val planeAlpha = when {
                             !launching -> 1f
                             t < 0.035f -> 1f - (t / 0.035f)
@@ -715,30 +749,34 @@ private fun LaunchDialButton(
                             1f - (1f - u).pow(3)
                         } else 1f
                         val returnShift = (1f - returnU) * 28.dp.toPx()
-                        val crouch = if (!launching) press * 4.5.dp.toPx() else 0f
+                        val crouch = if (!launching && !isTimerRunning) press * 4.5.dp.toPx() else 0f
                         alpha = planeAlpha
                         translationX = -returnShift - crouch
                         translationY = returnShift + crouch
-                        rotationZ = if (!launching) -press * 6f else 0f
+                        rotationZ = if (!launching && !isTimerRunning) -press * 6f else 0f
                         val s = (0.68f + 0.32f * returnU) * (1f - (if (!launching) press * 0.06f else 0f))
                         scaleX = s
                         scaleY = s
                     }
-                    .rotate(-35f),
-                tint = primary
+                    .rotate(if (isTimerRunning) 0f else -35f),
+                tint = if (isTimerRunning) tertiary else primary
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = stringResource(R.string.counter_launch_action),
+                text = stringResource(
+                    if (isTimerRunning) R.string.counter_timer_locked_title else R.string.counter_launch_action
+                ),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = stringResource(R.string.counter_launch_sub),
+                text = stringResource(
+                    if (isTimerRunning) R.string.counter_timer_locked_sub else R.string.counter_launch_sub
+                ),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (isTimerRunning) tertiary else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -781,7 +819,7 @@ private fun DrawScope.drawTakeoffChoreography(
     planeHaloR: Float,
     thrusterBrush: Brush,
     thrusterR: Float,
-    badgeAuraBrush: Brush,
+    badgeAuraBrush: Brush?,
     badgeAuraR: Float,
     upperPath: Path,
     lowerPath: Path,
@@ -805,16 +843,18 @@ private fun DrawScope.drawTakeoffChoreography(
     }
 
     // 2. Soft halo traveling with the floating "+1" badge
-    val badgeT = ((t - 0.05f) / 0.78f).coerceIn(0f, 1f)
-    if (badgeT > 0.01f && badgeT < 0.99f) {
-        val ba = when {
-            badgeT < 0.14f -> badgeT / 0.14f
-            badgeT > 0.62f -> (1f - (badgeT - 0.62f) / 0.38f).coerceIn(0f, 1f)
-            else -> 1f
-        }
-        val lift = (-12f - 88f * (1f - (1f - badgeT).pow(2.2f))).dp.toPx()
-        translate(size.width / 2f, size.height / 2f + lift) {
-            drawCircle(brush = badgeAuraBrush, radius = badgeAuraR, center = Offset.Zero, alpha = ba * 0.85f)
+    if (badgeAuraBrush != null) {
+        val badgeT = ((t - 0.05f) / 0.78f).coerceIn(0f, 1f)
+        if (badgeT > 0.01f && badgeT < 0.99f) {
+            val ba = when {
+                badgeT < 0.14f -> badgeT / 0.14f
+                badgeT > 0.62f -> (1f - (badgeT - 0.62f) / 0.38f).coerceIn(0f, 1f)
+                else -> 1f
+            }
+            val lift = (-12f - 88f * (1f - (1f - badgeT).pow(2.2f))).dp.toPx()
+            translate(size.width / 2f, size.height / 2f + lift) {
+                drawCircle(brush = badgeAuraBrush, radius = badgeAuraR, center = Offset.Zero, alpha = ba * 0.85f)
+            }
         }
     }
 

@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -20,6 +22,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +35,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,18 +69,27 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -99,18 +112,34 @@ import com.example.model.UiState
 import com.example.ui.components.AppIcons
 import com.example.ui.components.AvionicsCard
 import com.example.ui.components.BatchEditSheet
+import com.example.ui.components.DialogActionButton
+import com.example.ui.components.DialogActionColumn
+import com.example.ui.components.DialogActionStyle
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.EntryListItemCard
 import com.example.ui.components.ErrorStateCard
 import com.example.ui.components.FlightMotion
+import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.LoadingStateBox
+import com.example.ui.components.LocalBottomGlassBarInset
+import com.example.ui.components.LocalLiquidBackdrop
 import com.example.ui.components.TactileIconButton
+import com.example.ui.components.liquidGlass
 import com.example.ui.components.performConfirmHaptic
+import com.example.ui.components.performRejectHaptic
 import com.example.ui.components.performTapHaptic
 import com.example.ui.components.performTickHaptic
 import com.example.ui.components.pressScale
 import com.example.ui.theme.LocalFlightLogColors
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private const val SWIPE_DELETE_UNDO_WINDOW_MS = 3_800L
 
 private data class DayGroup(
     val dayKey: String,
@@ -153,7 +182,9 @@ fun HistoryScreen(
     onBatchDelete: (Set<String>, () -> Unit) -> Unit,
     onAddEntryClick: () -> Unit,
     onRetry: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isTimerRunning: Boolean = false,
+    onBlockedByTimer: () -> Unit = {}
 ) {
     when (entriesState) {
         is UiState.Loading -> LoadingStateBox(modifier)
@@ -200,6 +231,49 @@ fun HistoryScreen(
             var showBatchEditSheet by remember { mutableStateOf(false) }
             var showBatchDeleteDialog by remember { mutableStateOf(false) }
 
+            val coroutineScope = rememberCoroutineScope()
+            val pendingDeleteEntries = remember { mutableStateMapOf<String, FlightEntry>() }
+            val pendingDeleteJobs = remember { LinkedHashMap<String, Job>() }
+            val latestOnSwipeDelete by rememberUpdatedState(onSwipeDelete)
+
+            fun flushPendingDeletes() {
+                if (pendingDeleteJobs.isNotEmpty()) {
+                    pendingDeleteJobs.values.forEach { it.cancel() }
+                    pendingDeleteJobs.clear()
+                }
+                if (pendingDeleteEntries.isNotEmpty()) {
+                    val toCommit = pendingDeleteEntries.values.toList()
+                    pendingDeleteEntries.clear()
+                    toCommit.forEach { latestOnSwipeDelete(it) }
+                }
+            }
+
+            fun scheduleSwipeDelete(entry: FlightEntry) {
+                pendingDeleteJobs.remove(entry.id)?.cancel()
+                pendingDeleteEntries[entry.id] = entry
+                pendingDeleteJobs[entry.id] = coroutineScope.launch {
+                    delay(SWIPE_DELETE_UNDO_WINDOW_MS)
+                    pendingDeleteJobs.remove(entry.id)
+                    val target = pendingDeleteEntries.remove(entry.id)
+                    if (target != null) {
+                        latestOnSwipeDelete(target)
+                    }
+                }
+            }
+
+            fun undoSwipeDelete(entryId: String) {
+                pendingDeleteJobs.remove(entryId)?.cancel()
+                pendingDeleteEntries.remove(entryId)
+            }
+
+            DisposableEffect(Unit) {
+                onDispose { flushPendingDeletes() }
+            }
+
+            LaunchedEffect(selectionMode) {
+                if (selectionMode) flushPendingDeletes()
+            }
+
             BackHandler(enabled = selectionMode) {
                 selectionMode = false
                 selectedIds = emptySet()
@@ -207,14 +281,24 @@ fun HistoryScreen(
 
             LaunchedEffect(allEntries) {
                 if (allEntries.isEmpty()) {
+                    pendingDeleteJobs.values.forEach { it.cancel() }
+                    pendingDeleteJobs.clear()
+                    pendingDeleteEntries.clear()
                     if (selectionMode || selectedIds.isNotEmpty()) {
                         selectionMode = false
                         selectedIds = emptySet()
                     }
                     return@LaunchedEffect
                 }
+                val validIds = allEntries.mapTo(HashSet(allEntries.size)) { it.id }
+                if (pendingDeleteEntries.isNotEmpty()) {
+                    val stale = pendingDeleteEntries.keys.filter { it !in validIds }
+                    for (id in stale) {
+                        pendingDeleteJobs.remove(id)?.cancel()
+                        pendingDeleteEntries.remove(id)
+                    }
+                }
                 if (selectedIds.isNotEmpty()) {
-                    val validIds = allEntries.mapTo(HashSet(allEntries.size)) { it.id }
                     val pruned = selectedIds.filterTo(LinkedHashSet()) { it in validIds }
                     if (pruned.size != selectedIds.size) {
                         selectedIds = pruned
@@ -236,6 +320,20 @@ fun HistoryScreen(
             val todayLabel = stringResource(R.string.history_today)
             val yesterdayLabel = stringResource(R.string.history_yesterday)
 
+            val bottomBarInset = LocalBottomGlassBarInset.current
+            val isDark = LocalFlightLogColors.current.isDark
+            val chipIdleBg = if (isDark) {
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.44f)
+            } else {
+                Color.White.copy(alpha = 0.56f)
+            }
+            val outerBackdrop = LocalLiquidBackdrop.current
+            val listBackdrop = rememberLayerBackdrop()
+            val localOverlayBackdrop = if (outerBackdrop != null) {
+                rememberCombinedBackdrop(outerBackdrop, listBackdrop)
+            } else {
+                listBackdrop
+            }
             Box(
                 modifier = modifier.fillMaxSize(),
                 contentAlignment = Alignment.TopCenter
@@ -244,19 +342,23 @@ fun HistoryScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 680.dp)
+                        .layerBackdrop(listBackdrop)
                 ) {
                     AnimatedVisibility(
                         visible = selectionMode,
                         enter = expandVertically(tween(260, easing = FlightMotion.EmphasizedDecelerate)) + fadeIn(tween(220)),
                         exit = shrinkVertically(tween(200)) + fadeOut(tween(160))
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp)
+                                .liquidGlass(
+                                    shape = RoundedCornerShape(18.dp),
+                                    tier = LiquidGlassTier.CHIP,
+                                    tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.48f else 0.62f),
+                                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.44f)
+                                )
                                 .testTag("history_selection_bar")
                         ) {
                             Row(
@@ -318,7 +420,7 @@ fun HistoryScreen(
                             start = 20.dp,
                             end = 20.dp,
                             top = if (selectionMode) 8.dp else 12.dp,
-                            bottom = if (selectionMode) 100.dp else 88.dp
+                            bottom = (if (selectionMode) 100.dp else 88.dp) + bottomBarInset
                         ),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -345,7 +447,8 @@ fun HistoryScreen(
                                                 },
                                                 label = { Text(stringResource(filter.labelRes)) },
                                                 colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                    containerColor = chipIdleBg,
+                                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.68f else 0.80f),
                                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                                 ),
                                                 modifier = Modifier.testTag("history_range_${filter.name.lowercase()}")
@@ -372,7 +475,8 @@ fun HistoryScreen(
                                                 },
                                                 label = { Text(favLabel) },
                                                 colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                                    containerColor = chipIdleBg,
+                                                    selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isDark) 0.70f else 0.82f),
                                                     selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
                                                     selectedLeadingIconColor = MaterialTheme.colorScheme.tertiary
                                                 ),
@@ -395,7 +499,8 @@ fun HistoryScreen(
                                                 },
                                                 label = { Text(stringResource(R.string.history_calendar_toggle)) },
                                                 colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                    containerColor = chipIdleBg,
+                                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.70f else 0.82f),
                                                     selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                                     selectedLeadingIconColor = MaterialTheme.colorScheme.secondary
                                                 ),
@@ -528,7 +633,14 @@ fun HistoryScreen(
                                     title = stringResource(R.string.history_empty_title),
                                     subtitle = stringResource(R.string.history_empty_subtitle),
                                     actionLabel = stringResource(R.string.counter_detailed_add),
-                                    onActionClick = onAddEntryClick
+                                    onActionClick = {
+                                        if (isTimerRunning) {
+                                            view.performRejectHaptic()
+                                            onBlockedByTimer()
+                                        } else {
+                                            onAddEntryClick()
+                                        }
+                                    }
                                 )
                             }
                         } else if (groups.isEmpty()) {
@@ -578,8 +690,9 @@ fun HistoryScreen(
                                             shape = RoundedCornerShape(999.dp),
                                             color = MaterialTheme.colorScheme.surfaceVariant
                                         ) {
+                                            val activeDayCount = group.entries.count { it.id !in pendingDeleteEntries }
                                             Text(
-                                                text = stringResource(R.string.history_day_count, group.entries.size),
+                                                text = stringResource(R.string.history_day_count, activeDayCount),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
@@ -605,18 +718,26 @@ fun HistoryScreen(
                                             modifier = Modifier.animateItem()
                                         )
                                     } else {
+                                        val isPendingDelete = entry.id in pendingDeleteEntries
                                         SwipeableEntryRow(
                                             entry = entry,
                                             intervalMillis = intervalMap[entry.id],
                                             isMutating = isMutating,
-                                            onClick = { onEntryClick(entry.id) },
+                                            isPendingDelete = isPendingDelete,
+                                            onClick = { if (!isPendingDelete) onEntryClick(entry.id) },
                                             onLongClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                selectionMode = true
-                                                selectedIds = setOf(entry.id)
+                                                if (!isPendingDelete) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    flushPendingDeletes()
+                                                    selectionMode = true
+                                                    selectedIds = setOf(entry.id)
+                                                }
                                             },
-                                            onToggleFavorite = onToggleFavorite,
-                                            onSwipeDelete = onSwipeDelete,
+                                            onToggleFavorite = { id ->
+                                                if (id !in pendingDeleteEntries) onToggleFavorite(id)
+                                            },
+                                            onScheduleDelete = ::scheduleSwipeDelete,
+                                            onUndoDelete = ::undoSwipeDelete,
                                             modifier = Modifier.animateItem()
                                         )
                                     }
@@ -655,16 +776,24 @@ fun HistoryScreen(
                         scaleOut(tween(150), targetScale = 0.94f),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = 16.dp,
+                            bottom = 16.dp + bottomBarInset
+                        )
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, LocalFlightLogColors.current.hairlineBorder),
-                        shadowElevation = 8.dp,
+                    val dockShape = remember { RoundedCornerShape(24.dp) }
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 520.dp)
+                            .liquidGlass(
+                                shape = dockShape,
+                                tier = LiquidGlassTier.BAR,
+                                backdropOverride = localOverlayBackdrop
+                            )
+                            .clip(dockShape)
                             .testTag("history_batch_dock")
                     ) {
                         Row(
@@ -735,32 +864,67 @@ fun HistoryScreen(
                     }
                 }
 
-                // Quick add FAB (hidden while batch selection dock is active)
+                // Quick add liquid glass FAB (hidden while batch selection dock is active)
                 AnimatedVisibility(
                     visible = !selectionMode,
                     enter = scaleIn(FlightMotion.bouncySpring(), initialScale = 0.72f) + fadeIn(tween(200)),
                     exit = scaleOut(tween(150), targetScale = 0.72f) + fadeOut(tween(140)),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(20.dp)
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = 20.dp,
+                            bottom = 20.dp + bottomBarInset
+                        )
                 ) {
                     val fabInteraction = remember { MutableInteractionSource() }
-                    FloatingActionButton(
+                    val fabShape = remember { RoundedCornerShape(20.dp) }
+                    LiquidGlassButton(
                         onClick = {
-                            view.performTapHaptic()
-                            onAddEntryClick()
+                            if (isTimerRunning) {
+                                view.performRejectHaptic()
+                                onBlockedByTimer()
+                            } else {
+                                view.performTapHaptic()
+                                onAddEntryClick()
+                            }
                         },
                         interactionSource = fabInteraction,
                         modifier = Modifier
-                            .pressScale(fabInteraction, pressedScale = 0.92f)
+                            .size(58.dp)
                             .testTag("history_add_fab"),
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        shape = RoundedCornerShape(18.dp)
+                        shape = fabShape,
+                        tier = LiquidGlassTier.FAB,
+                        tint = if (isTimerRunning) {
+                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.80f)
+                        } else {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
+                        },
+                        contentColor = if (isTimerRunning) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimary
+                        },
+                        borderColor = if (isTimerRunning) {
+                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.80f)
+                        } else {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)
+                        },
+                        rippleColor = if (isTimerRunning) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.onPrimary
+                        },
+                        pressedScale = 0.90f,
+                        backdropOverride = localOverlayBackdrop
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.cd_add_entry)
+                            imageVector = if (isTimerRunning) AppIcons.Timer else Icons.Rounded.Add,
+                            contentDescription = stringResource(
+                                if (isTimerRunning) R.string.counter_timer_locked_title else R.string.cd_add_entry
+                            ),
+                            modifier = Modifier.size(26.dp)
                         )
                     }
                 }
@@ -784,42 +948,43 @@ fun HistoryScreen(
             if (showBatchDeleteDialog && selectedIds.isNotEmpty()) {
                 AlertDialog(
                     onDismissRequest = { if (!isMutating) showBatchDeleteDialog = false },
+                    shape = RoundedCornerShape(26.dp),
                     title = {
-                        Text(text = stringResource(R.string.history_batch_delete_title, selectedIds.size))
+                        Text(
+                            text = stringResource(R.string.history_batch_delete_title, selectedIds.size),
+                            fontWeight = FontWeight.Bold
+                        )
                     },
                     text = {
                         Text(text = stringResource(R.string.history_batch_delete_message))
                     },
                     confirmButton = {
-                        TextButton(
-                            onClick = {
-                                view.performConfirmHaptic()
-                                onBatchDelete(selectedIds) {
-                                    showBatchDeleteDialog = false
-                                    selectionMode = false
-                                    selectedIds = emptySet()
-                                }
-                            },
-                            enabled = !isMutating,
-                            modifier = Modifier.testTag("history_batch_delete_confirm")
-                        ) {
-                            Text(
+                        DialogActionColumn {
+                            DialogActionButton(
                                 text = stringResource(R.string.history_batch_delete),
-                                color = MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.SemiBold
+                                onClick = {
+                                    view.performConfirmHaptic()
+                                    onBatchDelete(selectedIds) {
+                                        showBatchDeleteDialog = false
+                                        selectionMode = false
+                                        selectedIds = emptySet()
+                                    }
+                                },
+                                style = DialogActionStyle.DESTRUCTIVE,
+                                enabled = !isMutating,
+                                isLoading = isMutating,
+                                testTag = "history_batch_delete_confirm"
                             )
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(
-                            onClick = {
-                                view.performTapHaptic()
-                                showBatchDeleteDialog = false
-                            },
-                            enabled = !isMutating,
-                            modifier = Modifier.testTag("history_batch_delete_cancel")
-                        ) {
-                            Text(text = stringResource(R.string.detail_cancel))
+                            DialogActionButton(
+                                text = stringResource(R.string.detail_cancel),
+                                onClick = {
+                                    view.performTapHaptic()
+                                    showBatchDeleteDialog = false
+                                },
+                                style = DialogActionStyle.OUTLINED,
+                                enabled = !isMutating,
+                                testTag = "history_batch_delete_cancel"
+                            )
                         }
                     }
                 )
@@ -834,49 +999,64 @@ private fun SwipeableEntryRow(
     entry: FlightEntry,
     intervalMillis: Long?,
     isMutating: Boolean,
+    isPendingDelete: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onSwipeDelete: (FlightEntry) -> Unit,
+    onScheduleDelete: (FlightEntry) -> Unit,
+    onUndoDelete: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
+    val isDark = LocalFlightLogColors.current.isDark
     val currentEntry by rememberUpdatedState(entry)
     val currentIsMutating by rememberUpdatedState(isMutating)
+    val currentIsPendingDelete by rememberUpdatedState(isPendingDelete)
     val currentOnToggleFavorite by rememberUpdatedState(onToggleFavorite)
-    val currentOnSwipeDelete by rememberUpdatedState(onSwipeDelete)
+    val currentOnScheduleDelete by rememberUpdatedState(onScheduleDelete)
+    val currentOnUndoDelete by rememberUpdatedState(onUndoDelete)
 
     val dismissState = rememberSwipeToDismissBoxState(
+        initialValue = if (isPendingDelete) SwipeToDismissBoxValue.EndToStart else SwipeToDismissBoxValue.Settled,
         confirmValueChange = { target ->
-            if (currentIsMutating) return@rememberSwipeToDismissBoxState false
             when (target) {
                 SwipeToDismissBoxValue.StartToEnd -> {
+                    if (currentIsMutating || currentIsPendingDelete) return@rememberSwipeToDismissBoxState false
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     currentOnToggleFavorite(currentEntry.id)
                     false
                 }
                 SwipeToDismissBoxValue.EndToStart -> {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    currentOnSwipeDelete(currentEntry)
+                    if (currentIsMutating) return@rememberSwipeToDismissBoxState false
+                    if (!currentIsPendingDelete) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        currentOnScheduleDelete(currentEntry)
+                    }
                     true
                 }
-                SwipeToDismissBoxValue.Settled -> true
+                SwipeToDismissBoxValue.Settled -> {
+                    if (currentIsPendingDelete) {
+                        currentOnUndoDelete(currentEntry.id)
+                    }
+                    true
+                }
             }
         },
         positionalThreshold = { it * 0.40f }
     )
 
-    // Safety reset if a delete fails and the card remains in the list
-    LaunchedEffect(dismissState.currentValue) {
-        if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart) {
-            delay(350L)
+    // Smoothly slide the card back in whenever the user taps Undo
+    LaunchedEffect(isPendingDelete) {
+        if (!isPendingDelete && dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
             dismissState.reset()
         }
     }
 
     val crossedThreshold by remember(dismissState) {
         derivedStateOf {
-            dismissState.dismissDirection != SwipeToDismissBoxValue.Settled &&
+            !currentIsPendingDelete &&
+                dismissState.dismissDirection != SwipeToDismissBoxValue.Settled &&
                 dismissState.targetValue != SwipeToDismissBoxValue.Settled
         }
     }
@@ -886,120 +1066,336 @@ private fun SwipeableEntryRow(
         }
     }
 
-    SwipeToDismissBox(
-        state = dismissState,
-        modifier = modifier.fillMaxWidth(),
-        enableDismissFromStartToEnd = !isMutating,
-        enableDismissFromEndToStart = !isMutating,
-        backgroundContent = {
-            val direction = dismissState.dismissDirection
-            val isDragging = direction != SwipeToDismissBoxValue.Settled
-            val rawProgress = if (!isDragging) 0f else dismissState.progress
-            val progress = if (
-                rawProgress >= 0.999f &&
-                dismissState.currentValue == SwipeToDismissBoxValue.Settled &&
-                dismissState.targetValue == SwipeToDismissBoxValue.Settled
-            ) 0f else rawProgress.coerceIn(0f, 1f)
-            val iconScaleState = animateFloatAsState(
-                targetValue = when {
-                    crossedThreshold -> 1.24f
-                    isDragging -> 1.0f
-                    else -> 0.84f
-                },
-                animationSpec = FlightMotion.bouncySpring(),
-                label = "swipe_icon_scale"
-            )
-            val visual = when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> SwipeVisual(
-                    bg = MaterialTheme.colorScheme.tertiaryContainer,
-                    fg = MaterialTheme.colorScheme.onTertiaryContainer,
-                    alignment = Alignment.CenterStart,
-                    icon = if (entry.isFavorite) AppIcons.StarOutline else AppIcons.Star,
-                    label = stringResource(
-                        if (entry.isFavorite) R.string.history_swipe_unfavorite
-                        else R.string.history_swipe_favorite
+    val cardAlpha by animateFloatAsState(
+        targetValue = if (isPendingDelete) 0f else 1f,
+        animationSpec = tween(durationMillis = if (isPendingDelete) 170 else 200),
+        label = "swipe_card_alpha"
+    )
+    val rowShape = remember { RoundedCornerShape(18.dp) }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        SwipeToDismissBox(
+            state = dismissState,
+            modifier = Modifier.fillMaxWidth(),
+            enableDismissFromStartToEnd = !isMutating && !isPendingDelete,
+            enableDismissFromEndToStart = !isMutating || isPendingDelete,
+            backgroundContent = {
+                val direction = dismissState.dismissDirection
+                val isDragging = !isPendingDelete && direction != SwipeToDismissBoxValue.Settled
+                val rawProgress = if (!isDragging) 0f else dismissState.progress
+                val progress = if (
+                    rawProgress >= 0.999f &&
+                    dismissState.currentValue == SwipeToDismissBoxValue.Settled &&
+                    dismissState.targetValue == SwipeToDismissBoxValue.Settled
+                ) 0f else rawProgress.coerceIn(0f, 1f)
+                val iconScaleState = animateFloatAsState(
+                    targetValue = when {
+                        crossedThreshold -> 1.24f
+                        isDragging -> 1.0f
+                        else -> 0.84f
+                    },
+                    animationSpec = FlightMotion.bouncySpring(),
+                    label = "swipe_icon_scale"
+                )
+                val visual = when {
+                    isPendingDelete -> SwipeVisual(
+                        bg = Color.Transparent,
+                        fg = Color.Transparent,
+                        alignment = Alignment.Center,
+                        icon = null,
+                        label = ""
                     )
-                )
-                SwipeToDismissBoxValue.EndToStart -> SwipeVisual(
-                    bg = MaterialTheme.colorScheme.errorContainer,
-                    fg = MaterialTheme.colorScheme.onErrorContainer,
-                    alignment = Alignment.CenterEnd,
-                    icon = AppIcons.DeleteOutline,
-                    label = stringResource(R.string.history_swipe_delete)
-                )
-                SwipeToDismissBoxValue.Settled -> SwipeVisual(
-                    bg = Color.Transparent,
-                    fg = Color.Transparent,
-                    alignment = Alignment.Center,
-                    icon = null,
-                    label = ""
-                )
-            }
-            val bgAlpha = if (isDragging) (0.38f + progress * 0.62f).coerceIn(0f, 1f) else 0f
-            val bgBrush = when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> Brush.horizontalGradient(
-                    listOf(visual.bg.copy(alpha = bgAlpha), visual.bg.copy(alpha = bgAlpha * 0.35f))
-                )
-                SwipeToDismissBoxValue.EndToStart -> Brush.horizontalGradient(
-                    listOf(visual.bg.copy(alpha = bgAlpha * 0.35f), visual.bg.copy(alpha = bgAlpha))
-                )
-                SwipeToDismissBoxValue.Settled -> null
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(18.dp))
-                    .then(if (bgBrush != null) Modifier.background(bgBrush) else Modifier)
-                    .padding(horizontal = 20.dp),
-                contentAlignment = visual.alignment
-            ) {
-                if (visual.icon != null) {
-                    val contentAlpha = (0.45f + progress * 0.55f).coerceIn(0f, 1f)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.graphicsLayer { alpha = contentAlpha }
-                    ) {
-                        if (direction == SwipeToDismissBoxValue.EndToStart) {
-                            Text(
-                                text = visual.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = visual.fg
-                            )
-                        }
-                        Icon(
-                            imageVector = visual.icon,
-                            contentDescription = visual.label,
-                            tint = visual.fg,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .graphicsLayer {
-                                    val s = iconScaleState.value
-                                    scaleX = s
-                                    scaleY = s
-                                }
+                    direction == SwipeToDismissBoxValue.StartToEnd -> SwipeVisual(
+                        bg = MaterialTheme.colorScheme.tertiaryContainer,
+                        fg = MaterialTheme.colorScheme.onTertiaryContainer,
+                        alignment = Alignment.CenterStart,
+                        icon = if (entry.isFavorite) AppIcons.StarOutline else AppIcons.Star,
+                        label = stringResource(
+                            if (entry.isFavorite) R.string.history_swipe_unfavorite
+                            else R.string.history_swipe_favorite
                         )
-                        if (direction == SwipeToDismissBoxValue.StartToEnd) {
-                            Text(
-                                text = visual.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = visual.fg
+                    )
+                    direction == SwipeToDismissBoxValue.EndToStart -> SwipeVisual(
+                        bg = MaterialTheme.colorScheme.errorContainer,
+                        fg = MaterialTheme.colorScheme.onErrorContainer,
+                        alignment = Alignment.CenterEnd,
+                        icon = AppIcons.DeleteOutline,
+                        label = stringResource(R.string.history_swipe_delete)
+                    )
+                    else -> SwipeVisual(
+                        bg = Color.Transparent,
+                        fg = Color.Transparent,
+                        alignment = Alignment.Center,
+                        icon = null,
+                        label = ""
+                    )
+                }
+                val bgAlpha = if (isDragging) (0.38f + progress * 0.62f).coerceIn(0f, 1f) else 0f
+                val bgBrush = when {
+                    isPendingDelete -> null
+                    direction == SwipeToDismissBoxValue.StartToEnd -> Brush.horizontalGradient(
+                        listOf(visual.bg.copy(alpha = bgAlpha), visual.bg.copy(alpha = bgAlpha * 0.35f))
+                    )
+                    direction == SwipeToDismissBoxValue.EndToStart -> Brush.horizontalGradient(
+                        listOf(visual.bg.copy(alpha = bgAlpha * 0.35f), visual.bg.copy(alpha = bgAlpha))
+                    )
+                    else -> null
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(rowShape)
+                        .then(if (bgBrush != null) Modifier.background(bgBrush) else Modifier)
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = visual.alignment
+                ) {
+                    if (visual.icon != null) {
+                        val contentAlpha = (0.45f + progress * 0.55f).coerceIn(0f, 1f)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.graphicsLayer { alpha = contentAlpha }
+                        ) {
+                            if (direction == SwipeToDismissBoxValue.EndToStart) {
+                                Text(
+                                    text = visual.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = visual.fg
+                                )
+                            }
+                            Icon(
+                                imageVector = visual.icon,
+                                contentDescription = visual.label,
+                                tint = visual.fg,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer {
+                                        val s = iconScaleState.value
+                                        scaleX = s
+                                        scaleY = s
+                                    }
                             )
+                            if (direction == SwipeToDismissBoxValue.StartToEnd) {
+                                Text(
+                                    text = visual.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = visual.fg
+                                )
+                            }
                         }
                     }
                 }
             }
+        ) {
+            Box(modifier = Modifier.graphicsLayer { alpha = cardAlpha }) {
+                EntryListItemCard(
+                    entry = entry,
+                    intervalMillis = intervalMillis,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                    onToggleFavorite = { currentOnToggleFavorite(entry.id) }
+                )
+            }
         }
+
+        // Inline held-open undo slot preserving exact row height until countdown commits deletion
+        AnimatedVisibility(
+            visible = isPendingDelete,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(130)),
+            modifier = Modifier.matchParentSize()
+        ) {
+            PendingDeleteUndoSlot(
+                entryId = entry.id,
+                shape = rowShape,
+                isDark = isDark,
+                onUndo = {
+                    view.performConfirmHaptic()
+                    currentOnUndoDelete(entry.id)
+                }
+            )
+        }
+    }
+}
+
+private val deleteParticleSeeds = arrayOf(
+    floatArrayOf(0.84f, 0.30f, -0.18f, -0.26f, 2.8f),
+    floatArrayOf(0.76f, 0.62f, -0.24f, 0.20f, 2.3f),
+    floatArrayOf(0.68f, 0.24f, -0.28f, -0.18f, 3.1f),
+    floatArrayOf(0.58f, 0.72f, -0.22f, 0.24f, 2.2f),
+    floatArrayOf(0.50f, 0.42f, -0.32f, -0.10f, 2.7f),
+    floatArrayOf(0.42f, 0.66f, -0.26f, 0.16f, 2.0f),
+    floatArrayOf(0.34f, 0.28f, -0.30f, -0.22f, 2.5f),
+    floatArrayOf(0.24f, 0.56f, -0.28f, 0.14f, 2.1f),
+    floatArrayOf(0.88f, 0.52f, -0.14f, 0.18f, 2.4f),
+    floatArrayOf(0.64f, 0.48f, -0.20f, -0.24f, 1.9f)
+)
+
+@Composable
+private fun PendingDeleteUndoSlot(
+    entryId: String,
+    shape: RoundedCornerShape,
+    isDark: Boolean,
+    onUndo: () -> Unit
+) {
+    val countdown = remember(entryId) { Animatable(1f) }
+    val burstProgress = remember(entryId) { Animatable(0f) }
+    val iconIntro = remember(entryId) { Animatable(0f) }
+
+    LaunchedEffect(entryId) {
+        launch {
+            burstProgress.snapTo(0f)
+            burstProgress.animateTo(1f, tween(durationMillis = 440, easing = FlightMotion.EmphasizedDecelerate))
+        }
+        launch {
+            iconIntro.snapTo(0f)
+            iconIntro.animateTo(1f, FlightMotion.bouncySpring())
+        }
+        countdown.snapTo(1f)
+        countdown.animateTo(0f, tween(durationMillis = SWIPE_DELETE_UNDO_WINDOW_MS.toInt(), easing = LinearEasing))
+    }
+
+    val errorColor = MaterialTheme.colorScheme.error
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val slotBg = if (isDark) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.46f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+    }
+    val slotBorder = errorColor.copy(alpha = if (isDark) 0.34f else 0.26f)
+    val trackColor = primaryColor.copy(alpha = if (isDark) 0.20f else 0.16f)
+    val mutedColor = LocalFlightLogColors.current.mutedText
+    val slotInteraction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(shape)
+            .background(slotBg)
+            .border(1.dp, slotBorder, shape)
+            .clickable(interactionSource = slotInteraction, indication = null) { }
+            .drawWithContent {
+                drawContent()
+                // Bottom shrinking countdown hairline
+                val frac = countdown.value.coerceIn(0f, 1f)
+                val barW = size.width * frac
+                if (barW > 0.5f) {
+                    val barH = 2.5.dp.toPx()
+                    drawRect(
+                        color = errorColor.copy(alpha = 0.58f),
+                        topLeft = Offset(0f, size.height - barH),
+                        size = Size(barW, barH)
+                    )
+                }
+                // Brief leftward dissolution sparks as the card exits
+                val bp = burstProgress.value
+                if (bp < 0.999f) {
+                    val alpha = (1f - bp) * (1f - bp) * 0.75f
+                    val baseR = (1f - bp * 0.55f)
+                    for (i in deleteParticleSeeds.indices) {
+                        val s = deleteParticleSeeds[i]
+                        val x = size.width * (s[0] + s[2] * bp)
+                        val y = size.height * (s[1] + s[3] * bp)
+                        val color = if (i % 3 == 0) primaryColor else errorColor
+                        drawCircle(
+                            color = color.copy(alpha = alpha),
+                            radius = (s[4] * baseR).dp.toPx(),
+                            center = Offset(x, y)
+                        )
+                    }
+                }
+            }
     ) {
-        EntryListItemCard(
-            entry = entry,
-            intervalMillis = intervalMillis,
-            onClick = onClick,
-            onLongClick = onLongClick,
-            onToggleFavorite = { currentOnToggleFavorite(entry.id) }
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 18.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(errorColor.copy(alpha = 0.72f))
+                )
+                Text(
+                    text = stringResource(R.string.history_pending_deleted_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = mutedColor
+                )
+            }
+
+            // Undo control anchored in the exact spot where the swipe-delete icon appeared
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onUndo)
+                    .padding(horizontal = 10.dp)
+                    .testTag("history_undo_delete_$entryId")
+            ) {
+                Text(
+                    text = stringResource(R.string.history_undo_delete_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = primaryColor
+                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .drawBehind {
+                            val strokeW = 2.4.dp.toPx()
+                            val inset = strokeW / 2f
+                            val arcSize = Size(size.width - strokeW, size.height - strokeW)
+                            val topLeft = Offset(inset, inset)
+                            drawArc(
+                                color = trackColor,
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokeW)
+                            )
+                            drawArc(
+                                color = primaryColor,
+                                startAngle = -90f,
+                                sweepAngle = 360f * countdown.value.coerceIn(0f, 1f),
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Undo,
+                        contentDescription = stringResource(R.string.history_undo_delete_cd),
+                        tint = primaryColor,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer {
+                                val t = iconIntro.value
+                                val s = 0.55f + 0.45f * t
+                                scaleX = s
+                                scaleY = s
+                                rotationZ = (1f - t) * 140f
+                            }
+                    )
+                }
+            }
+        }
     }
 }
 

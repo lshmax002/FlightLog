@@ -18,11 +18,10 @@ data class FlightEntry(
     val note: String? = null,
     val isFavorite: Boolean = false
 ) {
+    val moodTags: Set<MoodTag> = MoodTag.parseMultiple(mood)
+
     val moodTag: MoodTag?
         get() = moodTags.firstOrNull()
-
-    val moodTags: Set<MoodTag>
-        get() = MoodTag.parseMultiple(mood)
 }
 
 enum class MoodTag(
@@ -46,16 +45,34 @@ enum class MoodTag(
         }
 
     companion object {
+        private val BY_NAME: Map<String, MoodTag> = entries.associateBy { it.name }
+
         fun fromRaw(raw: String?): MoodTag? {
             if (raw.isNullOrBlank()) return null
-            return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
+            val trimmed = raw.trim()
+            return BY_NAME[trimmed] ?: BY_NAME[trimmed.uppercase()]
         }
 
         fun parseMultiple(raw: String?): Set<MoodTag> {
             if (raw.isNullOrBlank()) return emptySet()
-            return raw.split(",")
-                .mapNotNull { name -> entries.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) } }
-                .toSet()
+            if (',' !in raw) {
+                return fromRaw(raw)?.let(::setOf) ?: emptySet()
+            }
+            val result = LinkedHashSet<MoodTag>(4)
+            var start = 0
+            while (start <= raw.length) {
+                val comma = raw.indexOf(',', start)
+                val end = if (comma == -1) raw.length else comma
+                if (end > start) {
+                    val token = raw.substring(start, end).trim()
+                    if (token.isNotEmpty()) {
+                        (BY_NAME[token] ?: BY_NAME[token.uppercase()])?.let(result::add)
+                    }
+                }
+                if (comma == -1) break
+                start = comma + 1
+            }
+            return if (result.isEmpty()) emptySet() else result
         }
 
         fun toRaw(tags: Set<MoodTag>): String? {
@@ -72,7 +89,7 @@ enum class ThemeMode {
 
     companion object {
         fun fromRaw(raw: String?): ThemeMode =
-            entries.firstOrNull { it.name == raw } ?: DARK
+            entries.firstOrNull { it.name == raw } ?: SYSTEM
     }
 }
 
@@ -142,7 +159,7 @@ enum class DurationReferenceGroup(
 @Immutable
 data class UserPreferences(
     val loaded: Boolean = false,
-    val themeMode: ThemeMode = ThemeMode.DARK,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val weeklyGoal: Int = 0, // 0 = unset
     val quietGoalDays: Int = 0, // 0 = unset
     val screenSecure: Boolean = true, // Default ON to block screenshots & recents preview

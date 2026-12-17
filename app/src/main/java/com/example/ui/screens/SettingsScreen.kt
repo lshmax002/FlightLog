@@ -70,6 +70,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.example.ui.components.AppIcons
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -110,9 +111,17 @@ import com.example.model.EntryConstraints
 import com.example.model.ThemeMode
 import com.example.model.UserPreferences
 import com.example.ui.components.AvionicsCard
+import com.example.ui.components.DialogActionButton
+import com.example.ui.components.DialogActionColumn
+import com.example.ui.components.DialogActionStyle
 import com.example.ui.components.FlightMotion
+import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassTier
+import com.example.ui.components.LocalLiquidBackdrop
 import com.example.ui.components.PinPadContent
 import com.example.ui.components.TactileIconButton
+import com.example.ui.components.UnsavedChangesDialog
+import com.example.ui.components.liquidGlass
 import com.example.ui.components.performConfirmHaptic
 import com.example.ui.components.performRejectHaptic
 import com.example.ui.components.performTapHaptic
@@ -155,9 +164,9 @@ private fun widgetLabelResFor(size: WidgetSize): Int = when (size) {
 }
 
 private val THEME_MODE_OPTIONS = listOf(
+    ThemeMode.SYSTEM to R.string.settings_theme_system,
     ThemeMode.DARK to R.string.settings_theme_dark,
-    ThemeMode.LIGHT to R.string.settings_theme_light,
-    ThemeMode.SYSTEM to R.string.settings_theme_system
+    ThemeMode.LIGHT to R.string.settings_theme_light
 )
 
 private enum class PinDialogMode {
@@ -249,7 +258,7 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color.Transparent)
             .statusBarsPadding()
             .navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -458,7 +467,8 @@ fun SettingsScreen(
                                     pair.forEach { (size, labelRes) ->
                                         val label = stringResource(labelRes)
                                         val interactionSource = remember { MutableInteractionSource() }
-                                        Surface(
+                                        val isDark = LocalFlightLogColors.current.isDark
+                                        LiquidGlassButton(
                                             onClick = {
                                                 view.performTapHaptic()
                                                 pinCheckJob?.cancel()
@@ -498,11 +508,11 @@ fun SettingsScreen(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
-                                                .pressScale(interactionSource)
                                                 .testTag("pin_widget_${size.name.lowercase()}"),
                                             shape = RoundedCornerShape(14.dp),
-                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                                            tier = LiquidGlassTier.BUTTON,
+                                            tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.38f else 0.50f),
+                                            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.36f)
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -780,32 +790,35 @@ fun SettingsScreen(
     if (showClearAllDialog) {
         AlertDialog(
             onDismissRequest = { showClearAllDialog = false },
-            title = { Text(stringResource(R.string.settings_clear_all_title)) },
+            shape = RoundedCornerShape(26.dp),
+            title = {
+                Text(
+                    text = stringResource(R.string.settings_clear_all_title),
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = { Text(stringResource(R.string.settings_clear_all_message)) },
             confirmButton = {
-                Button(
-                    onClick = {
-                        view.performConfirmHaptic()
-                        showClearAllDialog = false
-                        onClearAllEntries()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ),
-                    modifier = Modifier.testTag("confirm_clear_all_button")
-                ) {
-                    Text(stringResource(R.string.settings_clear_all_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        view.performTapHaptic()
-                        showClearAllDialog = false
-                    }
-                ) {
-                    Text(stringResource(R.string.detail_cancel))
+                DialogActionColumn {
+                    DialogActionButton(
+                        text = stringResource(R.string.settings_clear_all_confirm),
+                        onClick = {
+                            view.performConfirmHaptic()
+                            showClearAllDialog = false
+                            onClearAllEntries()
+                        },
+                        style = DialogActionStyle.DESTRUCTIVE,
+                        testTag = "confirm_clear_all_button"
+                    )
+                    DialogActionButton(
+                        text = stringResource(R.string.detail_cancel),
+                        onClick = {
+                            view.performTapHaptic()
+                            showClearAllDialog = false
+                        },
+                        style = DialogActionStyle.OUTLINED,
+                        testTag = "cancel_clear_all_button"
+                    )
                 }
             }
         )
@@ -1076,15 +1089,19 @@ private fun PinManageDialog(
         onDismissRequest = { if (!isSuccess && !isVerifying) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
+        // Dialog runs in a separate window; use null backdrop so keys & card render optical frosted glass safely
+        CompositionLocalProvider(LocalLiquidBackdrop provides null) {
+        val dialogShape = remember { RoundedCornerShape(30.dp) }
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 396.dp)
-                .padding(horizontal = 20.dp, vertical = 24.dp),
-            shape = RoundedCornerShape(30.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, LocalFlightLogColors.current.hairlineBorder),
-            tonalElevation = 6.dp
+                .padding(horizontal = 20.dp, vertical = 24.dp)
+                .liquidGlass(
+                    shape = dialogShape,
+                    tier = LiquidGlassTier.BAR
+                )
+                .clip(dialogShape)
         ) {
             Column(
                 modifier = Modifier
@@ -1166,6 +1183,7 @@ private fun PinManageDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -1178,6 +1196,7 @@ private fun WidgetPinGuideDialog(
     val view = LocalView.current
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(26.dp),
         icon = {
             Icon(
                 imageVector = AppIcons.Widgets,
@@ -1190,7 +1209,8 @@ private fun WidgetPinGuideDialog(
                 text = stringResource(
                     if (isVivo) R.string.settings_widget_guide_title_vivo
                     else R.string.settings_widget_guide_title_generic
-                )
+                ),
+                fontWeight = FontWeight.Bold
             )
         },
         text = {
@@ -1234,42 +1254,40 @@ private fun WidgetPinGuideDialog(
             }
         },
         confirmButton = {
-            if (isVivo) {
-                Button(
-                    onClick = {
-                        view.performTapHaptic()
-                        onDismiss()
-                        onOpenSettings()
-                    },
-                    modifier = Modifier.testTag("widget_guide_open_settings")
-                ) {
-                    Text(stringResource(R.string.settings_widget_guide_open_settings))
-                }
-            } else {
-                Button(
-                    onClick = {
-                        view.performTapHaptic()
-                        onDismiss()
-                    },
-                    modifier = Modifier.testTag("widget_guide_got_it")
-                ) {
-                    Text(stringResource(R.string.settings_widget_guide_got_it))
-                }
-            }
-        },
-        dismissButton = if (isVivo) {
-            {
-                TextButton(
-                    onClick = {
-                        view.performTapHaptic()
-                        onDismiss()
-                    },
-                    modifier = Modifier.testTag("widget_guide_got_it")
-                ) {
-                    Text(stringResource(R.string.settings_widget_guide_got_it))
+            DialogActionColumn {
+                if (isVivo) {
+                    DialogActionButton(
+                        text = stringResource(R.string.settings_widget_guide_open_settings),
+                        onClick = {
+                            view.performTapHaptic()
+                            onDismiss()
+                            onOpenSettings()
+                        },
+                        style = DialogActionStyle.PRIMARY,
+                        testTag = "widget_guide_open_settings"
+                    )
+                    DialogActionButton(
+                        text = stringResource(R.string.settings_widget_guide_got_it),
+                        onClick = {
+                            view.performTapHaptic()
+                            onDismiss()
+                        },
+                        style = DialogActionStyle.OUTLINED,
+                        testTag = "widget_guide_got_it"
+                    )
+                } else {
+                    DialogActionButton(
+                        text = stringResource(R.string.settings_widget_guide_got_it),
+                        onClick = {
+                            view.performTapHaptic()
+                            onDismiss()
+                        },
+                        style = DialogActionStyle.PRIMARY,
+                        testTag = "widget_guide_got_it"
+                    )
                 }
             }
-        } else null
+        }
     )
 }
 
@@ -1281,13 +1299,25 @@ private fun NicknameEditDialog(
 ) {
     val view = LocalView.current
     var draft by remember(initialNickname) { mutableStateOf(initialNickname) }
+    var showDiscardDialog by remember { mutableStateOf(false) }
+    val hasChanges = PreferencesRepository.sanitizeNickname(draft) !=
+        PreferencesRepository.sanitizeNickname(initialNickname)
     val submit = {
         view.performConfirmHaptic()
+        showDiscardDialog = false
         onSave(draft)
+    }
+    val requestDismiss = {
+        if (hasChanges) {
+            showDiscardDialog = true
+        } else {
+            onDismiss()
+        }
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestDismiss,
+        shape = RoundedCornerShape(26.dp),
         icon = {
             Icon(
                 imageVector = Icons.Rounded.Person,
@@ -1295,7 +1325,12 @@ private fun NicknameEditDialog(
                 tint = MaterialTheme.colorScheme.primary
             )
         },
-        title = { Text(stringResource(R.string.settings_nickname_dialog_title)) },
+        title = {
+            Text(
+                text = stringResource(R.string.settings_nickname_dialog_title),
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -1345,25 +1380,43 @@ private fun NicknameEditDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = submit,
-                modifier = Modifier.testTag("nickname_dialog_save")
-            ) {
-                Text(stringResource(R.string.editor_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = {
-                    view.performTapHaptic()
-                    onDismiss()
-                },
-                modifier = Modifier.testTag("nickname_dialog_cancel")
-            ) {
-                Text(stringResource(R.string.detail_cancel))
+            DialogActionColumn {
+                DialogActionButton(
+                    text = stringResource(R.string.editor_confirm),
+                    onClick = submit,
+                    style = DialogActionStyle.PRIMARY,
+                    testTag = "nickname_dialog_save"
+                )
+                DialogActionButton(
+                    text = stringResource(R.string.detail_cancel),
+                    onClick = {
+                        view.performTapHaptic()
+                        requestDismiss()
+                    },
+                    style = DialogActionStyle.OUTLINED,
+                    testTag = "nickname_dialog_cancel"
+                )
             }
         }
     )
+
+    if (showDiscardDialog) {
+        UnsavedChangesDialog(
+            title = stringResource(R.string.nickname_discard_title),
+            message = stringResource(R.string.nickname_discard_message),
+            hasUnsavedContent = hasChanges,
+            onContinueEditing = { showDiscardDialog = false },
+            onDiscard = {
+                showDiscardDialog = false
+                onDismiss()
+            },
+            onSave = submit,
+            dialogTestTag = "nickname_discard_dialog",
+            saveButtonTestTag = "nickname_discard_save_button",
+            keepButtonTestTag = "nickname_discard_keep_button",
+            discardButtonTestTag = "nickname_discard_confirm_button"
+        )
+    }
 }
 
 @Composable
@@ -1375,6 +1428,7 @@ private fun ReferenceGroupDialog(
     val view = LocalView.current
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(26.dp),
         icon = {
             Icon(
                 imageVector = AppIcons.Public,
@@ -1382,7 +1436,12 @@ private fun ReferenceGroupDialog(
                 tint = MaterialTheme.colorScheme.primary
             )
         },
-        title = { Text(stringResource(R.string.settings_ref_group_dialog_title)) },
+        title = {
+            Text(
+                text = stringResource(R.string.settings_ref_group_dialog_title),
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -1465,14 +1524,16 @@ private fun ReferenceGroupDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
-                    view.performTapHaptic()
-                    onDismiss()
-                },
-                modifier = Modifier.testTag("ref_group_dialog_close")
-            ) {
-                Text(stringResource(R.string.detail_cancel))
+            DialogActionColumn {
+                DialogActionButton(
+                    text = stringResource(R.string.detail_cancel),
+                    onClick = {
+                        view.performTapHaptic()
+                        onDismiss()
+                    },
+                    style = DialogActionStyle.OUTLINED,
+                    testTag = "ref_group_dialog_close"
+                )
             }
         }
     )

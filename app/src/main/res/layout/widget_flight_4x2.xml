@@ -64,7 +64,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
-                android:layout_weight="1"
+                android:layout_weight="0.86"
                 android:background="@drawable/widget_pill_muted"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -81,18 +81,19 @@
                     android:maxLines="1"
                     android:text="@string/counter_stat_today"
                     android:textColor="#CBD5E1"
-                    android:textSize="12sp" />
+                    android:textSize="11.5sp" />
 
                 <TextView
                     android:id="@+id/widget_today_count"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="monospace"
+                    android:fontFeatureSettings="tnum"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="0"
                     android:textColor="#60A5FA"
-                    android:textSize="18sp"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -100,7 +101,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
-                android:layout_weight="1"
+                android:layout_weight="0.86"
                 android:background="@drawable/widget_pill_muted"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -117,25 +118,26 @@
                     android:maxLines="1"
                     android:text="@string/counter_stat_week"
                     android:textColor="#CBD5E1"
-                    android:textSize="12sp" />
+                    android:textSize="11.5sp" />
 
                 <TextView
                     android:id="@+id/widget_week_count"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="monospace"
+                    android:fontFeatureSettings="tnum"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="0"
                     android:textColor="#F8FAFC"
-                    android:textSize="18sp"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
+                android:layout_weight="1.28"
                 android:background="@drawable/widget_pill_muted"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -145,26 +147,29 @@
                 android:paddingBottom="4dp">
 
                 <TextView
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:includeFontPadding="false"
                     android:maxLines="1"
+                    android:paddingEnd="4dp"
                     android:text="@string/widget_streak_short"
                     android:textColor="#CBD5E1"
-                    android:textSize="12sp" />
+                    android:textSize="11.5sp" />
 
                 <TextView
                     android:id="@+id/widget_streak_text"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
                     android:ellipsize="end"
                     android:fontFamily="monospace"
+                    android:fontFeatureSettings="tnum"
+                    android:gravity="end"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:text="0天"
+                    android:text="—"
                     android:textColor="#34D399"
-                    android:textSize="16sp"
+                    android:textSize="13.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
@@ -177,17 +182,22 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <LinearLayout
+            <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_marginEnd="10dp"
-                android:layout_weight="1"
-                android:background="@drawable/widget_pill_muted"
-                android:orientation="vertical"
-                android:paddingStart="6dp"
-                android:paddingTop="4dp"
-                android:paddingEnd="6dp"
-                android:paddingBottom="3dp">
+                android:layout_weight="1">
+
+                <LinearLayout
+                    android:id="@+id/widget_normal_content"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/widget_pill_muted"
+                    android:orientation="vertical"
+                    android:paddingStart="6dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="3dp">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -249,7 +259,81 @@
                         <TextView android:id="@+id/widget_bar_day_6" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1" android:text="今" android:textColor="#93C5FD" android:textSize="11sp" android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
-            </LinearLayout>
+                </LinearLayout>
+
+                <!-- Active timed-takeoff state: full cockpit flight chronometer instrument -->
+                <FrameLayout
+                    android:id="@+id/widget_timer_panel"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/widget_bg_gauge"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:importantForAccessibility="no"
+                        android:scaleType="fitXY"
+                        android:src="@drawable/ic_widget_gauge_ticks" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp">
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:layout_width="7dp"
+                                android:layout_height="7dp"
+                                android:layout_marginEnd="5dp"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_widget_beacon_dot" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:includeFontPadding="false"
+                                android:letterSpacing="0.06"
+                                android:maxLines="1"
+                                android:text="@string/widget_timer_gauge_tag_full"
+                                android:textColor="#FBBF24"
+                                android:textSize="9.5sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <Chronometer
+                            android:id="@+id/widget_timer_chronometer"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:fontFeatureSettings="tnum"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:paddingTop="3dp"
+                            android:textColor="#FEF3C7"
+                            android:textSize="27sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:paddingTop="2dp"
+                            android:text="@string/widget_timer_gauge_hint"
+                            android:textColor="#94A3B8"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+                </FrameLayout>
+            </FrameLayout>
 
             <LinearLayout
                 android:id="@+id/widget_btn_plus_one"
@@ -299,4 +383,46 @@
         android:minHeight="0dp"
         android:minWidth="0dp"
         android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/widget_blocked_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_bg_blocked"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_widget_blocked" />
+
+        <TextView
+            android:id="@+id/widget_blocked_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingTop="8dp"
+            android:text="@string/widget_blocked_title"
+            android:textColor="#FEF3C7"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_blocked_reason"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="2"
+            android:paddingTop="5dp"
+            android:text="@string/widget_blocked_reason"
+            android:textColor="#FCD34D"
+            android:textSize="11sp" />
+    </LinearLayout>
 </FrameLayout>

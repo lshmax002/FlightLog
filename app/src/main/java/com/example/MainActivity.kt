@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.view.WindowManager
@@ -10,9 +11,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,6 +30,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,22 +40,29 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,19 +72,23 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -79,14 +97,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -109,13 +132,26 @@ import com.example.model.ThemeMode
 import com.example.model.UiState
 import com.example.model.UserPreferences
 import com.example.ui.components.AppIcons
+import com.example.ui.components.AtmosphericSkyBackground
+import com.example.ui.components.DialogActionButton
+import com.example.ui.components.DialogActionColumn
+import com.example.ui.components.DialogActionStyle
 import com.example.ui.components.EntryEditorSheet
 import com.example.ui.components.FlightMotion
+import com.example.ui.components.LiquidGlassTier
+import com.example.ui.components.LocalBottomGlassBarInset
+import com.example.ui.components.LocalLiquidBackdrop
 import com.example.ui.components.PinLockScreen
 import com.example.ui.components.PrivacyShieldOverlay
 import com.example.ui.components.TactileIconButton
+import com.example.ui.components.liquidGlass
+import com.example.ui.components.performRejectHaptic
 import com.example.ui.components.performTapHaptic
 import com.example.ui.components.performTickHaptic
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.example.ui.screens.CounterScreen
 import com.example.ui.screens.EntryDetailScreen
 import com.example.ui.screens.HistoryScreen
@@ -161,8 +197,6 @@ private enum class MainTab(
 private data class BannerToast(
     val id: Long,
     val message: String,
-    val quickAddedEntryId: String? = null,
-    val undoDeletedEntry: FlightEntry? = null,
     val isError: Boolean = false
 )
 
@@ -171,7 +205,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Enforce screenshot & recents-thumbnail blocking immediately before any frame renders
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        enableEdgeToEdge()
+        val initialDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        enableEdgeToEdge(
+            statusBarStyle = if (initialDark) SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = if (initialDark) SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
 
         setContent {
             val context = LocalContext.current
@@ -253,55 +294,66 @@ private fun AppRoot(
         preferences.pinHash.isNotBlank() &&
         !isPinUnlocked
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        // Never flash private content before preferences finish hydrating or while PIN is locked
-        if (preferences.loaded && !needsPin) {
-            AnimatedContent(
-                targetState = preferences.hasCompletedOnboarding,
-                transitionSpec = {
-                    (fadeIn(tween(340)) + scaleIn(tween(360, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.98f)) togetherWith
-                        fadeOut(tween(220))
-                },
-                label = "onboarding_gate"
-            ) { onboarded ->
-                if (onboarded) {
-                    FlightLogShell(
-                        preferences = preferences,
-                        settingsViewModel = settingsViewModel,
-                        onShowShield = { shieldVisible = true },
-                        onPinConfigured = { isPinUnlocked = true },
-                        onLockNow = {
-                            shieldVisible = false
-                            if (preferences.pinEnabled) {
-                                isPinUnlocked = false
+    val isDark = LocalFlightLogColors.current.isDark
+    val skyBackdrop = rememberLayerBackdrop()
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .layerBackdrop(skyBackdrop)
+        ) {
+            AtmosphericSkyBackground(
+                isDark = isDark,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        CompositionLocalProvider(LocalLiquidBackdrop provides skyBackdrop) {
+            // Never flash private content before preferences finish hydrating or while PIN is locked
+            if (preferences.loaded && !needsPin) {
+                AnimatedContent(
+                    targetState = preferences.hasCompletedOnboarding,
+                    transitionSpec = {
+                        (fadeIn(tween(340)) + scaleIn(tween(360, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.98f)) togetherWith
+                            fadeOut(tween(220))
+                    },
+                    label = "onboarding_gate"
+                ) { onboarded ->
+                    if (onboarded) {
+                        FlightLogShell(
+                            preferences = preferences,
+                            settingsViewModel = settingsViewModel,
+                            onShowShield = { shieldVisible = true },
+                            onPinConfigured = { isPinUnlocked = true },
+                            onLockNow = {
+                                shieldVisible = false
+                                if (preferences.pinEnabled) {
+                                    isPinUnlocked = false
+                                }
                             }
-                        }
-                    )
-                } else {
-                    WelcomeOnboardingScreen(
-                        onComplete = { nickname, refGroup, pin ->
-                            settingsViewModel.completeOnboarding(nickname, refGroup, pin)
-                        }
-                    )
+                        )
+                    } else {
+                        WelcomeOnboardingScreen(
+                            onComplete = { nickname, refGroup, pin ->
+                                settingsViewModel.completeOnboarding(nickname, refGroup, pin)
+                            }
+                        )
+                    }
                 }
             }
-        }
 
-        PrivacyShieldOverlay(
-            visible = shieldVisible && !needsPin && preferences.hasCompletedOnboarding,
-            onDismiss = { shieldVisible = false }
-        )
-
-        if (needsPin) {
-            PinLockScreen(
-                nickname = preferences.nickname,
-                onVerify = { settingsViewModel.verifyPin(it) },
-                onUnlocked = { isPinUnlocked = true }
+            PrivacyShieldOverlay(
+                visible = shieldVisible && !needsPin && preferences.hasCompletedOnboarding,
+                onDismiss = { shieldVisible = false }
             )
+
+            if (needsPin) {
+                PinLockScreen(
+                    nickname = preferences.nickname,
+                    onVerify = { settingsViewModel.verifyPin(it) },
+                    onUnlocked = { isPinUnlocked = true }
+                )
+            }
         }
     }
 }
@@ -318,12 +370,19 @@ private fun FlightLogShell(
     val view = LocalView.current
     val viewModel: FlightLogViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { FlightLogViewModel(FlightEntryRepository(context.applicationContext)) }
+            initializer {
+                FlightLogViewModel(
+                    repository = FlightEntryRepository(context.applicationContext),
+                    appContext = context.applicationContext
+                )
+            }
         }
     )
 
     val entriesState by viewModel.entriesState.collectAsStateWithLifecycle()
     val isMutating by viewModel.isMutating.collectAsStateWithLifecycle()
+    val stopwatchStartMillis by viewModel.stopwatchStartMillis.collectAsStateWithLifecycle()
+    val isTimerRunning = stopwatchStartMillis != null
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -336,21 +395,73 @@ private fun FlightLogShell(
     var isFromStopwatch by remember { mutableStateOf(false) }
     var stopwatchElapsedSeconds by remember { mutableStateOf<Int?>(null) }
     var pulseTrigger by remember { mutableIntStateOf(0) }
+    var lastPlayedPulse by remember { mutableIntStateOf(0) }
+    var showPlusOneBadge by remember { mutableStateOf(true) }
+    var isReturnPulse by remember { mutableStateOf(false) }
+    var previousRoute by remember { mutableStateOf<String?>(null) }
+    var showTimerBlockedDialog by remember { mutableStateOf(false) }
+    var lastSeenWidgetSeq by remember { mutableLongStateOf(FlightWidgetUpdater.getWidgetTakeoffSeq(context)) }
     var activeToast by remember { mutableStateOf<BannerToast?>(null) }
     var renderedToast by remember { mutableStateOf<BannerToast?>(null) }
     activeToast?.let { renderedToast = it }
 
+    LaunchedEffect(isTimerRunning) {
+        if (!isTimerRunning) showTimerBlockedDialog = false
+    }
+
+    // Play takeoff animation whenever returning to the Counter tab from another destination
+    val latestIsTimerRunning by rememberUpdatedState(isTimerRunning)
+    val latestCurrentRoute by rememberUpdatedState(currentRoute)
+    LaunchedEffect(currentRoute) {
+        val prev = previousRoute
+        previousRoute = currentRoute
+        if (prev != null && prev != ROUTE_COUNTER && currentRoute == ROUTE_COUNTER && !latestIsTimerRunning) {
+            showPlusOneBadge = false
+            isReturnPulse = true
+            pulseTrigger += 1
+        }
+    }
+
+    // Replay takeoff animation (with +1) when resuming after a home-screen widget launch
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val seq = FlightWidgetUpdater.getWidgetTakeoffSeq(context)
+                if (seq > lastSeenWidgetSeq) {
+                    lastSeenWidgetSeq = seq
+                    if (!latestIsTimerRunning && latestCurrentRoute == ROUTE_COUNTER) {
+                        showPlusOneBadge = true
+                        isReturnPulse = false
+                        pulseTrigger += 1
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun openNewEntryEditor() {
+        if (isTimerRunning) {
+            view.performRejectHaptic()
+            showTimerBlockedDialog = true
+            return
+        }
+        editingEntry = null
+        prefilledDuration = null
+        isFromStopwatch = false
+        stopwatchElapsedSeconds = null
+        showEditorSheet = true
+    }
+
     fun showToast(
         message: String,
-        isError: Boolean = false,
-        quickAddedEntryId: String? = null,
-        undoDeletedEntry: FlightEntry? = null
+        isError: Boolean = false
     ) {
         activeToast = BannerToast(
             id = System.nanoTime(),
             message = message,
-            quickAddedEntryId = quickAddedEntryId,
-            undoDeletedEntry = undoDeletedEntry,
             isError = isError
         )
     }
@@ -360,30 +471,22 @@ private fun FlightLogShell(
         viewModel.events.collect { event ->
             when (event) {
                 is FlightUiEvent.EntryQuickAdded -> {
+                    showPlusOneBadge = true
+                    isReturnPulse = false
                     pulseTrigger += 1
                 }
-                FlightUiEvent.EntrySaved -> {
-                    // 不需要保存成功提醒
-                }
-                FlightUiEvent.EntryDeleted -> {
-                    // 不需要删除提醒与撤销符
-                }
-                is FlightUiEvent.EntrySwipeDeleted -> {
-                    // 不需要删除提醒与撤销符
-                }
-                FlightUiEvent.EntryRestored -> { }
-                FlightUiEvent.EntryUndone -> { }
+                FlightUiEvent.EntrySaved,
+                FlightUiEvent.EntryDeleted,
+                is FlightUiEvent.EntrySwipeDeleted,
+                FlightUiEvent.EntryRestored,
+                FlightUiEvent.EntryUndone,
+                is FlightUiEvent.BatchUpdated,
+                is FlightUiEvent.BatchDeleted -> Unit
                 is FlightUiEvent.FavoriteToggled -> showToast(
                     context.getString(
                         if (event.isFavorite) R.string.favorite_added_toast
                         else R.string.favorite_removed_toast
                     )
-                )
-                is FlightUiEvent.BatchUpdated -> showToast(
-                    context.getString(R.string.batch_updated_toast, event.count)
-                )
-                is FlightUiEvent.BatchDeleted -> showToast(
-                    context.getString(R.string.batch_deleted_toast, event.count)
                 )
                 FlightUiEvent.AllCleared -> showToast(context.getString(R.string.all_cleared_toast))
                 FlightUiEvent.Error -> showToast(context.getString(R.string.error_write_failed), isError = true)
@@ -393,8 +496,7 @@ private fun FlightLogShell(
 
     LaunchedEffect(activeToast?.id) {
         val toast = activeToast ?: return@LaunchedEffect
-        val hasAction = toast.quickAddedEntryId != null || toast.undoDeletedEntry != null
-        delay(if (hasAction) 4_800L else 2_800L)
+        delay(2_800L)
         if (activeToast?.id == toast.id) {
             activeToast = null
         }
@@ -415,10 +517,21 @@ private fun FlightLogShell(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
+        val showFloatingBottomBar = isTopLevel && !useRail
+        val layoutDirection = LocalLayoutDirection.current
+        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val floatingBottomInset = if (showFloatingBottomBar) 92.dp + navBarBottom else 0.dp
+        val skyBackdrop = LocalLiquidBackdrop.current
+        val contentBackdrop = rememberLayerBackdrop()
+        val overlayBackdrop: Backdrop = if (skyBackdrop != null) {
+            rememberCombinedBackdrop(skyBackdrop, contentBackdrop)
+        } else {
+            contentBackdrop
+        }
 
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
                     if (isTopLevel) {
@@ -435,97 +548,42 @@ private fun FlightLogShell(
                             }
                         )
                     }
-                },
-                bottomBar = {
-                    if (isTopLevel && !useRail) {
-                        Column {
-                            HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                windowInsets = WindowInsets.navigationBars,
-                                tonalElevation = 0.dp
-                            ) {
-                                MainTab.entries.forEach { tab ->
-                                    val selected = currentRoute == tab.route
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = {
-                                            if (!selected) view.performTickHaptic()
-                                            navigateToTab(tab.route)
-                                        },
-                                        icon = {
-                                            TabNavIcon(
-                                                selected = selected,
-                                                selectedIcon = tab.selectedIcon,
-                                                unselectedIcon = tab.unselectedIcon,
-                                                contentDescription = stringResource(tab.labelRes)
-                                            )
-                                        },
-                                        label = {
-                                            Text(
-                                                text = stringResource(tab.labelRes),
-                                                style = MaterialTheme.typography.labelMedium
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        modifier = Modifier.testTag("nav_tab_${tab.route}")
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             ) { innerPadding ->
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
+                        .padding(
+                            start = innerPadding.calculateStartPadding(layoutDirection),
+                            top = innerPadding.calculateTopPadding(),
+                            end = innerPadding.calculateEndPadding(layoutDirection)
+                        )
                 ) {
                     if (isTopLevel && useRail) {
-                        NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.fillMaxHeight()
-                        ) {
-                            Spacer(modifier = Modifier.weight(1f))
-                            MainTab.entries.forEach { tab ->
-                                val selected = currentRoute == tab.route
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = {
-                                        if (!selected) view.performTickHaptic()
-                                        navigateToTab(tab.route)
-                                    },
-                                    icon = {
-                                        TabNavIcon(
-                                            selected = selected,
-                                            selectedIcon = tab.selectedIcon,
-                                            unselectedIcon = tab.unselectedIcon,
-                                            contentDescription = stringResource(tab.labelRes)
-                                        )
-                                    },
-                                    label = { Text(stringResource(tab.labelRes)) },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f)
-                                    )
-                                )
-                            }
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                        VerticalDivider(color = LocalFlightLogColors.current.hairlineBorder)
+                        FloatingLiquidNavigationRail(
+                            currentRoute = currentRoute,
+                            onSelectTab = { route ->
+                                if (currentRoute != route) view.performTickHaptic()
+                                navigateToTab(route)
+                            },
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .navigationBarsPadding()
+                                .padding(start = 14.dp, top = 8.dp, bottom = 16.dp)
+                        )
                     }
 
+                    CompositionLocalProvider(LocalBottomGlassBarInset provides floatingBottomInset) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .layerBackdrop(contentBackdrop)
+                        ) {
                     NavHost(
                         navController = navController,
                         startDestination = ROUTE_COUNTER,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxSize(),
                         enterTransition = {
                             val fromIdx = tabIndexOf(initialState.destination.route)
                             val toIdx = tabIndexOf(targetState.destination.route)
@@ -564,7 +622,6 @@ private fun FlightLogShell(
                         }
                     ) {
                         composable(ROUTE_COUNTER) {
-                            val stopwatchStartMillis by viewModel.stopwatchStartMillis.collectAsStateWithLifecycle()
                             CounterScreen(
                                 entriesState = entriesState,
                                 intervalMap = intervalMap,
@@ -572,14 +629,20 @@ private fun FlightLogShell(
                                 isMutating = isMutating,
                                 stopwatchStartMillis = stopwatchStartMillis,
                                 pulseTrigger = pulseTrigger,
-                                onQuickAdd = { viewModel.quickAdd() },
-                                onOpenDetailedAdd = {
-                                    editingEntry = null
-                                    prefilledDuration = null
-                                    isFromStopwatch = false
-                                    stopwatchElapsedSeconds = null
-                                    showEditorSheet = true
+                                lastPlayedPulse = lastPlayedPulse,
+                                showPlusOneBadge = showPlusOneBadge,
+                                isReturnPulse = isReturnPulse,
+                                onPulseConsumed = { lastPlayedPulse = it },
+                                onBlockedByTimer = { showTimerBlockedDialog = true },
+                                onQuickAdd = {
+                                    if (isTimerRunning) {
+                                        view.performRejectHaptic()
+                                        showTimerBlockedDialog = true
+                                    } else {
+                                        viewModel.quickAdd()
+                                    }
                                 },
+                                onOpenDetailedAdd = { openNewEntryEditor() },
                                 onStartStopwatch = { viewModel.startStopwatch() },
                                 onStopStopwatch = {
                                     val result = viewModel.stopStopwatchAndConsume() ?: return@CounterScreen
@@ -635,13 +698,9 @@ private fun FlightLogShell(
                                 onBatchDelete = { ids, onDone ->
                                     viewModel.batchDeleteEntries(ids, onDone)
                                 },
-                                onAddEntryClick = {
-                                    editingEntry = null
-                                    prefilledDuration = null
-                                    isFromStopwatch = false
-                                    stopwatchElapsedSeconds = null
-                                    showEditorSheet = true
-                                },
+                                isTimerRunning = isTimerRunning,
+                                onBlockedByTimer = { showTimerBlockedDialog = true },
+                                onAddEntryClick = { openNewEntryEditor() },
                                 onRetry = { viewModel.retryLoad() }
                             )
                         }
@@ -728,7 +787,29 @@ private fun FlightLogShell(
                             )
                         }
                     }
+                        }
+                    }
                 }
+            }
+
+            // Floating liquid glass bottom navigation capsule (refracts live sky + scrolled content)
+            AnimatedVisibility(
+                visible = showFloatingBottomBar,
+                enter = fadeIn(tween(220)) + slideInVertically(FlightMotion.snappySpring()) { it / 2 },
+                exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+            ) {
+                FloatingLiquidBottomBar(
+                    currentRoute = currentRoute,
+                    backdrop = overlayBackdrop,
+                    onSelectTab = { route ->
+                        if (currentRoute != route) view.performTickHaptic()
+                        navigateToTab(route)
+                    }
+                )
             }
 
             // Floating toast banner supporting both "Add Note" and "Undo" on quick-add
@@ -739,7 +820,7 @@ private fun FlightLogShell(
                     .padding(
                         start = 16.dp,
                         end = 16.dp,
-                        bottom = if (isTopLevel && !useRail) 86.dp else 20.dp
+                        bottom = if (showFloatingBottomBar) 92.dp else 20.dp
                     )
             ) {
                 AnimatedVisibility(
@@ -752,8 +833,7 @@ private fun FlightLogShell(
                         scaleOut(tween(160), targetScale = 0.95f)
                 ) {
                     val toast = renderedToast ?: return@AnimatedVisibility
-                    val hasAction = toast.quickAddedEntryId != null || toast.undoDeletedEntry != null
-                    val durationMs = if (hasAction) 4_800 else 2_800
+                    val durationMs = 2_800
                     val progressAnim = remember(toast.id) { Animatable(1f) }
                     LaunchedEffect(toast.id) {
                         progressAnim.snapTo(1f)
@@ -761,25 +841,33 @@ private fun FlightLogShell(
                     }
                     val accentDotColor = if (toast.isError) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.secondary
-                    Surface(
+                    val toastShape = remember { RoundedCornerShape(18.dp) }
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 520.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (toast.isError) MaterialTheme.colorScheme.errorContainer
-                        else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(
-                            1.dp,
-                            if (toast.isError) MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
-                            else LocalFlightLogColors.current.hairlineBorder
-                        ),
-                        shadowElevation = 8.dp
+                            .widthIn(max = 520.dp)
+                            .liquidGlass(
+                                shape = toastShape,
+                                tier = LiquidGlassTier.BAR,
+                                tint = if (toast.isError) {
+                                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.78f)
+                                } else {
+                                    Color.Unspecified
+                                },
+                                borderColor = if (toast.isError) {
+                                    MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                                } else {
+                                    Color.Unspecified
+                                },
+                                backdropOverride = overlayBackdrop
+                            )
+                            .clip(toastShape)
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
@@ -796,64 +884,6 @@ private fun FlightLogShell(
                                 else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
                             )
-                            val addedId = toast.quickAddedEntryId
-                            if (addedId != null) {
-                                TextButton(
-                                    onClick = {
-                                        if (activeToast?.id != toast.id) return@TextButton
-                                        view.performTapHaptic()
-                                        activeToast = null
-                                        val found = allEntries.firstOrNull { it.id == addedId }
-                                        if (found != null) {
-                                            editingEntry = found
-                                            prefilledDuration = null
-                                            isFromStopwatch = false
-                                            stopwatchElapsedSeconds = null
-                                            showEditorSheet = true
-                                        } else {
-                                            navController.navigate(detailRoute(addedId)) { launchSingleTop = true }
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("toast_edit_detail_button")
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.counter_action_edit_detail),
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                TextButton(
-                                    onClick = {
-                                        if (activeToast?.id != toast.id) return@TextButton
-                                        view.performTapHaptic()
-                                        activeToast = null
-                                        viewModel.deleteEntry(addedId, isUndo = true)
-                                    },
-                                    modifier = Modifier.testTag("toast_undo_button")
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.counter_action_undo),
-                                        color = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                            }
-                            val deletedEntry = toast.undoDeletedEntry
-                            if (deletedEntry != null) {
-                                TextButton(
-                                    onClick = {
-                                        if (activeToast?.id != toast.id) return@TextButton
-                                        view.performTapHaptic()
-                                        activeToast = null
-                                        viewModel.restoreEntry(deletedEntry)
-                                    },
-                                    modifier = Modifier.testTag("toast_restore_deleted_button")
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.counter_action_undo),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
                         }
                         Box(
                             modifier = Modifier
@@ -913,6 +943,257 @@ private fun FlightLogShell(
             }
         )
     }
+
+    if (showTimerBlockedDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                view.performTapHaptic()
+                showTimerBlockedDialog = false
+            },
+            modifier = Modifier.testTag("timer_blocked_dialog"),
+            shape = RoundedCornerShape(26.dp),
+            title = {
+                Text(
+                    text = stringResource(R.string.timer_blocked_dialog_title),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(text = stringResource(R.string.timer_blocked_dialog_message))
+            },
+            confirmButton = {
+                DialogActionColumn {
+                    if (currentRoute != ROUTE_COUNTER) {
+                        DialogActionButton(
+                            text = stringResource(R.string.timer_blocked_dialog_go_counter),
+                            onClick = {
+                                view.performTapHaptic()
+                                showTimerBlockedDialog = false
+                                navigateToTab(ROUTE_COUNTER)
+                            },
+                            style = DialogActionStyle.PRIMARY,
+                            testTag = "timer_blocked_go_counter_button"
+                        )
+                    }
+                    DialogActionButton(
+                        text = stringResource(R.string.timer_blocked_dialog_ok),
+                        onClick = {
+                            view.performTapHaptic()
+                            showTimerBlockedDialog = false
+                        },
+                        style = DialogActionStyle.OUTLINED,
+                        testTag = "timer_blocked_ok_button"
+                    )
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun FloatingLiquidBottomBar(
+    currentRoute: String?,
+    backdrop: Backdrop,
+    onSelectTab: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = LocalFlightLogColors.current.isDark
+    val primary = MaterialTheme.colorScheme.primary
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val tabs = MainTab.entries
+    val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val dockShape = remember { RoundedCornerShape(33.dp) }
+    val pillShape = remember { RoundedCornerShape(28.dp) }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 368.dp)
+            .height(66.dp)
+            .liquidGlass(
+                shape = dockShape,
+                tier = LiquidGlassTier.BAR,
+                backdropOverride = backdrop
+            )
+            .padding(5.dp)
+    ) {
+        val tabWidth = maxWidth / tabs.size
+        val indicatorOffset by animateDpAsState(
+            targetValue = tabWidth * selectedIndex,
+            animationSpec = spring(
+                dampingRatio = 0.72f,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "glass_nav_indicator"
+        )
+        val indicatorFill = if (isDark) {
+            primary.copy(alpha = 0.24f)
+        } else {
+            Color.White.copy(alpha = 0.78f)
+        }
+        val indicatorBorder = remember(isDark, primary) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (isDark) 0.42f else 0.95f),
+                    primary.copy(alpha = if (isDark) 0.36f else 0.24f)
+                )
+            )
+        }
+
+        // Gliding inner liquid glass active pill
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(tabWidth)
+                .fillMaxHeight()
+                .clip(pillShape)
+                .background(indicatorFill)
+                .border(1.dp, indicatorBorder, pillShape)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                val selected = currentRoute == tab.route
+                val tint by animateColorAsState(
+                    targetValue = if (selected) primary else onSurfaceVariant,
+                    animationSpec = tween(180),
+                    label = "nav_tab_tint_${tab.route}"
+                )
+                val interactionSource = remember { MutableInteractionSource() }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(pillShape)
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            interactionSource = interactionSource,
+                            indication = ripple(bounded = true, color = primary),
+                            onClick = { onSelectTab(tab.route) }
+                        )
+                        .testTag("nav_tab_${tab.route}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    TabNavIcon(
+                        selected = selected,
+                        selectedIcon = tab.selectedIcon,
+                        unselectedIcon = tab.unselectedIcon,
+                        contentDescription = stringResource(tab.labelRes),
+                        tint = tint
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(tab.labelRes),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        ),
+                        color = tint,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingLiquidNavigationRail(
+    currentRoute: String?,
+    onSelectTab: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = LocalFlightLogColors.current.isDark
+    val primary = MaterialTheme.colorScheme.primary
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val railShape = remember { RoundedCornerShape(32.dp) }
+    val pillShape = remember { RoundedCornerShape(22.dp) }
+
+    Box(
+        modifier = modifier.width(76.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlass(shape = railShape, tier = LiquidGlassTier.BAR)
+                .padding(horizontal = 6.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MainTab.entries.forEach { tab ->
+                val selected = currentRoute == tab.route
+                val tint by animateColorAsState(
+                    targetValue = if (selected) primary else onSurfaceVariant,
+                    animationSpec = tween(180),
+                    label = "rail_tab_tint_${tab.route}"
+                )
+                val pillBg by animateColorAsState(
+                    targetValue = if (selected) {
+                        if (isDark) primary.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.78f)
+                    } else {
+                        Color.Transparent
+                    },
+                    animationSpec = tween(180),
+                    label = "rail_tab_bg_${tab.route}"
+                )
+                val interactionSource = remember { MutableInteractionSource() }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(60.dp)
+                        .clip(pillShape)
+                        .background(pillBg)
+                        .then(
+                            if (selected) {
+                                Modifier.border(
+                                    1.dp,
+                                    Color.White.copy(alpha = if (isDark) 0.36f else 0.90f),
+                                    pillShape
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            interactionSource = interactionSource,
+                            indication = ripple(bounded = true, color = primary),
+                            onClick = { onSelectTab(tab.route) }
+                        )
+                        .testTag("nav_tab_${tab.route}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    TabNavIcon(
+                        selected = selected,
+                        selectedIcon = tab.selectedIcon,
+                        unselectedIcon = tab.unselectedIcon,
+                        contentDescription = stringResource(tab.labelRes),
+                        tint = tint
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = stringResource(tab.labelRes),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        ),
+                        color = tint,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -920,7 +1201,8 @@ private fun TabNavIcon(
     selected: Boolean,
     selectedIcon: ImageVector,
     unselectedIcon: ImageVector,
-    contentDescription: String
+    contentDescription: String,
+    tint: Color = androidx.compose.material3.LocalContentColor.current
 ) {
     var wasSelected by remember { mutableStateOf(selected) }
     val scaleAnim = remember { Animatable(1f) }
@@ -934,6 +1216,7 @@ private fun TabNavIcon(
     Icon(
         imageVector = if (selected) selectedIcon else unselectedIcon,
         contentDescription = contentDescription,
+        tint = tint,
         modifier = Modifier.graphicsLayer {
             val s = scaleAnim.value
             scaleX = s
@@ -961,42 +1244,45 @@ private fun MainTopBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color.Transparent)
             .statusBarsPadding()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
+                .padding(start = 20.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
+            val logoShape = remember { RoundedCornerShape(11.dp) }
+            Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(36.dp)
                     .graphicsLayer {
                         val s = 1f + logoPulse.value * 0.12f
                         scaleX = s
                         scaleY = s
-                    },
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                    }
+                    .liquidGlass(
+                        shape = logoShape,
+                        tier = LiquidGlassTier.KEY,
+                        tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.56f else 0.72f),
+                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = stringResource(R.string.cd_app_logo),
-                        modifier = Modifier
-                            .size(16.dp)
-                            .graphicsLayer {
-                                val shift = logoPulse.value * 3.5.dp.toPx()
-                                translationX = shift
-                                translationY = -shift
-                            }
-                            .rotate(-35f),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                    contentDescription = stringResource(R.string.cd_app_logo),
+                    modifier = Modifier
+                        .size(16.dp)
+                        .graphicsLayer {
+                            val shift = logoPulse.value * 3.5.dp.toPx()
+                            translationX = shift
+                            translationY = -shift
+                        }
+                        .rotate(-35f),
+                    tint = MaterialTheme.colorScheme.primary
+                )
             }
             Spacer(modifier = Modifier.width(10.dp))
             Text(
@@ -1006,7 +1292,17 @@ private fun MainTopBar(
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.weight(1f)
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+            val clusterShape = remember { RoundedCornerShape(999.dp) }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .liquidGlass(
+                        shape = clusterShape,
+                        tier = LiquidGlassTier.BAR
+                    )
+                    .padding(horizontal = 2.dp)
+            ) {
                 TactileIconButton(
                     onClick = onToggleTheme,
                     modifier = Modifier.testTag("top_bar_theme_button")

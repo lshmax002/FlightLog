@@ -78,9 +78,13 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.EntryListItemCard
 import com.example.ui.components.ErrorStateCard
 import com.example.ui.components.FlightMotion
+import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.LoadingStateBox
+import com.example.ui.components.LocalBottomGlassBarInset
 import com.example.ui.components.OrbitalTakeoffDial
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.performRejectHaptic
 import com.example.ui.components.performTapHaptic
 import com.example.ui.components.pressScale
 import com.example.ui.theme.LocalFlightLogColors
@@ -105,7 +109,12 @@ fun CounterScreen(
     onToggleFavorite: (String) -> Unit,
     onViewAllHistory: () -> Unit,
     onRetry: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lastPlayedPulse: Int = 0,
+    showPlusOneBadge: Boolean = true,
+    isReturnPulse: Boolean = false,
+    onPulseConsumed: (Int) -> Unit = {},
+    onBlockedByTimer: () -> Unit = {}
 ) {
     when (entriesState) {
         is UiState.Loading -> LoadingStateBox(modifier)
@@ -129,6 +138,7 @@ fun CounterScreen(
                 FlightStatsCalculator.recentEntries(entries, 3)
             }
 
+            val bottomBarInset = LocalBottomGlassBarInset.current
             Box(
                 modifier = modifier.fillMaxSize(),
                 contentAlignment = Alignment.TopCenter
@@ -137,7 +147,12 @@ fun CounterScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 680.dp),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 12.dp,
+                        bottom = 12.dp + bottomBarInset
+                    ),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     // Live elapsed readout + zero-recomposition Orbital Takeoff Dial
@@ -146,8 +161,14 @@ fun CounterScreen(
                             summary = summary,
                             weeklyGoal = preferences.weeklyGoal,
                             isMutating = isMutating,
+                            isTimerRunning = stopwatchStartMillis != null,
                             pulseTrigger = pulseTrigger,
-                            onQuickAdd = onQuickAdd
+                            lastPlayedPulse = lastPlayedPulse,
+                            showPlusOneBadge = showPlusOneBadge,
+                            isReturnPulse = isReturnPulse,
+                            onPulseConsumed = onPulseConsumed,
+                            onQuickAdd = onQuickAdd,
+                            onBlockedByTimer = onBlockedByTimer
                         )
                     }
 
@@ -158,21 +179,42 @@ fun CounterScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             val view = LocalView.current
+                            val extended = LocalFlightLogColors.current
+                            val timerRunning = stopwatchStartMillis != null
                             val addInteraction = remember { MutableInteractionSource() }
-                            Surface(
+                            val addLockedTint = MaterialTheme.colorScheme.surfaceVariant.copy(
+                                alpha = if (extended.isDark) 0.44f else 0.56f
+                            )
+                            val addIdleTint = if (extended.isDark) {
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.46f)
+                            } else {
+                                Color.White.copy(alpha = 0.52f)
+                            }
+                            val addBg by animateColorAsState(
+                                targetValue = if (timerRunning) addLockedTint else addIdleTint,
+                                animationSpec = tween(200),
+                                label = "add_btn_bg"
+                            )
+                            LiquidGlassButton(
                                 onClick = {
-                                    view.performTapHaptic()
-                                    onOpenDetailedAdd()
+                                    if (timerRunning) {
+                                        view.performRejectHaptic()
+                                        onBlockedByTimer()
+                                    } else {
+                                        view.performTapHaptic()
+                                        onOpenDetailedAdd()
+                                    }
                                 },
                                 interactionSource = addInteraction,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
-                                    .pressScale(addInteraction, pressedScale = 0.96f)
+                                    .height(50.dp)
                                     .testTag("detailed_add_button"),
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, LocalFlightLogColors.current.hairlineBorder)
+                                shape = RoundedCornerShape(18.dp),
+                                tier = LiquidGlassTier.BUTTON,
+                                tint = addBg,
+                                borderColor = if (timerRunning) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.58f) else Color.Unspecified,
+                                pressedScale = 0.96f
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -180,16 +222,18 @@ fun CounterScreen(
                                     modifier = Modifier.padding(horizontal = 12.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Add,
+                                        imageVector = if (timerRunning) AppIcons.Timer else Icons.Rounded.Add,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp),
-                                        tint = MaterialTheme.colorScheme.primary
+                                        tint = if (timerRunning) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.90f)
+                                        else MaterialTheme.colorScheme.primary
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = stringResource(R.string.counter_detailed_add),
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = if (timerRunning) MaterialTheme.colorScheme.onSurfaceVariant
+                                        else MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
@@ -372,17 +416,20 @@ private fun StopwatchActionButton(
     val view = LocalView.current
     val timerRunning = stopwatchStartMillis != null
     val interactionSource = remember { MutableInteractionSource() }
+    val extended = LocalFlightLogColors.current
+    val swIdleTint = if (extended.isDark) {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.46f)
+    } else {
+        Color.White.copy(alpha = 0.52f)
+    }
     val bgColor by animateColorAsState(
-        targetValue = if (timerRunning) MaterialTheme.colorScheme.tertiaryContainer
-        else MaterialTheme.colorScheme.surface,
+        targetValue = if (timerRunning) {
+            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (extended.isDark) 0.72f else 0.78f)
+        } else {
+            swIdleTint
+        },
         animationSpec = tween(240, easing = FlightMotion.StandardEasing),
         label = "stopwatch_bg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (timerRunning) MaterialTheme.colorScheme.tertiary
-        else LocalFlightLogColors.current.hairlineBorder,
-        animationSpec = tween(240, easing = FlightMotion.StandardEasing),
-        label = "stopwatch_border"
     )
     val iconTint by animateColorAsState(
         targetValue = if (timerRunning) MaterialTheme.colorScheme.tertiary
@@ -391,19 +438,20 @@ private fun StopwatchActionButton(
         label = "stopwatch_tint"
     )
 
-    Surface(
+    LiquidGlassButton(
         onClick = {
             view.performTapHaptic()
             if (timerRunning) onStop() else onStart()
         },
         interactionSource = interactionSource,
         modifier = modifier
-            .height(48.dp)
-            .pressScale(interactionSource, pressedScale = 0.96f)
+            .height(50.dp)
             .testTag("stopwatch_button"),
-        shape = RoundedCornerShape(16.dp),
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor)
+        shape = RoundedCornerShape(18.dp),
+        tier = LiquidGlassTier.BUTTON,
+        tint = bgColor,
+        borderColor = if (timerRunning) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.80f) else Color.Unspecified,
+        pressedScale = 0.96f
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -532,8 +580,14 @@ private fun CounterHeroSection(
     summary: DashboardSummary,
     weeklyGoal: Int,
     isMutating: Boolean,
+    isTimerRunning: Boolean,
     pulseTrigger: Int,
-    onQuickAdd: () -> Unit
+    lastPlayedPulse: Int,
+    showPlusOneBadge: Boolean,
+    isReturnPulse: Boolean,
+    onPulseConsumed: (Int) -> Unit,
+    onQuickAdd: () -> Unit,
+    onBlockedByTimer: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -574,7 +628,13 @@ private fun CounterHeroSection(
             weeklyGoal = weeklyGoal,
             isMutating = isMutating,
             pulseTrigger = pulseTrigger,
-            onQuickAdd = onQuickAdd
+            onQuickAdd = onQuickAdd,
+            showPlusOneBadge = showPlusOneBadge,
+            isTimerRunning = isTimerRunning,
+            lastPlayedPulse = lastPlayedPulse,
+            returnPulse = isReturnPulse,
+            onPulseConsumed = onPulseConsumed,
+            onBlockedByTimer = onBlockedByTimer
         )
     }
 }
@@ -616,7 +676,7 @@ private fun TelemetryMiniCard(
             scaleY = s
         },
         cornerRadius = 18.dp,
-        borderColor = borderColor
+        borderColor = if (borderHighlighted) borderColor else Color.Unspecified
     ) {
         Column(
             modifier = Modifier

@@ -163,38 +163,22 @@ fun AnimatedCounterDigit(
 @Composable
 fun AvionicsCard(
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surface,
-    borderColor: Color = LocalFlightLogColors.current.hairlineBorder,
+    containerColor: Color = Color.Unspecified,
+    borderColor: Color = Color.Unspecified,
     cornerRadius: Dp = 20.dp,
+    glassTier: LiquidGlassTier = LiquidGlassTier.CARD,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val extended = LocalFlightLogColors.current
     val primary = MaterialTheme.colorScheme.primary
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
-    val border = remember(borderColor) { BorderStroke(1.dp, borderColor) }
-    val sheenModifier = Modifier.drawWithCache {
-        val sheenAlpha = if (extended.isDark) 0.16f else 0.35f
-        val sheenColor = if (extended.isDark) primary else Color.White
-        val brush = Brush.horizontalGradient(
-            0.0f to Color.Transparent,
-            0.22f to sheenColor.copy(alpha = sheenAlpha),
-            0.78f to sheenColor.copy(alpha = sheenAlpha),
-            1.0f to Color.Transparent
-        )
-        val strokePx = 1.dp.toPx()
-        val insetX = cornerRadius.toPx().coerceAtMost(size.width * 0.25f)
-        onDrawWithContent {
-            drawContent()
-            drawLine(
-                brush = brush,
-                start = Offset(insetX, strokePx * 0.5f),
-                end = Offset(size.width - insetX, strokePx * 0.5f),
-                strokeWidth = strokePx
-            )
-        }
-    }
+    val glassModifier = Modifier.liquidGlass(
+        shape = shape,
+        tier = glassTier,
+        tint = containerColor,
+        borderColor = borderColor
+    )
 
     when {
         onLongClick != null -> {
@@ -202,6 +186,7 @@ fun AvionicsCard(
             Surface(
                 modifier = modifier
                     .pressScale(interactionSource, pressedScale = 0.98f)
+                    .then(glassModifier)
                     .clip(shape)
                     .combinedClickable(
                         interactionSource = interactionSource,
@@ -210,11 +195,11 @@ fun AvionicsCard(
                         onLongClick = onLongClick
                     ),
                 shape = shape,
-                color = containerColor,
-                border = border,
-                tonalElevation = 1.dp
+                color = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 0.dp
             ) {
-                Column(modifier = sheenModifier, content = content)
+                Column(content = content)
             }
         }
         onClick != null -> {
@@ -222,24 +207,26 @@ fun AvionicsCard(
             Surface(
                 onClick = onClick,
                 interactionSource = interactionSource,
-                modifier = modifier.pressScale(interactionSource, pressedScale = 0.98f),
+                modifier = modifier
+                    .pressScale(interactionSource, pressedScale = 0.98f)
+                    .then(glassModifier),
                 shape = shape,
-                color = containerColor,
-                border = border,
-                tonalElevation = 1.dp
+                color = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 0.dp
             ) {
-                Column(modifier = sheenModifier, content = content)
+                Column(content = content)
             }
         }
         else -> {
             Surface(
-                modifier = modifier,
+                modifier = modifier.then(glassModifier),
                 shape = shape,
-                color = containerColor,
-                border = border,
-                tonalElevation = 1.dp
+                color = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 0.dp
             ) {
-                Column(modifier = sheenModifier, content = content)
+                Column(content = content)
             }
         }
     }
@@ -286,11 +273,12 @@ fun MoodBadge(
     mood: MoodTag,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalFlightLogColors.current.isDark
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.48f else 0.56f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.34f else 0.28f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -369,11 +357,12 @@ fun EntryListItemCard(
     } else {
         stringResource(R.string.counter_first_record)
     }
+    val defaultCardTint = liquidGlassDefaultTint(LiquidGlassTier.CARD)
     val containerColor by animateColorAsState(
         targetValue = if (selectionMode && selected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.44f)
         } else {
-            MaterialTheme.colorScheme.surface
+            defaultCardTint
         },
         animationSpec = tween(200, easing = FlightMotion.StandardEasing),
         label = "entry_card_bg"
@@ -381,8 +370,8 @@ fun EntryListItemCard(
     val borderColor by animateColorAsState(
         targetValue = when {
             selectionMode && selected -> MaterialTheme.colorScheme.primary
-            entry.isFavorite -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.32f)
-            else -> LocalFlightLogColors.current.hairlineBorder
+            entry.isFavorite -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.46f)
+            else -> Color.Transparent
         },
         animationSpec = tween(220, easing = FlightMotion.StandardEasing),
         label = "entry_card_border"
@@ -403,8 +392,8 @@ fun EntryListItemCard(
                 scaleY = s
             }
             .testTag("entry_card_${entry.id}"),
-        containerColor = containerColor,
-        borderColor = borderColor,
+        containerColor = if (selectionMode && selected) containerColor else Color.Unspecified,
+        borderColor = if ((selectionMode && selected) || entry.isFavorite) borderColor else Color.Unspecified,
         onClick = onClick,
         onLongClick = onLongClick,
         cornerRadius = 18.dp
@@ -509,9 +498,12 @@ fun EntryListItemCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val fullDateText = remember(entry.occurredAtMillis) {
+                        DateTimeUtils.formatFullDate(entry.occurredAtMillis)
+                    }
                     Column {
                         Text(
-                            text = DateTimeUtils.formatFullDate(entry.occurredAtMillis),
+                            text = fullDateText,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -532,8 +524,11 @@ fun EntryListItemCard(
                         )
                     }
                     if (showDatePrefix) {
+                        val monthDayText = remember(entry.occurredAtMillis) {
+                            DateTimeUtils.formatMonthDay(entry.occurredAtMillis)
+                        }
                         Text(
-                            text = DateTimeUtils.formatMonthDay(entry.occurredAtMillis),
+                            text = monthDayText,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -693,13 +688,22 @@ fun EmptyStateCard(
             if (actionLabel != null && onActionClick != null) {
                 val view = LocalView.current
                 Spacer(modifier = Modifier.height(16.dp))
-                Button(
+                LiquidGlassButton(
                     onClick = {
                         view.performTapHaptic()
                         onActionClick()
-                    }
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.80f),
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
                 ) {
-                    Text(text = actionLabel)
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                    )
                 }
             }
         }
@@ -755,20 +759,33 @@ fun ErrorStateCard(
                 )
                 val view = LocalView.current
                 Spacer(modifier = Modifier.height(20.dp))
-                Button(
+                LiquidGlassButton(
                     onClick = {
                         view.performTapHaptic()
                         onRetry()
                     },
+                    shape = RoundedCornerShape(999.dp),
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.80f),
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
                     modifier = Modifier.testTag("retry_load_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = stringResource(R.string.error_retry))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.error_retry),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
@@ -926,13 +943,15 @@ fun PrivacyShieldOverlay(
                 modifier = Modifier.padding(32.dp)
             ) {
                 val progress = holdProgress.value
-                val ringBrush = Brush.sweepGradient(
-                    listOf(
-                        primary,
-                        secondary,
-                        primary
+                val ringBrush = remember(primary, secondary) {
+                    Brush.sweepGradient(
+                        listOf(
+                            primary,
+                            secondary,
+                            primary
+                        )
                     )
-                )
+                }
                 Box(
                     modifier = Modifier
                         .size(88.dp)
@@ -963,8 +982,12 @@ fun PrivacyShieldOverlay(
                                 scaleX = scale
                                 scaleY = scale
                             }
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f + 0.35f * progress)),
+                            .liquidGlass(
+                                shape = CircleShape,
+                                tier = LiquidGlassTier.KEY,
+                                tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f + 0.36f * progress),
+                                borderColor = primary.copy(alpha = 0.45f + 0.35f * progress)
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -989,10 +1012,13 @@ fun PrivacyShieldOverlay(
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(28.dp))
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (progress > 0.05f) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, if (progress > 0.05f) primary.copy(alpha = 0.6f) else LocalFlightLogColors.current.hairlineBorder)
+                Box(
+                    modifier = Modifier.liquidGlass(
+                        shape = RoundedCornerShape(999.dp),
+                        tier = LiquidGlassTier.BUTTON,
+                        tint = if (progress > 0.05f) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.56f) else Color.Unspecified,
+                        borderColor = if (progress > 0.05f) primary.copy(alpha = 0.72f) else Color.Unspecified
+                    )
                 ) {
                     val label = if (progress > 0.05f) {
                         "正在解除 ${(progress * 100).toInt()}%"
@@ -1004,7 +1030,7 @@ fun PrivacyShieldOverlay(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (progress > 0.05f) FontWeight.Bold else FontWeight.Medium,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 11.dp)
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
                     )
                 }
             }
