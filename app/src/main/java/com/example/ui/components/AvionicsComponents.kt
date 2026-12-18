@@ -42,6 +42,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -339,6 +341,7 @@ fun IntensityDots(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EntryListItemCard(
     entry: FlightEntry,
@@ -351,9 +354,12 @@ fun EntryListItemCard(
     selected: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null
 ) {
-    val timeText = DateTimeUtils.formatTime(entry.occurredAtMillis)
+    val timeText = remember(entry.occurredAtMillis) {
+        DateTimeUtils.formatTimeWithMillis(entry.occurredAtMillis)
+    }
     val intervalText = if (intervalMillis != null) {
-        stringResource(R.string.counter_interval_prefix, DateTimeUtils.formatIntervalCompact(intervalMillis))
+        val compact = remember(intervalMillis) { DateTimeUtils.formatIntervalCompact(intervalMillis) }
+        stringResource(R.string.counter_interval_prefix, compact)
     } else {
         stringResource(R.string.counter_first_record)
     }
@@ -511,8 +517,10 @@ fun EntryListItemCard(
                         Spacer(modifier = Modifier.height(1.dp))
                         Text(
                             text = timeText,
-                            style = MonoMetricStyle.copy(fontSize = 13.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MonoMetricStyle.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     if (entry.isFavorite && !showTrailingFavButton) {
@@ -547,17 +555,20 @@ fun EntryListItemCard(
                     )
                 }
 
-                val hasMeta = entry.moodTags.isNotEmpty() || entry.durationMinutes != null || entry.intensity != null
+                val effectiveDurMs = entry.effectiveDurationMillis
+                val hasMeta = entry.moodTags.isNotEmpty() || effectiveDurMs != null || entry.intensity != null
                 if (hasMeta) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
                     ) {
                         entry.moodTags.forEach { mood ->
                             MoodBadge(mood = mood)
                         }
-                        entry.durationMinutes?.let { mins ->
+                        effectiveDurMs?.let { durMs ->
+                            val durLabel = remember(durMs) { DateTimeUtils.formatStopwatchMillis(durMs) }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
@@ -569,9 +580,11 @@ fun EntryListItemCard(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = stringResource(R.string.history_duration_value, mins),
+                                    text = durLabel,
                                     style = MonoReadoutStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }

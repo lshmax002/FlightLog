@@ -12,6 +12,7 @@ data class DashboardSummary(
     val monthCount: Int = 0,
     val totalCount: Int = 0,
     val lastOccurredAtMillis: Long? = null,
+    val lastEndedAtMillis: Long? = lastOccurredAtMillis,
     val currentCalmDays: Int = 0,
     val longestCalmDays: Int = 0,
     val avgIntervalMillis: Long? = null
@@ -69,7 +70,9 @@ data class TrendReport(
     val weekdaySlots: List<DistributionSlot>,
     val moodSlots: List<DistributionSlot>,
     val busiestWeekdayLabel: String?,
-    val quietestWeekdayLabel: String?
+    val quietestWeekdayLabel: String?,
+    val busiestTimeOfDayLabel: String? = null,
+    val quietestTimeOfDayLabel: String? = null
 )
 
 object FlightStatsCalculator {
@@ -105,16 +108,17 @@ object FlightStatsCalculator {
 
         val sortedDesc = entriesDesc.ensureSortedDesc()
         val lastMillis = sortedDesc.first().occurredAtMillis
-        val currentCalmDays = DateTimeUtils.daysBetween(lastMillis, nowMillis).coerceAtLeast(0)
+        val lastEndMillis = sortedDesc.maxOf { it.endedAtMillis }
+        val currentCalmDays = DateTimeUtils.daysBetween(lastEndMillis, nowMillis).coerceAtLeast(0)
 
         var longestCalm = currentCalmDays
         var intervalSum = 0L
         val intervalCount = (sortedDesc.size - 1).coerceAtLeast(0)
         for (i in 0 until sortedDesc.lastIndex) {
-            val newer = sortedDesc[i].occurredAtMillis
-            val older = sortedDesc[i + 1].occurredAtMillis
-            intervalSum += (newer - older).coerceAtLeast(0L)
-            val gapDays = DateTimeUtils.daysBetween(older, newer).coerceAtLeast(0)
+            val newerStart = sortedDesc[i].occurredAtMillis
+            val olderEnd = sortedDesc[i + 1].endedAtMillis
+            intervalSum += (newerStart - olderEnd).coerceAtLeast(0L)
+            val gapDays = DateTimeUtils.daysBetween(olderEnd, newerStart).coerceAtLeast(0)
             if (gapDays > longestCalm) longestCalm = gapDays
         }
 
@@ -126,6 +130,7 @@ object FlightStatsCalculator {
             monthCount = monthCount,
             totalCount = sortedDesc.size,
             lastOccurredAtMillis = lastMillis,
+            lastEndedAtMillis = lastEndMillis,
             currentCalmDays = currentCalmDays,
             longestCalmDays = longestCalm,
             avgIntervalMillis = avgInterval
@@ -139,7 +144,7 @@ object FlightStatsCalculator {
         for (i in sorted.indices) {
             val current = sorted[i]
             val previous = sorted.getOrNull(i + 1)
-            map[current.id] = previous?.let { (current.occurredAtMillis - it.occurredAtMillis).coerceAtLeast(0L) }
+            map[current.id] = previous?.let { (current.occurredAtMillis - it.endedAtMillis).coerceAtLeast(0L) }
         }
         return map
     }
@@ -200,14 +205,33 @@ object FlightStatsCalculator {
 
         val countsByDay = HashMap<String, Int>()
         val inPeriod = ArrayList<FlightEntry>()
+        val todCounts = IntArray(5)
+        val wdCounts = IntArray(7)
+        val moodCounts = HashMap<MoodTag, Int>()
+        var moodTotal = 0
         var previousCount = 0
 
         for (entry in entriesDesc) {
             val t = entry.occurredAtMillis
             if (t in periodStart until periodEndExclusive) {
                 inPeriod.add(entry)
-                val key = DateTimeUtils.dayKey(t)
-                countsByDay[key] = (countsByDay[key] ?: 0) + 1
+                DateTimeUtils.withCalendarFields(t) { key, hour, mon1Sun7 ->
+                    countsByDay[key] = (countsByDay[key] ?: 0) + 1
+                    val todIdx = when {
+                        hour >= 23 || hour < 4 -> 0 // 午夜 23–4
+                        hour < 6 -> 1               // 凌晨 4–6
+                        hour < 12 -> 2              // 上午 6–12
+                        hour < 18 -> 3              // 下午 12–18
+                        else -> 4                   // 夜晚 18–23
+                    }
+                    todCounts[todIdx]++
+                    wdCounts[(mon1Sun7 - 1).coerceIn(0, 6)]++
+                }
+                val tag = entry.moodTag
+                if (tag != null) {
+                    moodCounts[tag] = (moodCounts[tag] ?: 0) + 1
+                    moodTotal++
+                }
             } else if (t in prevStart until prevEndExclusive) {
                 previousCount++
             }
@@ -276,7 +300,7 @@ object FlightStatsCalculator {
         var shortestInterval: Long? = null
         var longestInterval: Long? = null
         for (i in 0 until sortedInPeriod.lastIndex) {
-            val diff = (sortedInPeriod[i].occurredAtMillis - sortedInPeriod[i + 1].occurredAtMillis).coerceAtLeast(0L)
+            val diff = (sortedInPeriod[i].occurredAtMillis - sortedInPeriod[i + 1].endedAtMillis).coerceAtLeast(0L)
             intervalSum += diff
             if (shortestInterval == null || diff < shortestInterval) shortestInterval = diff
             if (longestInterval == null || diff > longestInterval) longestInterval = diff
@@ -286,13 +310,8 @@ object FlightStatsCalculator {
         val total = inPeriod.size
         val denomTotal = total.coerceAtLeast(1).toFloat()
 
-        // Time of day
-        val todCounts = IntArray(4)
-        for (entry in inPeriod) {
-            val h = DateTimeUtils.hourOfDay(entry.occurredAtMillis)
-            todCounts[(h / 6).coerceIn(0, 3)]++
-        }
-        val todSlots = (0..3).map { i ->
+        // Time of day (5 slots: 23–4, 4–6, 6–12, 12–18, 18–23)
+        val todSlots = (0..4).map { i ->
             DistributionSlot(
                 key = "tod_$i",
                 label = todLabels.getOrElse(i) { "" },
@@ -300,13 +319,10 @@ object FlightStatsCalculator {
                 fraction = if (total == 0) 0f else todCounts[i] / denomTotal
             )
         }
+        val busiestTod = if (total > 0) todSlots.maxByOrNull { it.count }?.label else null
+        val quietestTod = if (total > 0) todSlots.minByOrNull { it.count }?.label else null
 
         // Weekday
-        val wdCounts = IntArray(7)
-        for (entry in inPeriod) {
-            val idx = DateTimeUtils.dayOfWeekMon1Sun7(entry.occurredAtMillis) - 1
-            wdCounts[idx.coerceIn(0, 6)]++
-        }
         val maxWd = (wdCounts.maxOrNull() ?: 0).coerceAtLeast(1).toFloat()
         val wdSlots = (0..6).map { i ->
             DistributionSlot(
@@ -320,13 +336,6 @@ object FlightStatsCalculator {
         val quietestWd = if (total > 0) wdSlots.minByOrNull { it.count }?.label else null
 
         // Mood
-        val moodCounts = HashMap<MoodTag, Int>()
-        var moodTotal = 0
-        for (entry in inPeriod) {
-            val tag = entry.moodTag ?: continue
-            moodCounts[tag] = (moodCounts[tag] ?: 0) + 1
-            moodTotal++
-        }
         val moodDenom = moodTotal.coerceAtLeast(1).toFloat()
         val moodSlots = moodCounts.entries
             .sortedByDescending { it.value }
@@ -360,7 +369,9 @@ object FlightStatsCalculator {
             weekdaySlots = wdSlots,
             moodSlots = moodSlots,
             busiestWeekdayLabel = busiestWd,
-            quietestWeekdayLabel = quietestWd
+            quietestWeekdayLabel = quietestWd,
+            busiestTimeOfDayLabel = busiestTod,
+            quietestTimeOfDayLabel = quietestTod
         )
     }
 

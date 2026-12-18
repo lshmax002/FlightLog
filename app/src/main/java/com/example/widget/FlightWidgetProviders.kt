@@ -828,7 +828,8 @@ object FlightWidgetUpdater {
 
         for (entry in entries) {
             val t = entry.occurredAtMillis
-            if (lastMillis == null || t > lastMillis) lastMillis = t
+            val end = entry.endedAtMillis
+            if (lastMillis == null || end > lastMillis) lastMillis = end
             if (t >= todayStart) todayCount++
             if (t >= weekStart) weekCount++
             if (t >= firstBarStart) {

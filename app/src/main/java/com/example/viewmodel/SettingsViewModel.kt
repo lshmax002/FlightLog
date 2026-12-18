@@ -77,4 +77,8 @@ class SettingsViewModel(
     fun setKeepStartFixed(keepStart: Boolean) {
         viewModelScope.launch { preferencesRepository.setKeepStartFixed(keepStart) }
     }
+
+    fun setSoundEffectsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setSoundEffectsEnabled(enabled) }
+    }
 }

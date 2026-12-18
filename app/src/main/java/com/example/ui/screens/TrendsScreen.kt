@@ -106,6 +106,7 @@ fun TrendsScreen(
             val nowMillis = remember(entries, mode, periodOffset) { System.currentTimeMillis() }
             val todLabels = remember(context) {
                 listOf(
+                    context.getString(R.string.trends_tod_midnight),
                     context.getString(R.string.trends_tod_late_night),
                     context.getString(R.string.trends_tod_morning),
                     context.getString(R.string.trends_tod_afternoon),
@@ -394,11 +395,20 @@ fun TrendsScreen(
                     } else {
                         // Time-of-day distribution
                         item(key = "tod_dist") {
+                            val todChips = buildList {
+                                report.busiestTimeOfDayLabel?.takeIf { it.isNotEmpty() }?.let {
+                                    add(stringResource(R.string.trends_busiest_tod, it) to MaterialTheme.colorScheme.tertiary)
+                                }
+                                report.quietestTimeOfDayLabel?.takeIf { it.isNotEmpty() }?.let {
+                                    add(stringResource(R.string.trends_quietest_tod, it) to MaterialTheme.colorScheme.secondary)
+                                }
+                            }
                             DistributionBreakdownCard(
                                 title = stringResource(R.string.trends_tod_title),
                                 slots = report.timeOfDaySlots,
                                 accentColor = MaterialTheme.colorScheme.primary,
                                 showPercentage = true,
+                                highlightChips = todChips,
                                 modifier = Modifier.animateItem()
                             )
                         }

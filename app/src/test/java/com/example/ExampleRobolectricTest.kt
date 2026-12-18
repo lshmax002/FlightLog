@@ -274,7 +274,7 @@ class ExampleRobolectricTest {
                             entriesState = UiState.Success(listOf(entry)),
                             intervalMap = mapOf("e1" to null),
                             rangeFilter = HistoryRangeFilter.ALL,
-                            moodFilter = null,
+                            moodFilter = emptySet(),
                             favoritesOnly = false,
                             selectedDayKey = null,
                             selectedDayMillis = null,

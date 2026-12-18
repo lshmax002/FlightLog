@@ -160,6 +160,7 @@ class FlightEntryRepository(context: Context) {
                     createdAtMillis = now,
                     updatedAtMillis = now,
                     durationMinutes = draft.durationMinutes,
+                    durationMillis = draft.durationMillis,
                     mood = MoodTag.toRaw(draft.moods),
                     intensity = draft.intensity,
                     note = draft.note?.trim()?.takeIf { it.isNotEmpty() },
@@ -201,6 +202,7 @@ class FlightEntryRepository(context: Context) {
                 occurredAtMillis = updatedOccurred,
                 updatedAtMillis = now,
                 durationMinutes = draft.durationMinutes,
+                durationMillis = draft.durationMillis,
                 mood = MoodTag.toRaw(draft.moods),
                 intensity = draft.intensity,
                 note = draft.note?.trim()?.takeIf { it.isNotEmpty() },
@@ -416,6 +418,7 @@ class FlightEntryRepository(context: Context) {
             put("createdAtMillis", entry.createdAtMillis)
             put("updatedAtMillis", entry.updatedAtMillis)
             entry.durationMinutes?.let { put("durationMinutes", it) }
+            entry.durationMillis?.let { put("durationMillis", it) }
             entry.mood?.let { put("mood", it) }
             entry.intensity?.let { put("intensity", it) }
             entry.note?.let { put("note", it) }
@@ -439,6 +442,9 @@ class FlightEntryRepository(context: Context) {
                 updatedAtMillis = updated,
                 durationMinutes = if (json.has("durationMinutes") && !json.isNull("durationMinutes")) {
                     json.getInt("durationMinutes")
+                } else null,
+                durationMillis = if (json.has("durationMillis") && !json.isNull("durationMillis")) {
+                    json.getLong("durationMillis")
                 } else null,
                 mood = if (json.has("mood") && !json.isNull("mood")) {
                     json.getString("mood")
@@ -464,6 +470,12 @@ class FlightEntryRepository(context: Context) {
         draft.durationMinutes?.let {
             require(it in EntryConstraints.MIN_DURATION_MINUTES..EntryConstraints.MAX_DURATION_MINUTES) {
                 "Duration out of bounds"
+            }
+        }
+        draft.durationMillis?.let {
+            val maxMs = EntryConstraints.MAX_DURATION_MINUTES.toLong() * 60_000L
+            require(it in 0L..maxMs) {
+                "Duration millis out of bounds"
             }
         }
         draft.intensity?.let {

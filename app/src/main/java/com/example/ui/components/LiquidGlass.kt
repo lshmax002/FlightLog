@@ -28,8 +28,10 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -39,6 +41,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.util.OemCompat
@@ -89,6 +92,16 @@ enum class LiquidGlassTier {
     FAB,
     /** Lightweight chips, status badges, and runway indicator tray. */
     CHIP
+}
+
+private class GlassSurfaceDrawCache {
+    var size: Size = Size.Unspecified
+    var layoutDirection: LayoutDirection = LayoutDirection.Ltr
+    var strokePx: Float = -1f
+    var meniscusBrush: Brush? = null
+    var rimBrush: Brush? = null
+    var outline: Outline? = null
+    var stroke: Stroke? = null
 }
 
 @Immutable
@@ -285,6 +298,9 @@ fun Modifier.liquidGlass(
     val topMeniscusAlpha = if (isDark) topSheenAlpha * 0.52f else topSheenAlpha * 0.38f
 
     if (canUseLiveBackdrop && backdrop != null) {
+        val surfaceCache = remember(topMeniscusAlpha, bottomRimColor, topRimColor, midRimColor, isDark, shape) {
+            GlassSurfaceDrawCache()
+        }
         this.drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
@@ -324,30 +340,48 @@ fun Modifier.liquidGlass(
             },
             onDrawSurface = {
                 if (size.width <= 0.5f || size.height <= 0.5f) return@drawBackdrop
-                // Translucent glass body tint
-                drawRect(color = resolvedTint)
-                // Soft vertical internal meniscus light catch
-                drawRect(
-                    brush = Brush.verticalGradient(
+                val strokePx = resolvedStroke.toPx()
+                if (surfaceCache.size != size ||
+                    surfaceCache.layoutDirection != layoutDirection ||
+                    surfaceCache.strokePx != strokePx
+                ) {
+                    surfaceCache.size = size
+                    surfaceCache.layoutDirection = layoutDirection
+                    surfaceCache.strokePx = strokePx
+                    surfaceCache.meniscusBrush = Brush.verticalGradient(
                         0.0f to Color.White.copy(alpha = topMeniscusAlpha),
                         0.42f to Color.Transparent,
                         1.0f to bottomRimColor.copy(alpha = if (isDark) 0.08f else 0.06f)
                     )
-                )
-                // Crisp diagonal Fresnel edge rim following the exact shape outline
-                val strokePx = resolvedStroke.toPx()
-                if (strokePx > 0.1f) {
-                    val outline = shape.createOutline(size, layoutDirection, this)
-                    drawOutline(
-                        outline = outline,
-                        brush = Brush.linearGradient(
+                    if (strokePx > 0.1f) {
+                        surfaceCache.outline = shape.createOutline(size, layoutDirection, this)
+                        surfaceCache.rimBrush = Brush.linearGradient(
                             0.0f to topRimColor,
                             0.46f to midRimColor,
                             1.0f to bottomRimColor.copy(alpha = (bottomRimColor.alpha * 0.9f).coerceAtLeast(0.14f)),
                             start = Offset(0f, 0f),
                             end = Offset(size.width, size.height)
-                        ),
-                        style = Stroke(width = strokePx * 1.4f)
+                        )
+                        surfaceCache.stroke = Stroke(width = strokePx * 1.4f)
+                    } else {
+                        surfaceCache.outline = null
+                        surfaceCache.rimBrush = null
+                        surfaceCache.stroke = null
+                    }
+                }
+                // Translucent glass body tint
+                drawRect(color = resolvedTint)
+                // Soft vertical internal meniscus light catch
+                surfaceCache.meniscusBrush?.let { drawRect(brush = it) }
+                // Crisp diagonal Fresnel edge rim following the exact shape outline
+                val outline = surfaceCache.outline
+                val rimBrush = surfaceCache.rimBrush
+                val stroke = surfaceCache.stroke
+                if (outline != null && rimBrush != null && stroke != null) {
+                    drawOutline(
+                        outline = outline,
+                        brush = rimBrush,
+                        style = stroke
                     )
                 }
             }

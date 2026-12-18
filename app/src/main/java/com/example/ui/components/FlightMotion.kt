@@ -497,7 +497,7 @@ fun DrawScope.drawFourPointStar(
     innerRatio: Float = 0.28f
 ) {
     val inner = outerRadius * innerRatio
-    path.reset()
+    path.rewind()
     path.moveTo(center.x, center.y - outerRadius)
     path.lineTo(center.x + inner, center.y - inner)
     path.lineTo(center.x + outerRadius, center.y)

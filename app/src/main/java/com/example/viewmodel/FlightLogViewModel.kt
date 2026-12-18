@@ -74,12 +74,13 @@ class FlightLogViewModel(
     private val _isMutating = MutableStateFlow(false)
     val isMutating: StateFlow<Boolean> = _isMutating.asStateFlow()
     private val swipeDeleteMutex = Mutex()
+    private val favoriteMutex = Mutex()
 
     private val _historyRange = MutableStateFlow(HistoryRangeFilter.ALL)
     val historyRange: StateFlow<HistoryRangeFilter> = _historyRange.asStateFlow()
 
-    private val _historyMood = MutableStateFlow<MoodTag?>(null)
-    val historyMood: StateFlow<MoodTag?> = _historyMood.asStateFlow()
+    private val _historyMood = MutableStateFlow<Set<MoodTag>>(emptySet())
+    val historyMood: StateFlow<Set<MoodTag>> = _historyMood.asStateFlow()
 
     private val _historyFavoritesOnly = MutableStateFlow(false)
     val historyFavoritesOnly: StateFlow<Boolean> = _historyFavoritesOnly.asStateFlow()
@@ -146,6 +147,28 @@ class FlightLogViewModel(
         }
     }
 
+    fun rocketQuickAdd() {
+        if (_isMutating.value || _stopwatchStartMillis.value != null) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            val draft = EntryDraft(
+                occurredAtMillis = System.currentTimeMillis(),
+                useServerTimestamp = true,
+                intensity = EntryConstraints.MAX_INTENSITY,
+                isFavorite = true
+            )
+            val result = try {
+                repository.addDetailed(draft)
+            } finally {
+                _isMutating.value = false
+            }
+            result.fold(
+                onSuccess = { _events.tryEmit(FlightUiEvent.EntrySaved) },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
     fun addDetailed(draft: EntryDraft, onSuccess: () -> Unit = {}) {
         if (_isMutating.value) return
         viewModelScope.launch {
@@ -191,7 +214,9 @@ class FlightLogViewModel(
 
     fun toggleFavorite(entryId: String, notify: Boolean = true) {
         viewModelScope.launch {
-            val result = repository.toggleFavorite(entryId)
+            val result = favoriteMutex.withLock {
+                repository.toggleFavorite(entryId)
+            }
             result.fold(
                 onSuccess = { isFav ->
                     if (notify) _events.tryEmit(FlightUiEvent.FavoriteToggled(isFav))
@@ -314,12 +339,15 @@ class FlightLogViewModel(
         _stopwatchStartMillis.value = null
         _isStopwatchPaused.value = false
         FlightWidgetUpdater.setTimerRunning(appContext, running = false)
-        val elapsedSeconds = (totalElapsedMs / 1_000L).toInt().coerceIn(0, EntryConstraints.MAX_DURATION_MINUTES * 60)
-        val roundedMinutes = ((totalElapsedMs + 30_000L) / 60_000L).toInt()
+        val maxElapsedMs = EntryConstraints.MAX_DURATION_MINUTES.toLong() * 60_000L
+        val elapsedMs = totalElapsedMs.coerceIn(0L, maxElapsedMs)
+        val elapsedSeconds = (elapsedMs / 1_000L).toInt()
+        val roundedMinutes = ((elapsedMs + 30_000L) / 60_000L).toInt()
             .coerceIn(EntryConstraints.MIN_DURATION_MINUTES, EntryConstraints.MAX_DURATION_MINUTES)
         return StopwatchResult(
             elapsedSeconds = elapsedSeconds,
-            durationMinutes = roundedMinutes
+            durationMinutes = roundedMinutes,
+            elapsedMillis = elapsedMs
         )
     }
 
@@ -330,7 +358,8 @@ class FlightLogViewModel(
     }
 
     fun toggleHistoryMood(mood: MoodTag) {
-        _historyMood.value = if (_historyMood.value == mood) null else mood
+        val current = _historyMood.value
+        _historyMood.value = if (mood in current) current - mood else current + mood
     }
 
     fun toggleHistoryFavoritesOnly() {
@@ -352,13 +381,13 @@ class FlightLogViewModel(
         _historySelectedDayKey.value = dayKey
         _historySelectedDayMillis.value = dayStartMillis
         _historyRange.value = HistoryRangeFilter.ALL
-        _historyMood.value = null
+        _historyMood.value = emptySet()
         _historyFavoritesOnly.value = false
     }
 
     fun clearHistoryFilters() {
         _historyRange.value = HistoryRangeFilter.ALL
-        _historyMood.value = null
+        _historyMood.value = emptySet()
         _historyFavoritesOnly.value = false
         _historySelectedDayKey.value = null
         _historySelectedDayMillis.value = null

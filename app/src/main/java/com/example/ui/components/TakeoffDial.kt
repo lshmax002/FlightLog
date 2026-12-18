@@ -13,8 +13,12 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +41,8 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,16 +62,29 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoMetricStyle
+import com.example.ui.theme.RocketAccentGold
+import com.example.ui.theme.RocketFlameAmber
+import com.example.ui.theme.RocketFlameCore
+import com.example.ui.theme.RocketFlameGold
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -73,6 +92,7 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private class StarSeed(
     val xFrac: Float,
@@ -181,7 +201,11 @@ fun OrbitalTakeoffDial(
     lastPlayedPulse: Int = 0,
     returnPulse: Boolean = false,
     onPulseConsumed: (Int) -> Unit = {},
-    onBlockedByTimer: () -> Unit = {}
+    onBlockedByTimer: () -> Unit = {},
+    rocketState: RocketEasterEggState? = null,
+    onRocketChargeStart: () -> Unit = {},
+    onRocketChargeCancel: () -> Unit = {},
+    onDialCenterChanged: (Offset) -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
     val view = LocalView.current
@@ -287,6 +311,11 @@ fun OrbitalTakeoffDial(
                         center = center,
                         radius = glowRadius
                     )
+                    val chargeGlowBrush = Brush.radialGradient(
+                        colors = listOf(RocketFlameGold, RocketFlameAmber.copy(alpha = 0.52f), Color.Transparent),
+                        center = center,
+                        radius = (glowRadius * 1.12f).coerceAtLeast(1f)
+                    )
                     val orbitR = dialMaxR - 11.dp.toPx()
                     val innerOrbitR = dialMaxR - 25.dp.toPx()
                     val orbitStroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
@@ -341,6 +370,7 @@ fun OrbitalTakeoffDial(
                         val progressRatio = progressRatioState.value
                         val drawT = launchProgress.value
                         val drawLaunching = pulseTrigger > 0 && drawT < 0.999f
+                        val charge = rocketState?.chargeAnim?.value ?: 0f
 
                         // Twinkling multi-tone starfield (bright stars render as 4-point sparkles)
                         for (i in DIAL_STARS.indices) {
@@ -397,8 +427,17 @@ fun OrbitalTakeoffDial(
                             )
                         }
 
+                        if (charge > 0.004f) {
+                            drawCircle(
+                                brush = chargeGlowBrush,
+                                radius = glowRadius * (0.88f + charge * 0.24f),
+                                center = center,
+                                alpha = (charge * 0.85f).coerceIn(0f, 0.85f)
+                            )
+                        }
+
                         // Soft rotating radar sweep cone + primary orbital arc + comet head
-                        rotate(orbitAngle, pivot = center) {
+                        rotate(orbitAngle + charge * charge * 540f, pivot = center) {
                             drawCircle(brush = radarConeBrush, radius = orbitR, center = center)
                             drawCircle(brush = orbitSweepBrush, radius = orbitR, center = center, style = orbitStroke)
                             translate(center.x + orbitR, center.y) {
@@ -408,7 +447,7 @@ fun OrbitalTakeoffDial(
                         }
 
                         // Counter-rotating dashed inner telemetry track
-                        rotate(counterAngle, pivot = center) {
+                        rotate(counterAngle - charge * charge * 360f, pivot = center) {
                             drawCircle(
                                 color = dashTrackColor,
                                 radius = innerOrbitR,
@@ -432,6 +471,16 @@ fun OrbitalTakeoffDial(
                                     val pulse = band * band * (1f - waveAngleFrac * 0.35f)
                                     tickColor = lerp(tickColor, secondary.copy(alpha = 0.95f), pulse)
                                     extraLen = pulse * 3.dp.toPx()
+                                }
+                            }
+                            if (charge > 0.004f) {
+                                val tickFrac = i / 48f
+                                if (tickFrac <= charge) {
+                                    val lit = ((charge - tickFrac) / 0.14f).coerceIn(0f, 1f)
+                                    val headBoost = 1f - lit
+                                    val goldCol = lerp(RocketAccentGold, RocketFlameCore, headBoost * 0.8f + charge * 0.25f)
+                                    tickColor = lerp(tickColor, goldCol, 0.85f)
+                                    extraLen = maxOf(extraLen, (2.2f + headBoost * 3.6f + charge * 2.0f).dp.toPx())
                                 }
                             }
                             val tickInner = if (isMajor) majorInner else minorInner
@@ -482,6 +531,37 @@ fun OrbitalTakeoffDial(
                             drawCircle(color = bright, radius = 2.6.dp.toPx(), center = tip)
                         }
 
+                        // Blazing plasma charge-up arc while holding for rocket Easter egg
+                        if (charge > 0.004f) {
+                            val sweep = 360f * charge.coerceIn(0f, 1f)
+                            val arcColor = lerp(RocketAccentGold, RocketFlameCore, charge * 0.52f)
+                            drawArc(
+                                color = RocketFlameAmber.copy(alpha = 0.42f + charge * 0.34f),
+                                startAngle = -90f,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                topLeft = goalArcTopLeft,
+                                size = goalArcSize,
+                                style = Stroke(width = (10f + charge * 5f).dp.toPx(), cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                color = arcColor,
+                                startAngle = -90f,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                topLeft = goalArcTopLeft,
+                                size = goalArcSize,
+                                style = Stroke(width = (4.2f + charge * 1.4f).dp.toPx(), cap = StrokeCap.Round)
+                            )
+                            val endRad = (sweep - 90f) * (PI / 180.0)
+                            val tip = Offset(
+                                center.x + (cos(endRad) * ringR).toFloat(),
+                                center.y + (sin(endRad) * ringR).toFloat()
+                            )
+                            drawCircle(color = RocketFlameGold.copy(alpha = 0.72f), radius = (7.5f + charge * 4f).dp.toPx(), center = tip)
+                            drawCircle(color = RocketFlameCore, radius = 3.2.dp.toPx(), center = tip)
+                        }
+
                         // Triple staggered sonic shockwave rings on launch
                         if (drawLaunching) {
                             drawShockwave(center, dialMaxR, drawT, 0.00f, 0.62f, 0.66f, 0.62f, 3.4.dp.toPx(), primary, 0.84f)
@@ -509,6 +589,10 @@ fun OrbitalTakeoffDial(
             surface = surface,
             bright = bright,
             isDark = extended.isDark,
+            rocketState = rocketState,
+            onRocketChargeStart = onRocketChargeStart,
+            onRocketChargeCancel = onRocketChargeCancel,
+            onDialCenterChanged = onDialCenterChanged,
             onClick = {
                 if (isTimerRunning) {
                     view.performRejectHaptic()
@@ -636,20 +720,47 @@ private fun LaunchDialButton(
     surface: Color,
     bright: Color,
     isDark: Boolean,
+    rocketState: RocketEasterEggState?,
+    onRocketChargeStart: () -> Unit,
+    onRocketChargeCancel: () -> Unit,
+    onDialCenterChanged: (Offset) -> Unit,
     onClick: () -> Unit
 ) {
+    val coroutineScope = rememberCoroutineScope()
+    val latestIsMutating by rememberUpdatedState(isMutating)
+    val latestIsTimerRunning by rememberUpdatedState(isTimerRunning)
+    val latestRocketState by rememberUpdatedState(rocketState)
+    val latestOnClick by rememberUpdatedState(onClick)
+    val latestOnChargeStart by rememberUpdatedState(onRocketChargeStart)
+    val latestOnChargeCancel by rememberUpdatedState(onRocketChargeCancel)
+    val chargeStage = rocketState?.chargeStage ?: 0
+    val isRocketLaunching = rocketState?.isLaunching == true
+    val buttonCd = stringResource(
+        if (isTimerRunning) R.string.counter_timer_locked_title else R.string.counter_launch_action
+    )
+
     Box(
         modifier = Modifier
             .size(186.dp)
+            .onGloballyPositioned { coords ->
+                onDialCenterChanged(coords.boundsInRoot().center)
+            }
             .graphicsLayer {
                 val press = pressProgressState.value
                 val t = launchProgress.value
+                val charge = rocketState?.chargeAnim?.value ?: 0f
                 val recoil = if (pulseTrigger > 0 && t < 0.26f) {
                     sin((t / 0.26f) * PI).toFloat() * 0.042f
                 } else 0f
-                val s = (1f - press * 0.085f + recoil).coerceIn(0.88f, 1.06f)
+                val s = (1f - press * 0.085f - charge * 0.032f + recoil).coerceIn(0.86f, 1.06f)
                 scaleX = s
                 scaleY = s
+                if (charge > 0.004f) {
+                    val phase = rocketState?.phaseSeconds ?: 0f
+                    val tremor = charge.pow(1.45f)
+                    translationX = sin(phase * 134f) * 3.8.dp.toPx() * tremor
+                    translationY = cos(phase * 152f + 0.6f) * 3.2.dp.toPx() * tremor
+                }
             }
             .clip(CircleShape)
             .drawWithCache {
@@ -668,6 +779,11 @@ private fun LaunchDialButton(
                     center = center,
                     radius = r.coerceAtLeast(1f)
                 )
+                val chargeInnerBrush = Brush.radialGradient(
+                    colors = listOf(RocketFlameGold.copy(alpha = 0.56f), RocketFlameAmber.copy(alpha = 0.28f), Color.Transparent),
+                    center = Offset(r, r * 1.12f),
+                    radius = (r * 1.08f).coerceAtLeast(1f)
+                )
                 val specularRimBrush = Brush.linearGradient(
                     colors = listOf(
                         bright.copy(alpha = if (isDark) 0.34f else 0.72f),
@@ -683,12 +799,16 @@ private fun LaunchDialButton(
                 onDrawBehind {
                     val press = pressProgressState.value
                     val t = launchProgress.value
+                    val charge = rocketState?.chargeAnim?.value ?: 0f
                     val flash = if (!isTimerRunning && pulseTrigger > 0 && t < 0.38f) (1f - t / 0.38f).pow(1.4f) else 0f
 
                     drawCircle(brush = restingBrush, radius = r, center = center)
                     val overlayAlpha = (flash * 0.9f + press * 0.32f).coerceIn(0f, 1f)
                     if (overlayAlpha > 0.005f) {
                         drawCircle(brush = flashBrush, radius = r, center = center, alpha = overlayAlpha)
+                    }
+                    if (charge > 0.004f) {
+                        drawCircle(brush = chargeInnerBrush, radius = r, center = center, alpha = charge.coerceIn(0f, 1f))
                     }
                     // Machined inner glass specular highlight
                     drawCircle(
@@ -697,8 +817,11 @@ private fun LaunchDialButton(
                         center = center,
                         style = innerRimStroke
                     )
-                    // Outer crisp ring shifting emerald on launch / brightening on press
-                    val rimColor = lerp(accent.copy(alpha = 0.65f + press * 0.35f), secondary, flash * 0.9f)
+                    // Outer crisp ring shifting emerald on launch / brightening on press / blazing gold on rocket charge
+                    val baseRim = lerp(accent.copy(alpha = 0.65f + press * 0.35f), secondary, flash * 0.9f)
+                    val rimColor = if (charge > 0.004f) {
+                        lerp(baseRim, lerp(RocketAccentGold, RocketFlameCore, charge * 0.65f), charge.coerceIn(0f, 1f))
+                    } else baseRim
                     drawCircle(
                         color = rimColor,
                         radius = r - 1.dp.toPx(),
@@ -706,22 +829,107 @@ private fun LaunchDialButton(
                         style = borderStroke
                     )
                     // Tightening charge-up halo while pressing
-                    if (press > 0.02f) {
+                    if (press > 0.02f || charge > 0.004f) {
+                        val haloColor = if (charge > 0.004f) {
+                            lerp(RocketAccentGold, RocketFlameCore, charge * 0.5f).copy(alpha = 0.38f + charge * 0.58f)
+                        } else {
+                            accent.copy(alpha = press * 0.48f)
+                        }
+                        val insetDp = 6f + (1f - press) * 14f - charge * 2f
                         drawCircle(
-                            color = accent.copy(alpha = press * 0.48f),
-                            radius = r - (6f + (1f - press) * 14f).dp.toPx(),
+                            color = haloColor,
+                            radius = (r - insetDp.coerceAtLeast(3f).dp.toPx()).coerceAtLeast(1f),
                             center = center,
                             style = chargeStroke
                         )
                     }
                 }
             }
-            .clickable(
-                enabled = !isMutating,
+            .indication(
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true, color = if (isTimerRunning) tertiary else primary),
-                onClick = onClick
+                indication = ripple(bounded = true, color = if (isTimerRunning) tertiary else primary)
             )
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                if (!isMutating && !isRocketLaunching) {
+                    onClick(label = buttonCd) {
+                        latestOnClick()
+                        true
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val rs = latestRocketState
+                    if (latestIsMutating || rs?.isLaunching == true) {
+                        waitForUpOrCancellation()
+                        return@awaitEachGesture
+                    }
+                    val press = PressInteraction.Press(down.position)
+                    interactionSource.tryEmit(press)
+                    val seqAtDown = rs?.launchSeq ?: 0
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val maxHoldRadius = (size.width.coerceAtMost(size.height) * 0.72f).coerceAtLeast(110f)
+                    val slop = viewConfiguration.touchSlop * 1.4f
+                    var startedCharge = false
+                    val chargeTimerJob = if (!latestIsTimerRunning && rs != null) {
+                        coroutineScope.launch {
+                            delay(RocketEasterEggState.CHARGE_HOLD_DELAY_MS)
+                            startedCharge = true
+                            latestOnChargeStart()
+                        }
+                    } else {
+                        null
+                    }
+                    var cancelled = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val currentRs = latestRocketState
+                            val launchedNow = currentRs != null &&
+                                (currentRs.launchSeq != seqAtDown || currentRs.isLaunching)
+                            if (launchedNow) {
+                                break
+                            }
+                            if (!change.pressed || change.changedToUpIgnoreConsumed()) {
+                                if (!startedCharge && (change.isConsumed || (change.position - down.position).getDistance() > slop)) {
+                                    cancelled = true
+                                }
+                                if (!cancelled && !startedCharge) {
+                                    change.consume()
+                                    latestOnClick()
+                                }
+                                break
+                            }
+                            if (!startedCharge) {
+                                if (change.isConsumed || (change.position - down.position).getDistance() > slop) {
+                                    cancelled = true
+                                    break
+                                }
+                            } else {
+                                if ((change.position - center).getDistance() > maxHoldRadius) {
+                                    cancelled = true
+                                    break
+                                }
+                                change.consume()
+                            }
+                        }
+                    } finally {
+                        chargeTimerJob?.cancel()
+                        val currentRs = latestRocketState
+                        val launchedNow = currentRs != null &&
+                            (currentRs.launchSeq != seqAtDown || currentRs.isLaunching)
+                        if ((startedCharge || currentRs?.isCharging == true) && !launchedNow) {
+                            latestOnChargeCancel()
+                        }
+                        interactionSource.tryEmit(
+                            if (cancelled) PressInteraction.Cancel(press) else PressInteraction.Release(press)
+                        )
+                    }
+                }
+            }
             .testTag("quick_add_button"),
         contentAlignment = Alignment.Center
     ) {
@@ -731,16 +939,16 @@ private fun LaunchDialButton(
         ) {
             Icon(
                 imageVector = if (isTimerRunning) AppIcons.Timer else Icons.AutoMirrored.Rounded.Send,
-                contentDescription = stringResource(
-                    if (isTimerRunning) R.string.counter_timer_locked_title else R.string.counter_launch_action
-                ),
+                contentDescription = buttonCd,
                 modifier = Modifier
                     .size(38.dp)
                     .graphicsLayer {
                         val t = launchProgress.value
                         val press = pressProgressState.value
+                        val charge = rocketState?.chargeAnim?.value ?: 0f
                         val launching = !isTimerRunning && pulseTrigger > 0 && t < 0.999f
                         val planeAlpha = when {
+                            isRocketLaunching -> 0f
                             !launching -> 1f
                             t < 0.035f -> 1f - (t / 0.035f)
                             t < 0.70f -> 0f
@@ -751,34 +959,54 @@ private fun LaunchDialButton(
                             1f - (1f - u).pow(3)
                         } else 1f
                         val returnShift = (1f - returnU) * 28.dp.toPx()
-                        val crouch = if (!launching && !isTimerRunning) press * 4.5.dp.toPx() else 0f
+                        val crouch = if (!launching && !isTimerRunning) press * 4.5.dp.toPx() * (1f - charge) else 0f
+                        val chargeLift = if (!isTimerRunning) -charge * 6.dp.toPx() else 0f
                         alpha = planeAlpha
                         translationX = -returnShift - crouch
-                        translationY = returnShift + crouch
-                        rotationZ = if (!launching && !isTimerRunning) -press * 6f else 0f
-                        val s = (0.68f + 0.32f * returnU) * (1f - (if (!launching) press * 0.06f else 0f))
+                        translationY = returnShift + crouch + chargeLift
+                        rotationZ = if (!launching && !isTimerRunning) {
+                            -press * 6f * (1f - charge) - charge * 55f
+                        } else 0f
+                        val s = (0.68f + 0.32f * returnU) *
+                            (1f - (if (!launching) press * 0.06f * (1f - charge) else 0f) + charge * 0.16f)
                         scaleX = s
                         scaleY = s
                     }
                     .rotate(if (isTimerRunning) 0f else -35f),
-                tint = if (isTimerRunning) tertiary else primary
+                tint = when {
+                    chargeStage > 0 -> if (isDark) RocketFlameGold else tertiary
+                    isTimerRunning -> tertiary
+                    else -> primary
+                }
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = stringResource(
-                    if (isTimerRunning) R.string.counter_timer_locked_title else R.string.counter_launch_action
-                ),
+                text = when {
+                    chargeStage == 1 -> stringResource(R.string.rocket_stage_title_3)
+                    chargeStage == 2 -> stringResource(R.string.rocket_stage_title_2)
+                    chargeStage >= 3 -> stringResource(R.string.rocket_stage_title_1)
+                    isTimerRunning -> stringResource(R.string.counter_timer_locked_title)
+                    else -> stringResource(R.string.counter_launch_action)
+                },
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (chargeStage > 0 && isDark) RocketFlameCore else MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = stringResource(
-                    if (isTimerRunning) R.string.counter_timer_locked_sub else R.string.counter_launch_sub
-                ),
+                text = when {
+                    chargeStage == 1 -> stringResource(R.string.rocket_stage_sub_3)
+                    chargeStage == 2 -> stringResource(R.string.rocket_stage_sub_2)
+                    chargeStage >= 3 -> stringResource(R.string.rocket_stage_sub_1)
+                    isTimerRunning -> stringResource(R.string.counter_timer_locked_sub)
+                    else -> stringResource(R.string.counter_launch_sub)
+                },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (isTimerRunning) tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+                color = when {
+                    chargeStage > 0 -> if (isDark) RocketFlameGold else tertiary
+                    isTimerRunning -> tertiary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
         }
     }

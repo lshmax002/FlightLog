@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -31,9 +32,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -45,6 +49,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -113,7 +118,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -162,6 +170,7 @@ import com.example.ui.components.performTickHaptic
 import com.example.ui.components.pressScale
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.util.FlightSoundEffects
 import com.example.util.OemCompat
 import com.example.util.OemFamily
 import com.example.widget.FlightWidgetUpdater
@@ -232,7 +241,8 @@ fun SettingsScreen(
     onClearAllEntries: () -> Unit,
     onShowMessage: (String) -> Unit,
     isSavingApk: Boolean = false,
-    onSaveApk: () -> Unit = {}
+    onSaveApk: () -> Unit = {},
+    onSoundEffectsChange: (Boolean) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -613,13 +623,67 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
                     SwitchSettingRow(
-                        icon = AppIcons.Schedule,
-                        title = stringResource(R.string.settings_keep_start_fixed_title),
-                        subtitle = stringResource(R.string.settings_keep_start_fixed_desc),
-                        checked = preferences.keepStartFixed,
-                        onCheckedChange = onKeepStartFixedChange,
-                        testTag = "switch_keep_start_fixed"
+                        icon = AppIcons.VolumeUp,
+                        title = stringResource(R.string.settings_sound_effects_title),
+                        subtitle = stringResource(R.string.settings_sound_effects_desc),
+                        checked = preferences.soundEffectsEnabled,
+                        onCheckedChange = { enabled ->
+                            onSoundEffectsChange(enabled)
+                            if (enabled) {
+                                FlightSoundEffects.playTakeoff(context)
+                            }
+                        },
+                        testTag = "switch_sound_effects"
                     )
+                    AnimatedVisibility(
+                        visible = preferences.soundEffectsEnabled,
+                        enter = expandVertically(tween(220, easing = FlightMotion.EmphasizedDecelerate)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                    ) {
+                        val playPreview: (() -> Unit) -> Unit = { play ->
+                            view.performTickHaptic()
+                            if (FlightSoundEffects.isMediaVolumeMuted(context)) {
+                                onShowMessage(context.getString(R.string.settings_sound_media_muted_hint))
+                            } else {
+                                play()
+                            }
+                        }
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 52.dp, end = 16.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            TextButton(
+                                onClick = { playPreview { FlightSoundEffects.playTakeoff(context) } },
+                                modifier = Modifier.testTag("preview_takeoff_sound")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_sound_preview_takeoff),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                            TextButton(
+                                onClick = { playPreview { FlightSoundEffects.playLanding(context) } },
+                                modifier = Modifier.testTag("preview_landing_sound")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_sound_preview_landing),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                            TextButton(
+                                onClick = { playPreview { FlightSoundEffects.playRocketLaunch(context) } },
+                                modifier = Modifier.testTag("preview_rocket_sound")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_sound_preview_rocket),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
                     HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
                     SwitchSettingRow(
                         icon = Icons.Rounded.Lock,
@@ -656,6 +720,16 @@ fun SettingsScreen(
                         icon = AppIcons.VisibilityOff,
                         title = stringResource(R.string.settings_shield_now),
                         onClick = onEnableShieldNow
+                    )
+                }
+            }
+
+            // Recording preferences
+            SettingsSection(title = stringResource(R.string.settings_recording_section)) {
+                AvionicsCard(modifier = Modifier.fillMaxWidth()) {
+                    DurationAnchorSettingContent(
+                        keepStartFixed = preferences.keepStartFixed,
+                        onKeepStartFixedChange = onKeepStartFixedChange
                     )
                 }
             }
@@ -1393,6 +1467,178 @@ private fun SwitchSettingRow(
                 onCheckedChange(it)
             }
         )
+    }
+}
+
+@Composable
+private fun DurationAnchorSettingContent(
+    keepStartFixed: Boolean,
+    onKeepStartFixedChange: (Boolean) -> Unit
+) {
+    val view = LocalView.current
+    val extended = LocalFlightLogColors.current
+    val colorScheme = MaterialTheme.colorScheme
+    val trackShape = RoundedCornerShape(16.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(
+                imageVector = AppIcons.Schedule,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = colorScheme.primary
+            )
+            Text(
+                text = stringResource(R.string.settings_duration_anchor_title),
+                style = MaterialTheme.typography.bodyLarge
+            )
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = trackShape,
+            color = colorScheme.surfaceVariant.copy(alpha = if (extended.isDark) 0.42f else 0.55f),
+            border = BorderStroke(1.dp, extended.hairlineBorder)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .padding(4.dp)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DurationAnchorOption(
+                    label = stringResource(R.string.settings_duration_anchor_start),
+                    selected = keepStartFixed,
+                    isDark = extended.isDark,
+                    testTag = "option_keep_start_fixed",
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    onClick = {
+                        if (!keepStartFixed) {
+                            view.performTickHaptic()
+                            onKeepStartFixedChange(true)
+                        }
+                    }
+                )
+                DurationAnchorOption(
+                    label = stringResource(R.string.settings_duration_anchor_end),
+                    selected = !keepStartFixed,
+                    isDark = extended.isDark,
+                    testTag = "option_keep_end_fixed",
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    onClick = {
+                        if (keepStartFixed) {
+                            view.performTickHaptic()
+                            onKeepStartFixedChange(false)
+                        }
+                    }
+                )
+            }
+        }
+
+        AnimatedContent(
+            targetState = keepStartFixed,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+            label = "duration_anchor_desc"
+        ) { anchorStart ->
+            Text(
+                text = stringResource(
+                    if (anchorStart) {
+                        R.string.settings_duration_anchor_desc_start
+                    } else {
+                        R.string.settings_duration_anchor_desc_end
+                    }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DurationAnchorOption(
+    label: String,
+    selected: Boolean,
+    isDark: Boolean,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) {
+            colorScheme.primaryContainer.copy(alpha = if (isDark) 0.92f else 1f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "duration_anchor_container"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) {
+            colorScheme.primary.copy(alpha = if (isDark) 0.55f else 0.42f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "duration_anchor_border"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) {
+            colorScheme.onPrimaryContainer
+        } else {
+            colorScheme.onSurfaceVariant
+        },
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "duration_anchor_content"
+    )
+
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .semantics {
+                this.selected = selected
+                this.role = Role.RadioButton
+            }
+            .testTag(testTag),
+        shape = RoundedCornerShape(12.dp),
+        color = containerColor,
+        contentColor = contentColor,
+        border = if (borderColor.alpha > 0f) BorderStroke(1.dp, borderColor) else null
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

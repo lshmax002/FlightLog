@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Install-time normal permission for tactile rocket charge & liftoff rumble -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- Strictly block network, device info, location, camera, microphone, storage, and ad-id permissions -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />

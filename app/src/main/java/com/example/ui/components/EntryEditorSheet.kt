@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -82,18 +82,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.DateTimeUtils
-import com.example.domain.DebriefTone
 import com.example.domain.FlightDebriefEngine
 import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
@@ -121,6 +120,7 @@ fun EntryEditorSheet(
     prefilledDurationMinutes: Int? = null,
     fromStopwatch: Boolean = false,
     stopwatchElapsedSeconds: Int? = null,
+    stopwatchElapsedMillis: Long? = null,
     nickname: String = "",
     referenceGroup: DurationReferenceGroup = DurationReferenceGroup.GLOBAL,
     keepStartFixed: Boolean = true,
@@ -130,14 +130,23 @@ fun EntryEditorSheet(
 ) {
     val view = LocalView.current
     val extended = LocalFlightLogColors.current
-    val initialWindow = remember(editingEntry?.id, prefilledDurationMinutes, fromStopwatch, stopwatchElapsedSeconds) {
+    val initialWindow = remember(
+        editingEntry?.id,
+        editingEntry?.durationMillis,
+        prefilledDurationMinutes,
+        fromStopwatch,
+        stopwatchElapsedSeconds,
+        stopwatchElapsedMillis
+    ) {
         computeInitialEditorWindow(
             editingOccurredAtMillis = editingEntry?.occurredAtMillis,
             editingDurationMinutes = editingEntry?.durationMinutes,
             prefilledDurationMinutes = prefilledDurationMinutes,
             fromStopwatch = fromStopwatch,
             stopwatchElapsedSeconds = stopwatchElapsedSeconds,
-            nowMillis = System.currentTimeMillis()
+            nowMillis = System.currentTimeMillis(),
+            editingDurationMillis = editingEntry?.durationMillis,
+            stopwatchElapsedMillis = stopwatchElapsedMillis
         )
     }
     val initialStartMillis = initialWindow.first
@@ -147,15 +156,32 @@ fun EntryEditorSheet(
         initialDurMins?.toString().orEmpty()
     }
 
-    var startMillis by remember(editingEntry?.id, fromStopwatch, stopwatchElapsedSeconds) {
+    var startMillis by remember(editingEntry?.id, editingEntry?.durationMillis, fromStopwatch, stopwatchElapsedSeconds, stopwatchElapsedMillis) {
         mutableStateOf(initialStartMillis)
     }
-    var endMillis by remember(editingEntry?.id, prefilledDurationMinutes, fromStopwatch, stopwatchElapsedSeconds) {
+    var endMillis by remember(editingEntry?.id, editingEntry?.durationMillis, prefilledDurationMinutes, fromStopwatch, stopwatchElapsedSeconds, stopwatchElapsedMillis) {
         mutableStateOf(initialEndMillis)
     }
     var dateTimeModified by remember(editingEntry?.id, fromStopwatch) { mutableStateOf(false) }
-    var durationText by remember(editingEntry?.id, prefilledDurationMinutes, fromStopwatch, stopwatchElapsedSeconds) {
+    var durationText by remember(editingEntry?.id, editingEntry?.durationMillis, prefilledDurationMinutes, fromStopwatch, stopwatchElapsedSeconds, stopwatchElapsedMillis) {
         mutableStateOf(initialDurationText)
+    }
+    var exactDurationMillis by remember(
+        editingEntry?.id,
+        editingEntry?.durationMillis,
+        prefilledDurationMinutes,
+        fromStopwatch,
+        stopwatchElapsedSeconds,
+        stopwatchElapsedMillis
+    ) {
+        mutableStateOf(
+            when {
+                fromStopwatch -> stopwatchElapsedMillis ?: stopwatchElapsedSeconds?.toLong()?.times(1_000L)
+                editingEntry != null -> editingEntry.effectiveDurationMillis
+                prefilledDurationMinutes != null -> prefilledDurationMinutes.toLong() * 60_000L
+                else -> null
+            }
+        )
     }
     var selectedMoods by remember(editingEntry?.id, fromStopwatch) {
         mutableStateOf(editingEntry?.moodTags ?: emptySet())
@@ -173,7 +199,9 @@ fun EntryEditorSheet(
     fun updateDuration(newDurText: String) {
         durationText = newDurText
         validationError = null
-        val mins = newDurText.toIntOrNull() ?: 0
+        val parsed = newDurText.toIntOrNull()
+        val mins = parsed ?: 0
+        exactDurationMillis = if (newDurText.isBlank()) null else parsed?.toLong()?.times(60_000L)
         if (keepStartFixed) {
             endMillis = startMillis + mins * 60_000L
         } else {
@@ -217,10 +245,11 @@ fun EntryEditorSheet(
         if (isDissolving) return
         isDissolving = true
         showDiscardDialog = false
+        view.performTickHaptic()
         scope.launch {
             dissolveAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(520, easing = FlightMotion.EmphasizedAccelerate)
+                animationSpec = tween(DISSOLVE_DURATION_MS, easing = LinearEasing)
             )
             allowDismiss = true
             onDismiss()
@@ -244,7 +273,8 @@ fun EntryEditorSheet(
     fun attemptSave(): Boolean {
         if (isSaving) return false
         val now = System.currentTimeMillis()
-        if (dateTimeModified && startMillis > now + 60_000L) {
+        val occurredAtChanged = dateTimeModified || startMillis != initialStartMillis
+        if (occurredAtChanged && startMillis > now + 60_000L) {
             view.performRejectHaptic()
             validationError = futureErrorMsg
             return false
@@ -265,14 +295,15 @@ fun EntryEditorSheet(
         showDiscardDialog = false
         val draft = EntryDraft(
             occurredAtMillis = startMillis,
-            useServerTimestamp = editingEntry == null && !dateTimeModified && !fromStopwatch,
+            useServerTimestamp = editingEntry == null && !occurredAtChanged && !fromStopwatch,
             durationMinutes = parsedDuration,
             moods = selectedMoods,
             intensity = selectedIntensity,
             note = noteText.trim().takeIf { it.isNotEmpty() },
-            isFavorite = isFavorite
+            isFavorite = isFavorite,
+            durationMillis = exactDurationMillis ?: parsedDuration?.let { it.toLong() * 60_000L }
         )
-        onSave(draft, dateTimeModified)
+        onSave(draft, occurredAtChanged)
         return true
     }
 
@@ -381,15 +412,10 @@ fun EntryEditorSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer {
-                            if (isDissolving) {
-                                val p = dissolveAnim.value
-                                alpha = (1f - p * 1.5f).coerceIn(0f, 1f)
-                                scaleX = 1f - p * 0.05f
-                                scaleY = 1f - p * 0.05f
-                                translationY = -p * 36.dp.toPx()
-                            }
-                        }
+                        .dissolveSheetContent(
+                            isDissolving = isDissolving,
+                            progressProvider = { dissolveAnim.value }
+                        )
                         .verticalScroll(scrollState)
                         .padding(horizontal = 22.dp)
                         .padding(bottom = 28.dp)
@@ -477,7 +503,7 @@ fun EntryEditorSheet(
                     label = stringResource(R.string.editor_start_time_label),
                     icon = AppIcons.CalendarToday,
                     dateText = DateTimeUtils.formatFullDate(startMillis),
-                    timeText = DateTimeUtils.formatTime(startMillis),
+                    timeText = DateTimeUtils.formatTimeWithMillis(startMillis),
                     onDateClick = {
                         view.performTapHaptic()
                         activePickerTarget = PickerTarget.START_DATE
@@ -492,7 +518,7 @@ fun EntryEditorSheet(
                     label = stringResource(R.string.editor_end_time_label),
                     icon = AppIcons.Schedule,
                     dateText = DateTimeUtils.formatFullDate(endMillis),
-                    timeText = DateTimeUtils.formatTime(endMillis),
+                    timeText = DateTimeUtils.formatTimeWithMillis(endMillis),
                     onDateClick = {
                         view.performTapHaptic()
                         activePickerTarget = PickerTarget.END_DATE
@@ -522,9 +548,9 @@ fun EntryEditorSheet(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    val calculatedDur = durationText.toIntOrNull() ?: 0
+                    val calculatedDurMs = exactDurationMillis
                     Text(
-                        text = if (calculatedDur > 0) "${calculatedDur} 分钟" else "0 分钟",
+                        text = if (calculatedDurMs != null) DateTimeUtils.formatStopwatchMillis(calculatedDurMs) else "00:00.000",
                         style = MonoReadoutStyle.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -907,8 +933,8 @@ fun EntryEditorSheet(
 
             if (isDissolving) {
                 ParticleDissolveOverlay(
-                    progress = dissolveAnim.value,
-                    modifier = Modifier.fillMaxSize()
+                    progressProvider = { dissolveAnim.value },
+                    modifier = Modifier.matchParentSize()
                 )
             }
         }
@@ -916,8 +942,12 @@ fun EntryEditorSheet(
     }
 
         if (showDiscardDialog) {
-            val elapsedReadable = remember(stopwatchElapsedSeconds) {
-                FlightDebriefEngine.formatElapsedReadable(stopwatchElapsedSeconds ?: 0)
+            val elapsedReadable = remember(stopwatchElapsedSeconds, stopwatchElapsedMillis) {
+                if (stopwatchElapsedMillis != null) {
+                    DateTimeUtils.formatStopwatchMillis(stopwatchElapsedMillis)
+                } else {
+                    FlightDebriefEngine.formatElapsedReadable(stopwatchElapsedSeconds ?: 0)
+                }
             }
             val discardTitle = stringResource(
                 when {
@@ -1018,8 +1048,10 @@ fun EntryEditorSheet(
                                     startMillis = endMillis
                                 }
                             }
-                            val diff = ((endMillis - startMillis) / 60_000L).toInt().coerceAtLeast(0)
+                            val diffMs = (endMillis - startMillis).coerceAtLeast(0L)
+                            val diff = (diffMs / 60_000L).toInt()
                             durationText = if (diff > 0) diff.toString() else ""
+                            exactDurationMillis = if (diffMs > 0L) diffMs else null
                             dateTimeModified = true
                             validationError = null
                         }
@@ -1089,8 +1121,10 @@ fun EntryEditorSheet(
                                 startMillis = endMillis
                             }
                         }
-                        val diff = ((endMillis - startMillis) / 60_000L).toInt().coerceAtLeast(0)
+                        val diffMs = (endMillis - startMillis).coerceAtLeast(0L)
+                        val diff = (diffMs / 60_000L).toInt()
                         durationText = if (diff > 0) diff.toString() else ""
+                        exactDurationMillis = if (diffMs > 0L) diffMs else null
                         dateTimeModified = true
                         validationError = null
                         activePickerTarget = null
@@ -1172,8 +1206,11 @@ private fun TimeRangeBox(
             ) {
                 Text(
                     text = timeText,
-                    style = MonoReadoutStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    style = MonoReadoutStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                 )
             }
@@ -1237,167 +1274,5 @@ internal fun EditorSectionHeader(
             }
         }
         trailing?.invoke()
-    }
-}
-
-@Composable
-private fun FlightDebriefCard(
-    elapsedSeconds: Int,
-    referenceGroup: DurationReferenceGroup,
-    nickname: String,
-    seed: Int,
-    onShuffle: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val debrief = remember(elapsedSeconds, referenceGroup, nickname, seed) {
-        FlightDebriefEngine.evaluate(
-            elapsedSeconds = elapsedSeconds,
-            group = referenceGroup,
-            nickname = nickname,
-            seed = seed
-        )
-    }
-    val accent = when (debrief.tone) {
-        DebriefTone.QUICK -> MaterialTheme.colorScheme.primary
-        DebriefTone.BALANCED -> MaterialTheme.colorScheme.secondary
-        DebriefTone.EXTENDED -> MaterialTheme.colorScheme.tertiary
-    }
-    val container = when (debrief.tone) {
-        DebriefTone.QUICK -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-        DebriefTone.BALANCED -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
-        DebriefTone.EXTENDED -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f)
-    }
-    val groupLabel = stringResource(referenceGroup.labelRes)
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("flight_debrief_card"),
-        shape = RoundedCornerShape(22.dp),
-        color = container,
-        border = BorderStroke(1.2.dp, accent.copy(alpha = 0.48f))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = AppIcons.AutoAwesome,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.debrief_card_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = accent.copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
-                    ) {
-                        Text(
-                            text = debrief.badge,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = accent,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-                TactileIconButton(
-                    onClick = onShuffle,
-                    hapticTick = true,
-                    modifier = Modifier.testTag("debrief_shuffle_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.debrief_shuffle_cd),
-                        tint = accent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Column(modifier = Modifier.padding(end = 8.dp)) {
-                Text(
-                    text = stringResource(R.string.debrief_recorded_fmt, debrief.formattedElapsed),
-                    style = MonoReadoutStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                    color = accent
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                AnimatedContent(
-                    targetState = debrief,
-                    transitionSpec = {
-                        fadeIn(tween(200)) togetherWith fadeOut(tween(140)) using SizeTransform(clip = false)
-                    },
-                    contentKey = { it.headline },
-                    label = "debrief_text_swap"
-                ) { current ->
-                    Column {
-                        Text(
-                            text = current.headline,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = current.encouragement,
-                            style = MaterialTheme.typography.bodySmall,
-                            lineHeight = 19.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.68f),
-                            border = BorderStroke(1.dp, accent.copy(alpha = 0.22f))
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Favorite,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier
-                                        .padding(top = 2.dp)
-                                        .size(14.dp)
-                                )
-                                Text(
-                                    text = current.healthTip,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    lineHeight = 17.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.debrief_reference_fmt, groupLabel),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = LocalFlightLogColors.current.mutedText
-                )
-            }
-        }
     }
 }

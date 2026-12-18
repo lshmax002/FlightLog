@@ -96,6 +96,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -109,6 +110,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -154,7 +157,9 @@ import com.example.ui.components.LocalTopGlassBarInset
 import com.example.ui.components.PinLockScreen
 import com.example.ui.components.PrivacyShieldOverlay
 import com.example.ui.components.ProgressiveBlurTopBar
+import com.example.ui.components.RocketLaunchOverlay
 import com.example.ui.components.TactileIconButton
+import com.example.ui.components.rememberRocketEasterEggState
 import com.example.ui.components.liquidGlass
 import com.example.ui.components.topBarForegroundColor
 import com.example.ui.components.performRejectHaptic
@@ -172,6 +177,7 @@ import com.example.ui.screens.TrendsScreen
 import com.example.ui.screens.WelcomeOnboardingScreen
 import com.example.ui.theme.FlightLogTheme
 import com.example.ui.theme.LocalFlightLogColors
+import com.example.util.FlightSoundEffects
 import com.example.util.OemCompat
 import com.example.viewmodel.FlightLogViewModel
 import com.example.viewmodel.FlightUiEvent
@@ -219,8 +225,6 @@ private data class BannerToast(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Enforce screenshot & recents-thumbnail blocking immediately before any frame renders
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val initialDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         enableEdgeToEdge(
@@ -256,7 +260,7 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(preferences.loaded, preferences.screenSecure) {
-                if (!preferences.loaded || preferences.screenSecure) {
+                if (preferences.loaded && preferences.screenSecure) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -275,6 +279,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         FlightWidgetUpdater.refreshIfStale(applicationContext)
+    }
+
+    override fun onDestroy() {
+        if (!isChangingConfigurations) {
+            FlightSoundEffects.release()
+        }
+        super.onDestroy()
     }
 }
 
@@ -456,6 +467,7 @@ private fun FlightLogShell(
     val entriesState by viewModel.entriesState.collectAsStateWithLifecycle()
     val isMutating by viewModel.isMutating.collectAsStateWithLifecycle()
     val stopwatchStartMillis by viewModel.stopwatchStartMillis.collectAsStateWithLifecycle()
+    val isStopwatchPaused by viewModel.isStopwatchPaused.collectAsStateWithLifecycle()
     val isTimerRunning = stopwatchStartMillis != null
 
     val navController = rememberNavController()
@@ -468,6 +480,7 @@ private fun FlightLogShell(
     var prefilledDuration by rememberSaveable { mutableStateOf<Int?>(null) }
     var isFromStopwatch by rememberSaveable { mutableStateOf(false) }
     var stopwatchElapsedSeconds by rememberSaveable { mutableStateOf<Int?>(null) }
+    var stopwatchElapsedMillis by rememberSaveable { mutableStateOf<Long?>(null) }
     var pulseTrigger by remember { mutableIntStateOf(0) }
     var lastPlayedPulse by remember { mutableIntStateOf(0) }
     var showPlusOneBadge by remember { mutableStateOf(true) }
@@ -478,9 +491,22 @@ private fun FlightLogShell(
     var activeToast by remember { mutableStateOf<BannerToast?>(null) }
     var renderedToast by remember { mutableStateOf<BannerToast?>(null) }
     activeToast?.let { renderedToast = it }
+    val rocketState = rememberRocketEasterEggState()
+    val rocketScope = rememberCoroutineScope()
+    val latestSoundEnabled by rememberUpdatedState(preferences.soundEffectsEnabled)
+
+    DisposableEffect(Unit) {
+        onDispose { rocketState.cancelEverythingImmediate(context) }
+    }
 
     LaunchedEffect(isTimerRunning) {
         if (!isTimerRunning) showTimerBlockedDialog = false
+    }
+
+    LaunchedEffect(currentRoute, isTimerRunning) {
+        if (currentRoute != ROUTE_COUNTER || isTimerRunning) {
+            rocketState.abortAll(rocketScope, context)
+        }
     }
 
     // Play takeoff animation whenever returning to the Counter tab from another destination
@@ -500,7 +526,9 @@ private fun FlightLogShell(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                rocketState.abortAll(rocketScope, context)
+            } else if (event == Lifecycle.Event.ON_RESUME) {
                 val seq = FlightWidgetUpdater.getWidgetTakeoffSeq(context)
                 if (seq > lastSeenWidgetSeq) {
                     lastSeenWidgetSeq = seq
@@ -526,6 +554,7 @@ private fun FlightLogShell(
         prefilledDuration = null
         isFromStopwatch = false
         stopwatchElapsedSeconds = null
+        stopwatchElapsedMillis = null
         showEditorSheet = true
     }
 
@@ -555,13 +584,8 @@ private fun FlightLogShell(
                 FlightUiEvent.EntryRestored,
                 FlightUiEvent.EntryUndone,
                 is FlightUiEvent.BatchUpdated,
-                is FlightUiEvent.BatchDeleted -> Unit
-                is FlightUiEvent.FavoriteToggled -> showToast(
-                    context.getString(
-                        if (event.isFavorite) R.string.favorite_added_toast
-                        else R.string.favorite_removed_toast
-                    )
-                )
+                is FlightUiEvent.BatchDeleted,
+                is FlightUiEvent.FavoriteToggled -> Unit
                 FlightUiEvent.AllCleared -> showToast(context.getString(R.string.all_cleared_toast))
                 FlightUiEvent.Error -> showToast(context.getString(R.string.error_write_failed), isError = true)
             }
@@ -589,7 +613,13 @@ private fun FlightLogShell(
     val allEntries = (entriesState as? UiState.Success)?.data.orEmpty()
     val intervalMap = remember(allEntries) { FlightStatsCalculator.buildIntervalMap(allEntries) }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                rocketState.overlayTopLeftInRoot = coords.positionInRoot()
+            }
+    ) {
         val useRail = maxWidth >= 600.dp
         val showFloatingBottomBar = isTopLevel && !useRail
         val layoutDirection = LocalLayoutDirection.current
@@ -606,7 +636,20 @@ private fun FlightLogShell(
             skyBackdrop
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (rocketState.isActive) {
+                        translationX = rocketState.shakeXDp * density
+                        translationY = rocketState.shakeYDp * density
+                        rotationZ = rocketState.shakeRot
+                        val s = rocketState.shakeScale
+                        scaleX = s
+                        scaleY = s
+                    }
+                }
+        ) {
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0)
@@ -691,6 +734,7 @@ private fun FlightLogShell(
                                 preferences = preferences,
                                 isMutating = isMutating,
                                 stopwatchStartMillis = stopwatchStartMillis,
+                                isStopwatchPaused = isStopwatchPaused,
                                 pulseTrigger = pulseTrigger,
                                 lastPlayedPulse = lastPlayedPulse,
                                 showPlusOneBadge = showPlusOneBadge,
@@ -702,17 +746,29 @@ private fun FlightLogShell(
                                         view.performRejectHaptic()
                                         showTimerBlockedDialog = true
                                     } else {
+                                        if (!isMutating && preferences.soundEffectsEnabled) {
+                                            FlightSoundEffects.playTakeoff(context)
+                                        }
                                         viewModel.quickAdd()
                                     }
                                 },
                                 onOpenDetailedAdd = { openNewEntryEditor() },
-                                onStartStopwatch = { viewModel.startStopwatch() },
+                                onStartStopwatch = {
+                                    if (!isTimerRunning && preferences.soundEffectsEnabled) {
+                                        FlightSoundEffects.playTakeoff(context)
+                                    }
+                                    viewModel.startStopwatch()
+                                },
                                 onStopStopwatch = {
                                     val result = viewModel.stopStopwatchAndConsume() ?: return@CounterScreen
+                                    if (preferences.soundEffectsEnabled) {
+                                        FlightSoundEffects.playLanding(context)
+                                    }
                                     editingEntry = null
                                     prefilledDuration = result.durationMinutes
                                     isFromStopwatch = true
                                     stopwatchElapsedSeconds = result.elapsedSeconds
+                                    stopwatchElapsedMillis = result.elapsedMillis
                                     showEditorSheet = true
                                 },
                                 onEntryClick = { id ->
@@ -720,7 +776,31 @@ private fun FlightLogShell(
                                 },
                                 onToggleFavorite = { id -> viewModel.toggleFavorite(id) },
                                 onViewAllHistory = { navigateToTab(ROUTE_HISTORY) },
-                                onRetry = { viewModel.retryLoad() }
+                                onRetry = { viewModel.retryLoad() },
+                                rocketState = rocketState,
+                                onRocketChargeStart = {
+                                    rocketState.startCharge(
+                                        scope = rocketScope,
+                                        appContext = context.applicationContext,
+                                        onCountdownStage = { stage ->
+                                            if (latestSoundEnabled) {
+                                                FlightSoundEffects.playRocketCountdown(context, stage)
+                                            }
+                                        },
+                                        onLiftoff = {
+                                            if (latestSoundEnabled) {
+                                                FlightSoundEffects.playRocketLaunch(context)
+                                            }
+                                            viewModel.rocketQuickAdd()
+                                        }
+                                    )
+                                },
+                                onRocketChargeCancel = {
+                                    rocketState.cancelCharge(rocketScope, context.applicationContext)
+                                },
+                                onDialCenterChanged = { center ->
+                                    rocketState.dialCenterInRoot = center
+                                }
                             )
                         }
 
@@ -800,6 +880,7 @@ private fun FlightLogShell(
                                 referenceGroup = preferences.referenceGroup,
                                 intervalMillis = intervalMap[entryId],
                                 isMutating = isMutating,
+                                nickname = preferences.nickname,
                                 onBack = { navController.popBackStack() },
                                 onToggleFavorite = { id -> viewModel.toggleFavorite(id) },
                                 onEditClick = { target ->
@@ -807,6 +888,7 @@ private fun FlightLogShell(
                                     prefilledDuration = null
                                     isFromStopwatch = false
                                     stopwatchElapsedSeconds = null
+                                    stopwatchElapsedMillis = null
                                     showEditorSheet = true
                                 },
                                 onDeleteConfirm = { id ->
@@ -825,6 +907,7 @@ private fun FlightLogShell(
                                 onNicknameChange = { settingsViewModel.setNickname(it) },
                                 onReferenceGroupChange = { settingsViewModel.setReferenceGroup(it) },
                                 onKeepStartFixedChange = { settingsViewModel.setKeepStartFixed(it) },
+                                onSoundEffectsChange = { settingsViewModel.setSoundEffectsEnabled(it) },
                                 onThemeChange = { settingsViewModel.setThemeMode(it) },
                                 onWeeklyGoalChange = { settingsViewModel.setWeeklyGoal(it) },
                                 onQuietGoalChange = { settingsViewModel.setQuietGoalDays(it) },
@@ -990,6 +1073,13 @@ private fun FlightLogShell(
                 }
             }
         }
+
+        if (rocketState.isActive) {
+            RocketLaunchOverlay(
+                state = rocketState,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 
     if (showEditorSheet) {
@@ -999,6 +1089,7 @@ private fun FlightLogShell(
             prefilledDurationMinutes = prefilledDuration,
             fromStopwatch = isFromStopwatch,
             stopwatchElapsedSeconds = stopwatchElapsedSeconds,
+            stopwatchElapsedMillis = stopwatchElapsedMillis,
             nickname = preferences.nickname,
             referenceGroup = preferences.referenceGroup,
             keepStartFixed = preferences.keepStartFixed,
@@ -1009,14 +1100,20 @@ private fun FlightLogShell(
                 prefilledDuration = null
                 isFromStopwatch = false
                 stopwatchElapsedSeconds = null
+                stopwatchElapsedMillis = null
             },
             onSave = { draft, occurredAtChanged ->
                 if (currentEditing == null) {
+                    val shouldPlayLanding = !isFromStopwatch && preferences.soundEffectsEnabled
                     viewModel.addDetailed(draft) {
+                        if (shouldPlayLanding) {
+                            FlightSoundEffects.playLanding(context)
+                        }
                         showEditorSheet = false
                         prefilledDuration = null
                         isFromStopwatch = false
                         stopwatchElapsedSeconds = null
+                        stopwatchElapsedMillis = null
                     }
                 } else {
                     viewModel.updateEntry(currentEditing.id, draft, occurredAtChanged) {
@@ -1024,6 +1121,7 @@ private fun FlightLogShell(
                         editingEntry = null
                         isFromStopwatch = false
                         stopwatchElapsedSeconds = null
+                        stopwatchElapsedMillis = null
                     }
                 }
             }

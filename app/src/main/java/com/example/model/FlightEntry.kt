@@ -13,6 +13,7 @@ data class FlightEntry(
     val createdAtMillis: Long = System.currentTimeMillis(),
     val updatedAtMillis: Long = System.currentTimeMillis(),
     val durationMinutes: Int? = null,
+    val durationMillis: Long? = null,
     val mood: String? = null,
     val intensity: Int? = null,
     val note: String? = null,
@@ -22,6 +23,12 @@ data class FlightEntry(
 
     val moodTag: MoodTag?
         get() = moodTags.firstOrNull()
+
+    val effectiveDurationMillis: Long?
+        get() = durationMillis ?: durationMinutes?.let { it.toLong() * 60_000L }
+
+    val endedAtMillis: Long
+        get() = occurredAtMillis + (effectiveDurationMillis ?: 0L).coerceAtLeast(0L)
 }
 
 enum class MoodTag(
@@ -162,7 +169,7 @@ data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val weeklyGoal: Int = 0, // 0 = unset
     val quietGoalDays: Int = 0, // 0 = unset
-    val screenSecure: Boolean = true, // Default ON to block screenshots & recents preview
+    val screenSecure: Boolean = false, // Default OFF; users can enable in Settings
     val widgetHideNumbers: Boolean = false,
     val pinEnabled: Boolean = false,
     val pinHash: String = "",
@@ -170,7 +177,8 @@ data class UserPreferences(
     val nickname: String = "",
     val hasCompletedOnboarding: Boolean = false,
     val referenceGroup: DurationReferenceGroup = DurationReferenceGroup.GLOBAL,
-    val keepStartFixed: Boolean = true
+    val keepStartFixed: Boolean = true,
+    val soundEffectsEnabled: Boolean = true
 )
 
 sealed interface UiState<out T> {
@@ -198,7 +206,8 @@ data class EntryDraft(
     val moods: Set<MoodTag> = emptySet(),
     val intensity: Int? = null,
     val note: String? = null,
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    val durationMillis: Long? = null
 ) {
     val mood: MoodTag? get() = moods.firstOrNull()
 
@@ -243,7 +252,8 @@ data class BatchEntryUpdate(
 @Immutable
 data class StopwatchResult(
     val elapsedSeconds: Int,
-    val durationMinutes: Int
+    val durationMinutes: Int,
+    val elapsedMillis: Long = elapsedSeconds.toLong() * 1_000L
 )
 
 object EntryConstraints {

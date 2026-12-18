@@ -132,6 +132,26 @@ object DateTimeUtils {
             .toString()
     }
 
+    /** Extracts dayKey, 24h hour, and Monday=1..Sunday=7 using a single Calendar positioning. */
+    fun withCalendarFields(
+        millis: Long,
+        block: (dayKey: String, hourOfDay: Int, dayOfWeekMon1Sun7: Int) -> Unit
+    ) {
+        val c = calendar(millis)
+        val y = c.get(Calendar.YEAR)
+        val m = c.get(Calendar.MONTH) + 1
+        val d = c.get(Calendar.DAY_OF_MONTH)
+        val key = StringBuilder(10)
+            .append(y).append('-')
+            .apply { if (m < 10) append('0') }.append(m).append('-')
+            .apply { if (d < 10) append('0') }.append(d)
+            .toString()
+        val hour = c.get(Calendar.HOUR_OF_DAY)
+        val dow = c.get(Calendar.DAY_OF_WEEK)
+        val mon1Sun7 = if (dow == Calendar.SUNDAY) 7 else dow - Calendar.MONDAY + 1
+        block(key, hour, mon1Sun7)
+    }
+
     fun weekdayShortLabel(mon1Sun7: Int): String = when (mon1Sun7) {
         1 -> "周一"
         2 -> "周二"
@@ -148,6 +168,10 @@ object DateTimeUtils {
     private val fmtTimeSeconds = ThreadLocal<CachedFormat>()
     fun formatTimeWithSeconds(millis: Long): String =
         formatWith(fmtTimeSeconds, "HH:mm:ss", Locale.US, millis)
+
+    private val fmtTimeMillis = ThreadLocal<CachedFormat>()
+    fun formatTimeWithMillis(millis: Long): String =
+        formatWith(fmtTimeMillis, "HH:mm:ss.SSS", Locale.US, millis)
 
     fun formatDateShort(millis: Long): String =
         formatWith(fmtDateShort, "M/d", Locale.US, millis)
@@ -229,5 +253,71 @@ object DateTimeUtils {
             if (seconds < 10L) append('0')
             append(seconds)
         }.toString()
+    }
+
+    private fun StringBuilder.appendTwoDigits(value: Long): StringBuilder {
+        if (value < 10L) append('0')
+        return append(value)
+    }
+
+    private fun StringBuilder.appendThreeDigits(value: Long): StringBuilder {
+        if (value < 100L) append('0')
+        if (value < 10L) append('0')
+        return append(value)
+    }
+
+    fun formatStopwatchMillis(elapsedMillis: Long): String {
+        val safe = elapsedMillis.coerceAtLeast(0L)
+        val totalSeconds = safe / 1_000L
+        val ms = safe % 1_000L
+        val hours = totalSeconds / 3_600L
+        val minutes = (totalSeconds % 3_600L) / 60L
+        val seconds = totalSeconds % 60L
+        return StringBuilder(12).apply {
+            if (hours > 0L) append(hours).append(':')
+            appendTwoDigits(minutes).append(':')
+            appendTwoDigits(seconds).append('.')
+            appendThreeDigits(ms)
+        }.toString()
+    }
+
+    fun formatDurationMillisFull(durationMillis: Long): String {
+        val safe = durationMillis.coerceAtLeast(0L)
+        val totalSeconds = safe / 1_000L
+        val ms = safe % 1_000L
+        val hours = totalSeconds / 3_600L
+        val minutes = (totalSeconds % 3_600L) / 60L
+        val seconds = totalSeconds % 60L
+        return StringBuilder(12).apply {
+            appendTwoDigits(hours).append(':')
+            appendTwoDigits(minutes).append(':')
+            appendTwoDigits(seconds).append('.')
+            appendThreeDigits(ms)
+        }.toString()
+    }
+
+    fun formatDurationDeltaMillis(diffMillis: Long): String {
+        if (diffMillis == 0L) return "与上次持平"
+        val sign = if (diffMillis > 0L) "+" else "-"
+        val absMs = abs(diffMillis)
+        val totalSeconds = absMs / 1_000L
+        val ms = absMs % 1_000L
+        val hours = totalSeconds / 3_600L
+        val minutes = (totalSeconds % 3_600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (ms == 0L && seconds == 0L && hours == 0L && minutes > 0L) {
+            "$sign$minutes 分钟"
+        } else {
+            StringBuilder(16).apply {
+                append(sign)
+                if (hours > 0L) append(hours).append(':')
+                if (hours > 0L || minutes > 0L) {
+                    appendTwoDigits(minutes).append(':')
+                }
+                appendTwoDigits(seconds).append('.')
+                appendThreeDigits(ms)
+                if (hours == 0L && minutes == 0L) append('秒')
+            }.toString()
+        }
     }
 }

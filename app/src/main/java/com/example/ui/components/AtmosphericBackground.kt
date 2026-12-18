@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.os.SystemClock
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -32,6 +33,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
+import kotlinx.coroutines.delay
 
 private const val STAR_MIN_BASE_COUNT = 64
 private const val STAR_MAX_BASE_COUNT = 114
@@ -48,7 +50,9 @@ private data class PlacedSkyStar(
     val twinkleDepth: Float,
     val color: Color,
     val isDiamond: Boolean,
-    val hasHalo: Boolean
+    val hasHalo: Boolean,
+    val twinkleSpeedB: Float = twinkleSpeed * 0.57f,
+    val twinklePhaseB: Float = twinklePhase * 1.73f
 )
 
 private data class SkyMeteorSeed(
@@ -316,8 +320,7 @@ private val SkySunbeamSeeds: List<SkySunbeamSeed> = listOf(
 private fun hasActiveSkyMeteor(elapsedSec: Float): Boolean {
     for (i in SkyMeteorSeeds.indices) {
         val m = SkyMeteorSeeds[i]
-        if (elapsedSec < m.phaseOffsetSec) continue
-        val phase = (elapsedSec - m.phaseOffsetSec) % m.periodSec
+        val phase = (elapsedSec + m.phaseOffsetSec) % m.periodSec
         if (phase in 0f..m.durationSec) return true
     }
     return false
@@ -358,23 +361,26 @@ fun AtmosphericSkyBackground(
 
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            var lastCommitNanos = 0L
+            var lastCommitNanos = SystemClock.elapsedRealtimeNanos()
             while (true) {
-                withFrameNanos { frameNanos ->
-                    if (lastCommitNanos == 0L) {
-                        lastCommitNanos = frameNanos
-                    } else {
-                        val deltaNanos = frameNanos - lastCommitNanos
-                        val mix = darkMixState.value
-                        val needsFullRate = (mix > 0.001f && mix < 0.999f) ||
-                            (mix >= 0.05f && hasActiveSkyMeteor(elapsedSeconds))
-                        val minIntervalNanos = if (needsFullRate) 0L else 33_000_000L
-                        if (deltaNanos >= minIntervalNanos) {
-                            val dt = (deltaNanos * 1e-9).toFloat().coerceIn(0f, 0.08f)
-                            elapsedSeconds += dt
-                            lastCommitNanos = frameNanos
-                        }
+                val mix = darkMixState.value
+                val needsFullRate = (mix > 0.001f && mix < 0.999f) ||
+                    (mix >= 0.05f && hasActiveSkyMeteor(elapsedSeconds))
+                if (needsFullRate) {
+                    withFrameNanos {
+                        val nowNanos = SystemClock.elapsedRealtimeNanos()
+                        val dt = ((nowNanos - lastCommitNanos) * 1e-9).toFloat().coerceIn(0f, 0.08f)
+                        elapsedSeconds += dt
+                        lastCommitNanos = nowNanos
                     }
+                } else {
+                    // Stars twinkle over 11–35s cycles, so 20Hz at night (30Hz for drifting clouds)
+                    // looks identical while drastically cutting idle VSync & backdrop re-blur work.
+                    delay(if (mix >= 0.999f) 50L else 33L)
+                    val nowNanos = SystemClock.elapsedRealtimeNanos()
+                    val dt = ((nowNanos - lastCommitNanos) * 1e-9).toFloat().coerceIn(0f, 0.08f)
+                    elapsedSeconds += dt
+                    lastCommitNanos = nowNanos
                 }
             }
         }
@@ -560,9 +566,9 @@ private fun DrawScope.drawNightSky(
         val star = stars[i]
         // Slow dual-harmonic breathing with gentle easing curve
         val waveA = sin(t * star.twinkleSpeed + star.twinklePhase)
-        val waveB = sin(t * (star.twinkleSpeed * 0.57f) + star.twinklePhase * 1.73f)
+        val waveB = sin(t * star.twinkleSpeedB + star.twinklePhaseB)
         val rawTwinkle = ((waveA * 0.68f + waveB * 0.32f) * 0.5f + 0.5f).coerceIn(0f, 1f)
-        val twinkle = rawTwinkle.pow(1.25f)
+        val twinkle = rawTwinkle * (0.68f + 0.32f * rawTwinkle)
         val starAlpha = (star.baseAlpha * (1f - star.twinkleDepth + star.twinkleDepth * twinkle) * alpha)
             .coerceIn(0f, 1f)
         if (starAlpha <= 0.01f) continue
@@ -705,7 +711,7 @@ private fun DrawScope.drawDaySky(
         val a2 = centerAngle + beam.halfWidthRad
         val rayLen = diag * beam.lengthFrac * (0.90f + 0.10f * pulse)
 
-        reusablePath.reset()
+        reusablePath.rewind()
         reusablePath.moveTo(sunCenter.x, sunCenter.y)
         reusablePath.lineTo(
             sunCenter.x + cos(a1) * rayLen,

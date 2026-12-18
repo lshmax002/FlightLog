@@ -53,14 +53,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -84,6 +87,7 @@ import com.example.ui.components.LoadingStateBox
 import com.example.ui.components.LocalBottomGlassBarInset
 import com.example.ui.components.LocalTopGlassBarInset
 import com.example.ui.components.OrbitalTakeoffDial
+import com.example.ui.components.RocketEasterEggState
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.performRejectHaptic
 import com.example.ui.components.performTapHaptic
@@ -92,6 +96,7 @@ import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoHeroTimerStyle
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.widget.FlightWidgetUpdater
 import kotlinx.coroutines.delay
 
 @Composable
@@ -115,7 +120,12 @@ fun CounterScreen(
     showPlusOneBadge: Boolean = true,
     isReturnPulse: Boolean = false,
     onPulseConsumed: (Int) -> Unit = {},
-    onBlockedByTimer: () -> Unit = {}
+    onBlockedByTimer: () -> Unit = {},
+    isStopwatchPaused: Boolean = false,
+    rocketState: RocketEasterEggState? = null,
+    onRocketChargeStart: () -> Unit = {},
+    onRocketChargeCancel: () -> Unit = {},
+    onDialCenterChanged: (Offset) -> Unit = {}
 ) {
     when (entriesState) {
         is UiState.Loading -> LoadingStateBox(modifier)
@@ -164,13 +174,18 @@ fun CounterScreen(
                             weeklyGoal = preferences.weeklyGoal,
                             isMutating = isMutating,
                             stopwatchStartMillis = stopwatchStartMillis,
+                            isStopwatchPaused = isStopwatchPaused,
                             pulseTrigger = pulseTrigger,
                             lastPlayedPulse = lastPlayedPulse,
                             showPlusOneBadge = showPlusOneBadge,
                             isReturnPulse = isReturnPulse,
                             onPulseConsumed = onPulseConsumed,
                             onQuickAdd = onQuickAdd,
-                            onBlockedByTimer = onBlockedByTimer
+                            onBlockedByTimer = onBlockedByTimer,
+                            rocketState = rocketState,
+                            onRocketChargeStart = onRocketChargeStart,
+                            onRocketChargeCancel = onRocketChargeCancel,
+                            onDialCenterChanged = onDialCenterChanged
                         )
                     }
 
@@ -242,6 +257,7 @@ fun CounterScreen(
 
                             StopwatchActionButton(
                                 stopwatchStartMillis = stopwatchStartMillis,
+                                isStopwatchPaused = isStopwatchPaused,
                                 onStart = onStartStopwatch,
                                 onStop = onStopStopwatch,
                                 modifier = Modifier.weight(1f)
@@ -413,7 +429,8 @@ private fun StopwatchActionButton(
     stopwatchStartMillis: Long?,
     onStart: () -> Unit,
     onStop: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isStopwatchPaused: Boolean = false
 ) {
     val view = LocalView.current
     val timerRunning = stopwatchStartMillis != null
@@ -458,10 +475,10 @@ private fun StopwatchActionButton(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 12.dp)
+            modifier = Modifier.padding(horizontal = if (timerRunning) 10.dp else 12.dp)
         ) {
             AnimatedVisibility(
-                visible = timerRunning,
+                visible = timerRunning && !isStopwatchPaused,
                 enter = fadeIn(tween(180)) + expandHorizontally(tween(220)),
                 exit = fadeOut(tween(140)) + shrinkHorizontally(tween(180))
             ) {
@@ -488,6 +505,7 @@ private fun StopwatchActionButton(
             Spacer(modifier = Modifier.width(6.dp))
             StopwatchButtonLabel(
                 startMillis = stopwatchStartMillis,
+                isPaused = isStopwatchPaused,
                 runningColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 idleColor = MaterialTheme.colorScheme.onSurface
             )
@@ -546,57 +564,77 @@ private fun ElapsedSinceLastReadout(
     )
 }
 
+private fun readStopwatchElapsedMs(context: android.content.Context, startMillis: Long): Long =
+    if (FlightWidgetUpdater.isTimerRunning(context)) {
+        FlightWidgetUpdater.getTimerAccumulatedElapsed(context)
+    } else {
+        (SystemClock.elapsedRealtime() - startMillis).coerceAtLeast(0L)
+    }
+
 @Composable
 private fun StopwatchButtonLabel(
     startMillis: Long?,
     runningColor: Color,
-    idleColor: Color
+    idleColor: Color,
+    isPaused: Boolean = false
 ) {
     if (startMillis == null) {
         Text(
             text = stringResource(R.string.counter_timer_start),
             style = MaterialTheme.typography.labelLarge,
-            color = idleColor
+            color = idleColor,
+            maxLines = 1,
+            softWrap = false
         )
         return
     }
-    var nowMillis by remember(startMillis) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(startMillis) {
+    val context = LocalContext.current
+    var elapsedMs by remember(startMillis, isPaused) {
+        mutableLongStateOf(readStopwatchElapsedMs(context, startMillis))
+    }
+    LaunchedEffect(startMillis, isPaused) {
+        elapsedMs = readStopwatchElapsedMs(context, startMillis)
+        if (isPaused) return@LaunchedEffect
         while (true) {
-            val now = SystemClock.elapsedRealtime()
-            nowMillis = now
-            val elapsed = (now - startMillis).coerceAtLeast(0L)
-            val delayMs = (1_000L - (elapsed % 1_000L)).coerceAtLeast(100L)
-            delay(delayMs)
+            delay(33L)
+            elapsedMs = readStopwatchElapsedMs(context, startMillis)
         }
     }
     Text(
-        text = DateTimeUtils.formatStopwatch((nowMillis - startMillis).coerceAtLeast(0L)),
-        style = MonoReadoutStyle,
-        color = runningColor
+        text = DateTimeUtils.formatStopwatchMillis(elapsedMs),
+        style = MonoReadoutStyle.copy(fontSize = 12.5.sp),
+        color = runningColor,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis
     )
 }
 
 @Composable
 private fun ActiveStopwatchHeroReadout(
     startMillis: Long,
-    color: Color
+    color: Color,
+    isPaused: Boolean = false
 ) {
-    var nowMillis by remember(startMillis) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(startMillis) {
+    val context = LocalContext.current
+    var elapsedMs by remember(startMillis, isPaused) {
+        mutableLongStateOf(readStopwatchElapsedMs(context, startMillis))
+    }
+    LaunchedEffect(startMillis, isPaused) {
+        elapsedMs = readStopwatchElapsedMs(context, startMillis)
+        if (isPaused) return@LaunchedEffect
         while (true) {
-            val now = SystemClock.elapsedRealtime()
-            nowMillis = now
-            val elapsed = (now - startMillis).coerceAtLeast(0L)
-            val delayMs = (1_000L - (elapsed % 1_000L)).coerceAtLeast(100L)
-            delay(delayMs)
+            delay(33L)
+            elapsedMs = readStopwatchElapsedMs(context, startMillis)
         }
     }
     Text(
-        text = DateTimeUtils.formatStopwatch((nowMillis - startMillis).coerceAtLeast(0L)),
+        text = DateTimeUtils.formatStopwatchMillis(elapsedMs),
         style = MonoHeroTimerStyle,
         color = color,
         textAlign = TextAlign.Center,
+        maxLines = 1,
+        softWrap = false,
         modifier = Modifier.testTag("active_stopwatch_hero_text")
     )
 }
@@ -613,7 +651,12 @@ private fun CounterHeroSection(
     isReturnPulse: Boolean,
     onPulseConsumed: (Int) -> Unit,
     onQuickAdd: () -> Unit,
-    onBlockedByTimer: () -> Unit
+    onBlockedByTimer: () -> Unit,
+    isStopwatchPaused: Boolean = false,
+    rocketState: RocketEasterEggState? = null,
+    onRocketChargeStart: () -> Unit = {},
+    onRocketChargeCancel: () -> Unit = {},
+    onDialCenterChanged: (Offset) -> Unit = {}
 ) {
     val isTimerRunning = stopwatchStartMillis != null
     Column(
@@ -623,7 +666,11 @@ private fun CounterHeroSection(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = if (isTimerRunning) stringResource(R.string.counter_timer_locked_title) else stringResource(R.string.counter_since_last),
+            text = when {
+                isTimerRunning && isStopwatchPaused -> stringResource(R.string.counter_timer_paused_title)
+                isTimerRunning -> stringResource(R.string.counter_timer_locked_title)
+                else -> stringResource(R.string.counter_since_last)
+            },
             style = MaterialTheme.typography.labelMedium,
             color = if (isTimerRunning) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
             letterSpacing = 1.2.sp
@@ -632,17 +679,20 @@ private fun CounterHeroSection(
         if (isTimerRunning && stopwatchStartMillis != null) {
             ActiveStopwatchHeroReadout(
                 startMillis = stopwatchStartMillis,
+                isPaused = isStopwatchPaused,
                 color = MaterialTheme.colorScheme.tertiary
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = stringResource(R.string.widget_timer_gauge_sub),
+                text = stringResource(
+                    if (isStopwatchPaused) R.string.widget_timer_paused_sub else R.string.widget_timer_gauge_sub
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            val lastMillis = summary.lastOccurredAtMillis
+            val lastMillis = summary.lastEndedAtMillis
             ElapsedSinceLastReadout(lastMillis = lastMillis, color = MaterialTheme.colorScheme.onBackground)
             if (lastMillis != null) {
                 Spacer(modifier = Modifier.height(4.dp))
@@ -675,7 +725,11 @@ private fun CounterHeroSection(
             lastPlayedPulse = lastPlayedPulse,
             returnPulse = isReturnPulse,
             onPulseConsumed = onPulseConsumed,
-            onBlockedByTimer = onBlockedByTimer
+            onBlockedByTimer = onBlockedByTimer,
+            rocketState = rocketState,
+            onRocketChargeStart = onRocketChargeStart,
+            onRocketChargeCancel = onRocketChargeCancel,
+            onDialCenterChanged = onDialCenterChanged
         )
     }
 }

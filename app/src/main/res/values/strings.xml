@@ -50,6 +50,15 @@
     <string name="counter_ready_hint">点击下方仪表盘记录第一次</string>
     <string name="counter_launch_action">起飞 +1</string>
     <string name="counter_launch_sub">轻触记录此刻</string>
+    <string name="rocket_stage_title_3">T-3</string>
+    <string name="rocket_stage_sub_3">引擎预热</string>
+    <string name="rocket_stage_title_2">T-2</string>
+    <string name="rocket_stage_sub_2">推力蓄能</string>
+    <string name="rocket_stage_title_1">T-1</string>
+    <string name="rocket_stage_sub_1">即将点火</string>
+    <string name="rocket_launch_title">火箭！发射！</string>
+    <string name="rocket_launch_badge">强烈 · 5 星 · 已收藏</string>
+    <string name="rocket_launch_cd">火箭发射彩蛋动画</string>
     <string name="counter_stat_today">今日</string>
     <string name="counter_stat_week">本周</string>
     <string name="counter_stat_streak">当前静默</string>
@@ -78,6 +87,7 @@
     <string name="history_calendar_toggle">月历</string>
     <string name="history_day_count">%1$d 次</string>
     <string name="history_clear_filters">清除筛选</string>
+    <string name="history_filter_mood_clear">清除状态 (%1$d)</string>
     <string name="history_selected_day_banner">已筛选：%1$s</string>
     <string name="history_empty_title">暂无历史记录</string>
     <string name="history_empty_subtitle">在记录页轻触起飞，或点击右上角补录以往记录。</string>
@@ -127,7 +137,7 @@
     <!-- Detail -->
     <string name="detail_title">记录详情</string>
     <string name="detail_not_found">该记录不存在或已被删除</string>
-    <string name="detail_interval_label">距上次间隔</string>
+    <string name="detail_interval_label">距离上次</string>
     <string name="detail_duration_label">持续时长</string>
     <string name="detail_mood_label">当时状态</string>
     <string name="detail_intensity_label">感受强度</string>
@@ -197,10 +207,13 @@
     <string name="trends_heatmap_less">少</string>
     <string name="trends_heatmap_more">多</string>
     <string name="trends_tod_title">时段分布</string>
-    <string name="trends_tod_late_night">凌晨 0–6</string>
+    <string name="trends_tod_midnight">午夜 23–4</string>
+    <string name="trends_tod_late_night">凌晨 4–6</string>
     <string name="trends_tod_morning">上午 6–12</string>
     <string name="trends_tod_afternoon">下午 12–18</string>
-    <string name="trends_tod_evening">夜晚 18–24</string>
+    <string name="trends_tod_evening">夜晚 18–23</string>
+    <string name="trends_busiest_tod">高频时：%1$s</string>
+    <string name="trends_quietest_tod">最静默：%1$s</string>
     <string name="trends_weekday_title">星期分布与规律</string>
     <string name="trends_busiest_day">高频日：%1$s</string>
     <string name="trends_quietest_day">最静默：%1$s</string>
@@ -279,7 +292,7 @@
     <string name="settings_theme_system">跟随系统</string>
     <string name="settings_privacy_section">隐私与安全</string>
     <string name="settings_screen_secure_title">防截屏与后台遮罩</string>
-    <string name="settings_screen_secure_desc">阻止系统截屏、录屏并隐藏最近任务缩略图（默认开启）</string>
+    <string name="settings_screen_secure_desc">阻止系统截屏、录屏并隐藏最近任务缩略图（默认关闭）</string>
     <string name="widget_hide_numbers_title">小组件隐藏具体数字</string>
     <string name="widget_hide_numbers_desc">在桌面以 •• 遮盖次数与柱状图高度，保护日常隐私</string>
     <string name="settings_pin_lock_title">应用锁（6 位数字密码）</string>
@@ -339,6 +352,7 @@
     <string name="onboarding_start_button">开启航程</string>
     <string name="onboarding_skip_button">暂不设置，直接进入</string>
     <string name="onboarding_greeting_preview">你好，%1$s！准备好启航了吗</string>
+    <string name="onboarding_screen_secure_hint">隐私提示：防截屏与后台遮罩默认关闭，如需阻止截屏、录屏或隐藏后台预览，可随时在「设置与隐私」中开启。</string>
 
     <!-- PIN Lock Welcome -->
     <string name="pin_welcome_user">欢迎回来，%1$s</string>
@@ -411,14 +425,47 @@
     <string name="nickname_discard_message">你修改的称呼尚未保存，你可以选择保存、继续修改，或直接放弃。</string>
     <string name="debrief_card_title">塔台航程简评</string>
     <string name="debrief_recorded_fmt">本次计时 %1$s</string>
-    <string name="debrief_reference_fmt">%1$s · 参考 4–15 分钟（中位 4–7 分钟）</string>
+    <string name="debrief_detail_duration_fmt">本次航程 %1$s</string>
+    <string name="debrief_unset_duration">隐身航程 · 未记录时长</string>
+    <string name="debrief_reference_fmt">%1$s · 常见 %2$d–%3$d 分钟（中位 %4$d–%5$d 分钟）</string>
     <string name="debrief_shuffle_cd">换一句点评</string>
-    <string name="settings_keep_start_fixed_title">修改持续时间时：默认开始时间不变</string>
-    <string name="settings_keep_start_fixed_desc">开启后改变持续时间时开始时间保持不变，自动调整结束时间</string>
+    <string name="settings_recording_section">记录偏好</string>
+    <string name="settings_duration_anchor_title">修改持续时间时</string>
+    <string name="settings_duration_anchor_start">默认开始时间不变</string>
+    <string name="settings_duration_anchor_end">默认结束时间不变</string>
+    <string name="settings_duration_anchor_desc_start">调整时长时保持开始时间不变，自动调整结束时间</string>
+    <string name="settings_duration_anchor_desc_end">调整时长时保持结束时间不变，自动调整开始时间</string>
+    <string name="settings_sound_effects_title">飞行与火箭音效</string>
+    <string name="settings_sound_effects_desc">起飞、着陆与火箭彩蛋提示音，随媒体音量播放</string>
+    <string name="settings_sound_preview_takeoff">试听起飞</string>
+    <string name="settings_sound_preview_landing">试听着陆</string>
+    <string name="settings_sound_preview_rocket">试听火箭</string>
+    <string name="settings_sound_media_muted_hint">当前媒体音量为 0，请调大媒体音量后再试听</string>
     <string name="editor_start_time_label">开始时间</string>
     <string name="editor_end_time_label">结束时间</string>
     <string name="detail_compared_to_last">和上次相比</string>
     <string name="detail_timeline_title">参考人群节律时间轴</string>
+    <string name="timeline_subtitle_fmt">%1$s · 分布曲线</string>
+    <string name="timeline_status_unset">待补录</string>
+    <string name="timeline_status_sprint">极速起降</string>
+    <string name="timeline_status_short">轻盈短途</string>
+    <string name="timeline_status_median">核心巡航</string>
+    <string name="timeline_status_relaxed">从容舒适</string>
+    <string name="timeline_status_long">高空续航</string>
+    <string name="timeline_status_marathon">洲际远航</string>
+    <string name="timeline_unit_min">分钟</string>
+    <string name="timeline_callout_fmt">%1$d 分</string>
+    <string name="timeline_median_crown">中位带</string>
+    <string name="timeline_legend_median">核心中位</string>
+    <string name="timeline_legend_typical">常见区间</string>
+    <string name="timeline_legend_delta">相对位置</string>
+    <string name="timeline_range_fmt">%1$d–%2$d 分</string>
+    <string name="timeline_delta_hit">精准命中</string>
+    <string name="timeline_delta_fast">快 %1$d 分</string>
+    <string name="timeline_delta_more">多 %1$d 分</string>
+    <string name="timeline_delta_unset">待记录</string>
+    <string name="timeline_headline_unset">未填时长</string>
+    <string name="timeline_hint_unset">补充本次航程时长后，将自动在曲线上标定你的位置</string>
 
     <!-- Timer Lock & Widget Blocked -->
     <string name="widget_blocked_title">无法起飞</string>

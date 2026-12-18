@@ -168,6 +168,7 @@ class PreferencesRepository(context: Context) {
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val REFERENCE_GROUP = stringPreferencesKey("reference_group")
         val KEEP_START_FIXED = booleanPreferencesKey("keep_start_fixed")
+        val SOUND_EFFECTS_ENABLED = booleanPreferencesKey("sound_effects_enabled")
     }
 
     val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
@@ -183,7 +184,7 @@ class PreferencesRepository(context: Context) {
             themeMode = ThemeMode.fromRaw(prefs[Keys.THEME_MODE]),
             weeklyGoal = (prefs[Keys.WEEKLY_GOAL] ?: 0).coerceAtLeast(0),
             quietGoalDays = (prefs[Keys.QUIET_GOAL_DAYS] ?: 0).coerceAtLeast(0),
-            screenSecure = prefs[Keys.SCREEN_SECURE] ?: true, // Default ON
+            screenSecure = prefs[Keys.SCREEN_SECURE] ?: false, // Default OFF
             widgetHideNumbers = prefs[Keys.WIDGET_HIDE_NUMBERS] ?: false,
             pinEnabled = validSixDigitPin,
             pinHash = if (validSixDigitPin) prefs[Keys.PIN_HASH].orEmpty() else "",
@@ -191,7 +192,8 @@ class PreferencesRepository(context: Context) {
             nickname = prefs[Keys.NICKNAME].orEmpty(),
             hasCompletedOnboarding = prefs[Keys.ONBOARDING_DONE] ?: false,
             referenceGroup = com.example.model.DurationReferenceGroup.fromRaw(prefs[Keys.REFERENCE_GROUP]),
-            keepStartFixed = prefs[Keys.KEEP_START_FIXED] ?: true
+            keepStartFixed = prefs[Keys.KEEP_START_FIXED] ?: true,
+            soundEffectsEnabled = prefs[Keys.SOUND_EFFECTS_ENABLED] ?: true
         )
     }
 
@@ -240,6 +242,10 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setKeepStartFixed(keepStart: Boolean) {
         dataStore.edit { it[Keys.KEEP_START_FIXED] = keepStart }
+    }
+
+    suspend fun setSoundEffectsEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.SOUND_EFFECTS_ENABLED] = enabled }
     }
 
     suspend fun setPin(pin: String) {

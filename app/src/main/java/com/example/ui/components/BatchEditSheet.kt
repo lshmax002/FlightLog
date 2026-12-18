@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -33,7 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
@@ -128,10 +127,11 @@ fun BatchEditSheet(
         if (isDissolving) return
         isDissolving = true
         showDiscardDialog = false
+        view.performTickHaptic()
         scope.launch {
             dissolveAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(520, easing = FlightMotion.EmphasizedAccelerate)
+                animationSpec = tween(DISSOLVE_DURATION_MS, easing = LinearEasing)
             )
             allowDismiss = true
             onDismiss()
@@ -266,15 +266,10 @@ fun BatchEditSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer {
-                            if (isDissolving) {
-                                val p = dissolveAnim.value
-                                alpha = (1f - p * 1.5f).coerceIn(0f, 1f)
-                                scaleX = 1f - p * 0.05f
-                                scaleY = 1f - p * 0.05f
-                                translationY = -p * 36.dp.toPx()
-                            }
-                        }
+                        .dissolveSheetContent(
+                            isDissolving = isDissolving,
+                            progressProvider = { dissolveAnim.value }
+                        )
                         .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
@@ -550,13 +545,13 @@ fun BatchEditSheet(
                     }
                 }
             }
+        }
             if (isDissolving) {
                 ParticleDissolveOverlay(
-                    progress = dissolveAnim.value,
-                    modifier = Modifier.fillMaxSize()
+                    progressProvider = { dissolveAnim.value },
+                    modifier = Modifier.matchParentSize()
                 )
             }
-        }
             }
             }
         }

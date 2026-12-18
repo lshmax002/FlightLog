@@ -325,14 +325,18 @@ internal fun computeInitialEditorWindow(
     prefilledDurationMinutes: Int?,
     fromStopwatch: Boolean,
     stopwatchElapsedSeconds: Int?,
-    nowMillis: Long
+    nowMillis: Long,
+    editingDurationMillis: Long? = null,
+    stopwatchElapsedMillis: Long? = null
 ): Triple<Long, Long, Int?> {
     if (editingOccurredAtMillis != null) {
         val dur = editingDurationMinutes ?: prefilledDurationMinutes
-        return Triple(editingOccurredAtMillis, editingOccurredAtMillis + (dur ?: 0) * 60_000L, dur)
+        val durMs = editingDurationMillis ?: ((dur ?: 0) * 60_000L)
+        return Triple(editingOccurredAtMillis, editingOccurredAtMillis + durMs.coerceAtLeast(0L), dur)
     }
     if (fromStopwatch) {
-        val elapsedMs = (stopwatchElapsedSeconds ?: 0).coerceAtLeast(0).toLong() * 1_000L
+        val elapsedMs = (stopwatchElapsedMillis ?: ((stopwatchElapsedSeconds ?: 0).toLong() * 1_000L))
+            .coerceAtLeast(0L)
         val start = (nowMillis - elapsedMs).coerceAtLeast(0L)
         return Triple(start, nowMillis, prefilledDurationMinutes)
     }
