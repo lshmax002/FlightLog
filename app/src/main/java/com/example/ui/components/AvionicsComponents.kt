@@ -1,20 +1,11 @@
 package com.example.ui.components
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -30,9 +21,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,10 +38,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -84,14 +71,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -791,226 +774,6 @@ fun LoadingStateBox(modifier: Modifier = Modifier) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.graphicsLayer { alpha = alphaState.value }
             )
-        }
-    }
-}
-
-@Composable
-fun PrivacyShieldOverlay(
-    visible: Boolean,
-    onDismiss: () -> Unit
-) {
-    BackHandler(enabled = visible, onBack = onDismiss)
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-    val bgTop = MaterialTheme.colorScheme.background
-    val bgBottom = MaterialTheme.colorScheme.surface
-    val bgBrush = remember(bgTop, bgBottom) { Brush.verticalGradient(listOf(bgTop, bgBottom)) }
-    val scrimBrush = remember(bgTop, bgBottom) {
-        Brush.verticalGradient(listOf(bgTop.copy(alpha = 0.72f), bgBottom.copy(alpha = 0.88f)))
-    }
-    val sweepBrush = remember(primary, secondary) {
-        Brush.sweepGradient(
-            0.0f to Color.Transparent,
-            0.74f to Color.Transparent,
-            0.94f to primary.copy(alpha = 0.36f),
-            1.0f to secondary.copy(alpha = 0.58f)
-        )
-    }
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(280, easing = FlightMotion.EmphasizedDecelerate)) +
-            scaleIn(tween(300, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.96f),
-        exit = fadeOut(tween(220, easing = FlightMotion.EmphasizedAccelerate)) +
-            scaleOut(tween(220, easing = FlightMotion.EmphasizedAccelerate), targetScale = 1.03f)
-    ) {
-        val infinite = rememberInfiniteTransition(label = "shield_ambient")
-        val sweepAngleState = infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart),
-            label = "shield_sweep"
-        )
-        val breatheState = infinite.animateFloat(
-            initialValue = 0.94f,
-            targetValue = 1.06f,
-            animationSpec = infiniteRepeatable(tween(3_000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "shield_breathe"
-        )
-        val view = LocalView.current
-        val holdProgress = remember { Animatable(0f) }
-        val isHolding = remember { mutableStateOf(false) }
-        val scope = rememberCoroutineScope()
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(bgBrush)
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        isHolding.value = true
-                        view.performTickHaptic()
-                        val animJob = scope.launch {
-                            holdProgress.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(durationMillis = 1100, easing = LinearEasing)
-                            )
-                        }
-                        val upOrCancel = waitForUpOrCancellation()
-                        val reached = holdProgress.value >= 0.95f
-                        animJob.cancel()
-                        if (upOrCancel != null && reached) {
-                            view.performConfirmHaptic()
-                            onDismiss()
-                        } else {
-                            scope.launch {
-                                holdProgress.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                )
-                            }
-                        }
-                        isHolding.value = false
-                    }
-                }
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .testTag("privacy_shield_overlay"),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_auth_horizon_1797411347955),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                alpha = 0.22f
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(scrimBrush)
-            )
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val base = size.minDimension * 0.22f
-                val pulse = breatheState.value
-                for (i in 1..4) {
-                    drawCircle(
-                        color = primary.copy(alpha = 0.16f / i),
-                        radius = base * i * (if (i % 2 == 1) pulse else (2f - pulse)),
-                        center = center,
-                        style = Stroke(width = 1.4.dp.toPx())
-                    )
-                }
-                rotate(sweepAngleState.value, pivot = center) {
-                    drawArc(
-                        brush = sweepBrush,
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = Offset(center.x - base * 2f, center.y - base * 2f),
-                        size = androidx.compose.ui.geometry.Size(base * 4f, base * 4f),
-                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-                    )
-                }
-            }
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(32.dp)
-            ) {
-                val progress = holdProgress.value
-                val ringBrush = remember(primary, secondary) {
-                    Brush.sweepGradient(
-                        listOf(
-                            primary,
-                            secondary,
-                            primary
-                        )
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(88.dp)
-                        .drawWithCache {
-                            onDrawBehind {
-                                if (progress > 0.01f) {
-                                    drawCircle(
-                                        color = primary.copy(alpha = 0.25f * progress),
-                                        radius = size.maxDimension * (0.6f + 0.2f * progress)
-                                    )
-                                    drawArc(
-                                        brush = ringBrush,
-                                        startAngle = -90f,
-                                        sweepAngle = progress * 360f,
-                                        useCenter = false,
-                                        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
-                                    )
-                                }
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .graphicsLayer {
-                                val scale = 1f + 0.12f * progress
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .liquidGlass(
-                                shape = CircleShape,
-                                tier = LiquidGlassTier.KEY,
-                                tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f + 0.36f * progress),
-                                borderColor = primary.copy(alpha = 0.45f + 0.35f * progress)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.VisibilityOff,
-                            contentDescription = null,
-                            modifier = Modifier.size(32.dp),
-                            tint = if (progress > 0.8f) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(20.dp))
-                Text(
-                    text = stringResource(R.string.shield_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.shield_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(28.dp))
-                Box(
-                    modifier = Modifier.liquidGlass(
-                        shape = RoundedCornerShape(999.dp),
-                        tier = LiquidGlassTier.BUTTON,
-                        tint = if (progress > 0.05f) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.56f) else Color.Unspecified,
-                        borderColor = if (progress > 0.05f) primary.copy(alpha = 0.72f) else Color.Unspecified
-                    )
-                ) {
-                    val label = if (progress > 0.05f) {
-                        "正在解除 ${(progress * 100).toInt()}%"
-                    } else {
-                        stringResource(R.string.shield_tap_unlock)
-                    }
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (progress > 0.05f) FontWeight.Bold else FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
-                    )
-                }
-            }
         }
     }
 }

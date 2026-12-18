@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.data.FlightEntryRepository
 import com.example.model.BatchEntryUpdate
 import com.example.model.EntryConstraints
@@ -155,6 +156,7 @@ class FlightLogViewModel(
                 occurredAtMillis = System.currentTimeMillis(),
                 useServerTimestamp = true,
                 intensity = EntryConstraints.MAX_INTENSITY,
+                note = appContext.getString(R.string.rocket_launch_entry_note),
                 isFavorite = true
             )
             val result = try {

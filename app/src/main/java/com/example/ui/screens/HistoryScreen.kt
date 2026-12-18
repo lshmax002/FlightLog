@@ -63,25 +63,19 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,7 +90,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -140,11 +133,8 @@ import com.example.ui.theme.LocalFlightLogColors
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private const val SWIPE_DELETE_UNDO_WINDOW_MS = 3_800L
@@ -153,14 +143,6 @@ private data class DayGroup(
     val dayKey: String,
     val dayStartMillis: Long,
     val entries: List<FlightEntry>
-)
-
-private data class SwipeVisual(
-    val bg: Color,
-    val fg: Color,
-    val alignment: Alignment,
-    val icon: ImageVector?,
-    val label: String
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -216,7 +198,7 @@ fun HistoryScreen(
                         HistoryRangeFilter.WEEK -> t >= weekStart
                         HistoryRangeFilter.MONTH -> t >= monthStart
                     }
-                    val matchMood = moodFilter.isEmpty() || entry.moodTags.any { it in moodFilter }
+                    val matchMood = moodFilter.isEmpty() || moodFilter.all { it in entry.moodTags }
                     val matchFav = !favoritesOnly || entry.isFavorite
                     matchDay && matchRange && matchMood && matchFav
                 }
@@ -558,69 +540,92 @@ fun HistoryScreen(
                             }
                         }
 
-                        // Mood filter row (multi-select)
+                        // Mood filter row (multi-select) with "状态筛选" header
                         if (!selectionMode) {
                             item(key = "mood_row") {
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    items(MoodTag.entries, key = { it.name }) { mood ->
-                                        val selected = mood in moodFilter
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = {
-                                                view.performTickHaptic()
-                                                onMoodToggle(mood)
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = if (selected) Icons.Rounded.Check else mood.icon,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                            },
-                                            label = {
-                                                Text(
-                                                    text = stringResource(mood.labelRes),
-                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                                )
-                                            },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                containerColor = chipIdleBg,
-                                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.72f else 0.84f),
-                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                selectedLeadingIconColor = MaterialTheme.colorScheme.primary
-                                            ),
-                                            modifier = Modifier.testTag("history_mood_${mood.name.lowercase()}")
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.Spa,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.history_status_filter_title),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
-                                    if (moodFilter.isNotEmpty()) {
-                                        item(key = "mood_clear") {
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        items(MoodTag.entries, key = { it.name }) { mood ->
+                                            val selected = mood in moodFilter
                                             FilterChip(
-                                                selected = false,
+                                                selected = selected,
                                                 onClick = {
                                                     view.performTickHaptic()
-                                                    moodFilter.toList().forEach(onMoodToggle)
+                                                    onMoodToggle(mood)
                                                 },
                                                 leadingIcon = {
                                                     Icon(
-                                                        imageVector = Icons.Rounded.Close,
+                                                        imageVector = if (selected) Icons.Rounded.Check else mood.icon,
                                                         contentDescription = null,
                                                         modifier = Modifier.size(15.dp)
                                                     )
                                                 },
                                                 label = {
-                                                    Text(stringResource(R.string.history_filter_mood_clear, moodFilter.size))
+                                                    Text(
+                                                        text = stringResource(mood.labelRes),
+                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                                    )
                                                 },
                                                 colors = FilterChipDefaults.filterChipColors(
-                                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.56f else 0.72f),
-                                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    iconColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    containerColor = chipIdleBg,
+                                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.72f else 0.84f),
+                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    selectedLeadingIconColor = MaterialTheme.colorScheme.primary
                                                 ),
-                                                modifier = Modifier.testTag("history_mood_clear")
+                                                modifier = Modifier.testTag("history_mood_${mood.name.lowercase()}")
                                             )
+                                        }
+                                        if (moodFilter.isNotEmpty()) {
+                                            item(key = "mood_clear") {
+                                                FilterChip(
+                                                    selected = false,
+                                                    onClick = {
+                                                        view.performTickHaptic()
+                                                        moodFilter.toList().forEach(onMoodToggle)
+                                                    },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Close,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(15.dp)
+                                                        )
+                                                    },
+                                                    label = {
+                                                        Text(stringResource(R.string.history_filter_mood_clear, moodFilter.size))
+                                                    },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.56f else 0.72f),
+                                                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        iconColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    ),
+                                                    modifier = Modifier.testTag("history_mood_clear")
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1037,304 +1042,6 @@ fun HistoryScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SwipeableEntryRow(
-    entry: FlightEntry,
-    intervalMillis: Long?,
-    isMutating: Boolean,
-    isPendingDelete: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    onToggleFavorite: (String) -> Unit,
-    onScheduleDelete: (FlightEntry) -> Unit,
-    onUndoDelete: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val haptic = LocalHapticFeedback.current
-    val view = LocalView.current
-    val isDark = LocalFlightLogColors.current.isDark
-    val currentEntry by rememberUpdatedState(entry)
-    val currentIsMutating by rememberUpdatedState(isMutating)
-    val currentIsPendingDelete by rememberUpdatedState(isPendingDelete)
-    val currentOnToggleFavorite by rememberUpdatedState(onToggleFavorite)
-    val currentOnScheduleDelete by rememberUpdatedState(onScheduleDelete)
-    val currentOnUndoDelete by rememberUpdatedState(onUndoDelete)
-
-    var lockedFavoriteState by remember(entry.id) { mutableStateOf<Boolean?>(null) }
-    var isResettingFromFavorite by remember(entry.id) { mutableStateOf(false) }
-    var rowWidthPx by remember { mutableIntStateOf(0) }
-
-    val dismissState = rememberSwipeToDismissBoxState(
-        initialValue = if (isPendingDelete) SwipeToDismissBoxValue.EndToStart else SwipeToDismissBoxValue.Settled,
-        positionalThreshold = { it * 0.30f }
-    )
-
-    // Snapshot favorite label once a right-swipe begins and clear only after the row fully settles
-    // (never mid-reset), so updating entry.isFavorite never causes the hint to flicker.
-    LaunchedEffect(dismissState) {
-        snapshotFlow {
-            Triple(dismissState.dismissDirection, dismissState.settledValue, isResettingFromFavorite)
-        }
-            .distinctUntilChanged()
-            .collect { (dir, settled, resetting) ->
-                if (dir == SwipeToDismissBoxValue.StartToEnd || settled == SwipeToDismissBoxValue.StartToEnd) {
-                    if (lockedFavoriteState == null) {
-                        lockedFavoriteState = currentEntry.isFavorite
-                    }
-                } else if (!resetting && (
-                        (dir == SwipeToDismissBoxValue.Settled && settled == SwipeToDismissBoxValue.Settled) ||
-                            dir == SwipeToDismissBoxValue.EndToStart
-                        )
-                ) {
-                    lockedFavoriteState = null
-                }
-            }
-    }
-
-    // Fire swipe side effects strictly once per committed settledValue transition (never mid-drag),
-    // and collect without cancellation so resetting back to Settled never aborts mid-animation.
-    LaunchedEffect(dismissState) {
-        var previous = dismissState.settledValue
-        snapshotFlow { dismissState.settledValue }
-            .distinctUntilChanged()
-            .collect { settled ->
-                if (settled == previous) return@collect
-                val from = previous
-                previous = settled
-                when (settled) {
-                    SwipeToDismissBoxValue.StartToEnd -> {
-                        if (!currentIsMutating && !currentIsPendingDelete) {
-                            if (lockedFavoriteState == null) {
-                                lockedFavoriteState = currentEntry.isFavorite
-                            }
-                            view.performConfirmHaptic()
-                            currentOnToggleFavorite(currentEntry.id)
-                        }
-                        isResettingFromFavorite = true
-                        try {
-                            dismissState.reset()
-                        } catch (e: CancellationException) {
-                            if (!isActive) throw e
-                            if (dismissState.settledValue == SwipeToDismissBoxValue.StartToEnd) {
-                                try {
-                                    dismissState.snapTo(SwipeToDismissBoxValue.Settled)
-                                } catch (snapError: CancellationException) {
-                                    if (!isActive) throw snapError
-                                }
-                            }
-                        } finally {
-                            isResettingFromFavorite = false
-                            if (dismissState.dismissDirection == SwipeToDismissBoxValue.Settled &&
-                                dismissState.settledValue == SwipeToDismissBoxValue.Settled
-                            ) {
-                                lockedFavoriteState = null
-                            }
-                        }
-                    }
-                    SwipeToDismissBoxValue.EndToStart -> {
-                        if (!currentIsMutating && !currentIsPendingDelete) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            currentOnScheduleDelete(currentEntry)
-                        }
-                    }
-                    SwipeToDismissBoxValue.Settled -> {
-                        if (from == SwipeToDismissBoxValue.EndToStart && currentIsPendingDelete) {
-                            currentOnUndoDelete(currentEntry.id)
-                        }
-                    }
-                }
-            }
-    }
-
-    // Smoothly slide the card back in whenever the user taps Undo
-    LaunchedEffect(isPendingDelete) {
-        if (!isPendingDelete && dismissState.settledValue == SwipeToDismissBoxValue.EndToStart) {
-            dismissState.reset()
-        }
-    }
-
-    val crossedThreshold by remember(dismissState) {
-        derivedStateOf {
-            !currentIsPendingDelete &&
-                !isResettingFromFavorite &&
-                dismissState.dismissDirection != SwipeToDismissBoxValue.Settled &&
-                dismissState.targetValue != SwipeToDismissBoxValue.Settled &&
-                dismissState.settledValue == SwipeToDismissBoxValue.Settled
-        }
-    }
-    LaunchedEffect(crossedThreshold) {
-        if (crossedThreshold) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
-    }
-
-    val cardAlpha by animateFloatAsState(
-        targetValue = if (isPendingDelete) 0f else 1f,
-        animationSpec = tween(durationMillis = if (isPendingDelete) 170 else 200),
-        label = "swipe_card_alpha"
-    )
-    val rowShape = remember { RoundedCornerShape(18.dp) }
-
-    Box(modifier = modifier.fillMaxWidth()) {
-        SwipeToDismissBox(
-            state = dismissState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .onSizeChanged { rowWidthPx = it.width },
-            enableDismissFromStartToEnd = !isMutating && !isPendingDelete,
-            enableDismissFromEndToStart = !isMutating || isPendingDelete,
-            gesturesEnabled = !isResettingFromFavorite,
-            backgroundContent = {
-                val direction = when {
-                    isPendingDelete -> SwipeToDismissBoxValue.Settled
-                    isResettingFromFavorite -> SwipeToDismissBoxValue.StartToEnd
-                    else -> dismissState.dismissDirection
-                }
-                val isDragging = direction != SwipeToDismissBoxValue.Settled
-                val offsetPx = if (rowWidthPx > 0) {
-                    runCatching { dismissState.requireOffset() }.getOrDefault(0f)
-                } else {
-                    0f
-                }
-                val progress = when {
-                    !isDragging || rowWidthPx <= 0 -> 0f
-                    direction == SwipeToDismissBoxValue.StartToEnd -> (offsetPx / rowWidthPx).coerceIn(0f, 1f)
-                    else -> (-offsetPx / rowWidthPx).coerceIn(0f, 1f)
-                }
-                val iconScaleState = animateFloatAsState(
-                    targetValue = when {
-                        crossedThreshold -> 1.24f
-                        isDragging -> 1.0f
-                        else -> 0.84f
-                    },
-                    animationSpec = FlightMotion.bouncySpring(),
-                    label = "swipe_icon_scale"
-                )
-                val showAsUnfavorite = lockedFavoriteState ?: entry.isFavorite
-                val visual = when {
-                    isPendingDelete -> SwipeVisual(
-                        bg = Color.Transparent,
-                        fg = Color.Transparent,
-                        alignment = Alignment.Center,
-                        icon = null,
-                        label = ""
-                    )
-                    direction == SwipeToDismissBoxValue.StartToEnd -> SwipeVisual(
-                        bg = MaterialTheme.colorScheme.tertiaryContainer,
-                        fg = MaterialTheme.colorScheme.onTertiaryContainer,
-                        alignment = Alignment.CenterStart,
-                        icon = if (showAsUnfavorite) AppIcons.StarOutline else AppIcons.Star,
-                        label = stringResource(
-                            if (showAsUnfavorite) R.string.history_swipe_unfavorite
-                            else R.string.history_swipe_favorite
-                        )
-                    )
-                    direction == SwipeToDismissBoxValue.EndToStart -> SwipeVisual(
-                        bg = MaterialTheme.colorScheme.errorContainer,
-                        fg = MaterialTheme.colorScheme.onErrorContainer,
-                        alignment = Alignment.CenterEnd,
-                        icon = AppIcons.DeleteOutline,
-                        label = stringResource(R.string.history_swipe_delete)
-                    )
-                    else -> SwipeVisual(
-                        bg = Color.Transparent,
-                        fg = Color.Transparent,
-                        alignment = Alignment.Center,
-                        icon = null,
-                        label = ""
-                    )
-                }
-                val bgAlpha = if (isDragging) (0.38f + progress * 0.62f).coerceIn(0f, 1f) else 0f
-                val bgBrush = when {
-                    isPendingDelete -> null
-                    direction == SwipeToDismissBoxValue.StartToEnd -> Brush.horizontalGradient(
-                        listOf(visual.bg.copy(alpha = bgAlpha), visual.bg.copy(alpha = bgAlpha * 0.35f))
-                    )
-                    direction == SwipeToDismissBoxValue.EndToStart -> Brush.horizontalGradient(
-                        listOf(visual.bg.copy(alpha = bgAlpha * 0.35f), visual.bg.copy(alpha = bgAlpha))
-                    )
-                    else -> null
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(rowShape)
-                        .then(if (bgBrush != null) Modifier.background(bgBrush) else Modifier)
-                        .padding(horizontal = 20.dp),
-                    contentAlignment = visual.alignment
-                ) {
-                    if (visual.icon != null) {
-                        val contentAlpha = (0.45f + progress * 0.55f).coerceIn(0f, 1f)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.graphicsLayer { alpha = contentAlpha }
-                        ) {
-                            if (direction == SwipeToDismissBoxValue.EndToStart) {
-                                Text(
-                                    text = visual.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = visual.fg
-                                )
-                            }
-                            Icon(
-                                imageVector = visual.icon,
-                                contentDescription = visual.label,
-                                tint = visual.fg,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .graphicsLayer {
-                                        val s = iconScaleState.value
-                                        scaleX = s
-                                        scaleY = s
-                                    }
-                            )
-                            if (direction == SwipeToDismissBoxValue.StartToEnd) {
-                                Text(
-                                    text = visual.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = visual.fg
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        ) {
-            Box(modifier = Modifier.graphicsLayer { alpha = cardAlpha }) {
-                EntryListItemCard(
-                    entry = entry,
-                    intervalMillis = intervalMillis,
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                    onToggleFavorite = { currentOnToggleFavorite(entry.id) }
-                )
-            }
-        }
-
-        // Inline held-open undo slot preserving exact row height until countdown commits deletion
-        AnimatedVisibility(
-            visible = isPendingDelete,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(130)),
-            modifier = Modifier.matchParentSize()
-        ) {
-            PendingDeleteUndoSlot(
-                entryId = entry.id,
-                shape = rowShape,
-                isDark = isDark,
-                onUndo = {
-                    view.performConfirmHaptic()
-                    currentOnUndoDelete(entry.id)
-                }
-            )
-        }
-    }
-}
-
 private val deleteParticleSeeds = arrayOf(
     floatArrayOf(0.84f, 0.30f, -0.18f, -0.26f, 2.8f),
     floatArrayOf(0.76f, 0.62f, -0.24f, 0.20f, 2.3f),
@@ -1349,7 +1056,7 @@ private val deleteParticleSeeds = arrayOf(
 )
 
 @Composable
-private fun PendingDeleteUndoSlot(
+internal fun PendingDeleteUndoSlot(
     entryId: String,
     shape: RoundedCornerShape,
     isDark: Boolean,

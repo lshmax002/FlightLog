@@ -59,6 +59,7 @@
     <string name="rocket_launch_title">火箭！发射！</string>
     <string name="rocket_launch_badge">强烈 · 5 星 · 已收藏</string>
     <string name="rocket_launch_cd">火箭发射彩蛋动画</string>
+    <string name="rocket_launch_entry_note">超级！火箭！发射！</string>
     <string name="counter_stat_today">今日</string>
     <string name="counter_stat_week">本周</string>
     <string name="counter_stat_streak">当前静默</string>
@@ -88,6 +89,7 @@
     <string name="history_day_count">%1$d 次</string>
     <string name="history_clear_filters">清除筛选</string>
     <string name="history_filter_mood_clear">清除状态 (%1$d)</string>
+    <string name="history_status_filter_title">状态筛选</string>
     <string name="history_selected_day_banner">已筛选：%1$s</string>
     <string name="history_empty_title">暂无历史记录</string>
     <string name="history_empty_subtitle">在记录页轻触起飞，或点击右上角补录以往记录。</string>
@@ -326,6 +328,8 @@
     <string name="shield_title">航迹 · 待机</string>
     <string name="shield_subtitle">防窥遮罩已启用 · 所有数据已隐藏</string>
     <string name="shield_tap_unlock">长按屏幕解除遮罩</string>
+    <string name="shield_unlocking_fmt">正在解除 %1$d%%</string>
+    <string name="shield_unlocked_label">已解除遮罩</string>
     <string name="pin_lock_badge">航迹 · 飞行锁</string>
     <string name="pin_unlock_title">输入起飞密码</string>
     <string name="pin_unlock_subtitle">验证 6 位数字密码后进入航迹</string>

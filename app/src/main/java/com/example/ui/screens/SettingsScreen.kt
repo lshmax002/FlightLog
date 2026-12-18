@@ -151,6 +151,7 @@ import com.example.ui.components.DialogActionColumn
 import com.example.ui.components.DialogActionStyle
 import com.example.ui.components.FlightMotion
 import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassSegmentedSlider
 import com.example.ui.components.LiquidGlassSwitch
 import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.LocalLiquidBackdrop
@@ -1475,10 +1476,7 @@ private fun DurationAnchorSettingContent(
     keepStartFixed: Boolean,
     onKeepStartFixedChange: (Boolean) -> Unit
 ) {
-    val view = LocalView.current
-    val extended = LocalFlightLogColors.current
     val colorScheme = MaterialTheme.colorScheme
-    val trackShape = RoundedCornerShape(16.dp)
 
     Column(
         modifier = Modifier
@@ -1502,53 +1500,14 @@ private fun DurationAnchorSettingContent(
             )
         }
 
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = trackShape,
-            color = colorScheme.surfaceVariant.copy(alpha = if (extended.isDark) 0.42f else 0.55f),
-            border = BorderStroke(1.dp, extended.hairlineBorder)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min)
-                    .padding(4.dp)
-                    .selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                DurationAnchorOption(
-                    label = stringResource(R.string.settings_duration_anchor_start),
-                    selected = keepStartFixed,
-                    isDark = extended.isDark,
-                    testTag = "option_keep_start_fixed",
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    onClick = {
-                        if (!keepStartFixed) {
-                            view.performTickHaptic()
-                            onKeepStartFixedChange(true)
-                        }
-                    }
-                )
-                DurationAnchorOption(
-                    label = stringResource(R.string.settings_duration_anchor_end),
-                    selected = !keepStartFixed,
-                    isDark = extended.isDark,
-                    testTag = "option_keep_end_fixed",
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    onClick = {
-                        if (keepStartFixed) {
-                            view.performTickHaptic()
-                            onKeepStartFixedChange(false)
-                        }
-                    }
-                )
-            }
-        }
+        LiquidGlassSegmentedSlider(
+            leftLabel = stringResource(R.string.settings_duration_anchor_start),
+            rightLabel = stringResource(R.string.settings_duration_anchor_end),
+            isLeftSelected = keepStartFixed,
+            onSelectionChange = onKeepStartFixedChange,
+            leftTestTag = "option_keep_start_fixed",
+            rightTestTag = "option_keep_end_fixed"
+        )
 
         AnimatedContent(
             targetState = keepStartFixed,
@@ -1566,77 +1525,6 @@ private fun DurationAnchorSettingContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 2.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun DurationAnchorOption(
-    label: String,
-    selected: Boolean,
-    isDark: Boolean,
-    testTag: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) {
-            colorScheme.primaryContainer.copy(alpha = if (isDark) 0.92f else 1f)
-        } else {
-            Color.Transparent
-        },
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        label = "duration_anchor_container"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) {
-            colorScheme.primary.copy(alpha = if (isDark) 0.55f else 0.42f)
-        } else {
-            Color.Transparent
-        },
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        label = "duration_anchor_border"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) {
-            colorScheme.onPrimaryContainer
-        } else {
-            colorScheme.onSurfaceVariant
-        },
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
-        label = "duration_anchor_content"
-    )
-
-    Surface(
-        onClick = onClick,
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .semantics {
-                this.selected = selected
-                this.role = Role.RadioButton
-            }
-            .testTag(testTag),
-        shape = RoundedCornerShape(12.dp),
-        color = containerColor,
-        contentColor = contentColor,
-        border = if (borderColor.alpha > 0f) BorderStroke(1.dp, borderColor) else null
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 6.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
             )
         }
     }
