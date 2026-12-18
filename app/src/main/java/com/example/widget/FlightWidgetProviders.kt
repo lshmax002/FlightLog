@@ -602,10 +602,31 @@ object FlightWidgetUpdater {
 
                 val activeStartElapsed = getActiveStopwatchStartElapsed(appContext)
                 if (activeStartElapsed != null) {
-                    val openIntent = Intent(appContext, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    val accumulated = getTimerAccumulatedElapsed(appContext)
+                    val nowElapsed = SystemClock.elapsedRealtime()
+                    val totalMillis = (nowElapsed - activeStartElapsed + accumulated).coerceAtLeast(1_000L)
+                    val totalMinutes = ((totalMillis + 30_000L) / 60_000L).toInt().coerceAtLeast(0)
+
+                    setTimerRunning(appContext, false)
+
+                    val soundEnabled = runCatching { getPrefsRepo(appContext).getOnce().soundEffectsEnabled }.getOrDefault(true)
+                    if (soundEnabled) {
+                        runCatching { com.example.util.FlightSoundEffects.playLanding(appContext) }
                     }
-                    appContext.startActivity(openIntent)
+
+                    val now = System.currentTimeMillis()
+                    val draft = com.example.model.EntryDraft(
+                        occurredAtMillis = now,
+                        durationMinutes = totalMinutes,
+                        durationMillis = totalMillis,
+                        note = null
+                    )
+                    writeMutex.withLock {
+                        getEntryRepo(appContext).addEntry(draft, refreshWidgets = false)
+                    }
+
+                    bumpWidgetTakeoffSeq(appContext)
+                    refreshAllNowLocked(appContext, forceFull = true)
                     runCatching { pendingResult.finish() }
                     return@launch
                 }
@@ -1136,33 +1157,36 @@ object FlightWidgetUpdater {
         isPaused: Boolean = isTimerPaused(context)
     ) {
         if (timerRunning) {
-            views.setViewVisibility(R.id.widget_btn_pause, View.VISIBLE)
-            views.setInt(
-                R.id.widget_btn_pause,
-                "setBackgroundResource",
-                if (isPaused) R.drawable.widget_btn_circle_resume else R.drawable.widget_btn_circle_pause
-            )
-            views.setImageViewResource(
-                R.id.widget_btn_pause_icon,
-                if (isPaused) R.drawable.ic_widget_play else R.drawable.ic_widget_pause
-            )
-            views.setTextViewText(
-                R.id.widget_btn_pause_text,
-                if (isPaused) context.getString(R.string.widget_timer_resume) else context.getString(R.string.widget_timer_pause)
-            )
-
             if (size == WidgetSize.W2X1) {
+                views.setViewVisibility(R.id.widget_btn_pause, View.GONE)
                 views.setViewVisibility(R.id.widget_btn_plus_one, View.GONE)
-            } else if (size == WidgetSize.W2X2) {
-                views.setInt(R.id.widget_btn_plus_one, "setBackgroundResource", R.drawable.widget_bg_gauge_circle)
-                views.setViewVisibility(R.id.widget_btn_icon, View.GONE)
-                views.setViewVisibility(R.id.widget_btn_text, View.GONE)
             } else {
-                views.setViewVisibility(R.id.widget_btn_plus_one, View.VISIBLE)
-                views.setInt(R.id.widget_btn_plus_one, "setBackgroundResource", R.drawable.widget_btn_circle_blocked)
-                views.setImageViewResource(R.id.widget_btn_icon, R.drawable.ic_widget_stop)
-                views.setViewVisibility(R.id.widget_btn_icon, View.VISIBLE)
-                views.setTextViewText(R.id.widget_btn_text, context.getString(R.string.widget_timer_stop))
+                views.setViewVisibility(R.id.widget_btn_pause, View.VISIBLE)
+                views.setInt(
+                    R.id.widget_btn_pause,
+                    "setBackgroundResource",
+                    if (isPaused) R.drawable.widget_btn_circle_resume else R.drawable.widget_btn_circle_pause
+                )
+                views.setImageViewResource(
+                    R.id.widget_btn_pause_icon,
+                    if (isPaused) R.drawable.ic_widget_play else R.drawable.ic_widget_pause
+                )
+                views.setTextViewText(
+                    R.id.widget_btn_pause_text,
+                    if (isPaused) context.getString(R.string.widget_timer_resume) else context.getString(R.string.widget_timer_pause)
+                )
+
+                if (size == WidgetSize.W2X2) {
+                    views.setInt(R.id.widget_btn_plus_one, "setBackgroundResource", R.drawable.widget_bg_gauge_circle)
+                    views.setViewVisibility(R.id.widget_btn_icon, View.GONE)
+                    views.setViewVisibility(R.id.widget_btn_text, View.GONE)
+                } else {
+                    views.setViewVisibility(R.id.widget_btn_plus_one, View.VISIBLE)
+                    views.setInt(R.id.widget_btn_plus_one, "setBackgroundResource", R.drawable.widget_btn_circle_blocked)
+                    views.setImageViewResource(R.id.widget_btn_icon, R.drawable.ic_widget_stop)
+                    views.setViewVisibility(R.id.widget_btn_icon, View.VISIBLE)
+                    views.setTextViewText(R.id.widget_btn_text, context.getString(R.string.widget_timer_stop))
+                }
             }
         } else {
             views.setViewVisibility(R.id.widget_btn_pause, View.GONE)
@@ -1373,22 +1397,6 @@ object FlightWidgetUpdater {
         views.setViewVisibility(R.id.widget_fx_anim, View.GONE)
         views.setViewVisibility(R.id.widget_blocked_overlay, View.GONE)
 
-        // Click on widget body (or blocked overlay) -> open app
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val openPending = PendingIntent.getActivity(
-            context,
-            appWidgetId * 10 + size.ordinal,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        views.setOnClickPendingIntent(R.id.widget_root, openPending)
-        views.setOnClickPendingIntent(R.id.widget_blocked_overlay, openPending)
-        if (size != WidgetSize.W2X2) {
-            views.setOnClickPendingIntent(R.id.widget_timer_panel, openPending)
-        }
-
         // Click on +1 button -> high-priority foreground broadcast to this provider
         val plusIntent = Intent(ACTION_WIDGET_PLUS_ONE).apply {
             component = ComponentName(context, size.providerClass)
@@ -1403,6 +1411,28 @@ object FlightWidgetUpdater {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(R.id.widget_btn_plus_one, plusPending)
+
+        // Click on widget body (or blocked overlay) -> open app
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            context,
+            appWidgetId * 10 + size.ordinal,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        if (timerRunning && size == WidgetSize.W2X1) {
+            views.setOnClickPendingIntent(R.id.widget_root, plusPending)
+            views.setOnClickPendingIntent(R.id.widget_timer_panel, plusPending)
+        } else {
+            views.setOnClickPendingIntent(R.id.widget_root, openPending)
+            views.setOnClickPendingIntent(R.id.widget_blocked_overlay, openPending)
+            if (size != WidgetSize.W2X2) {
+                views.setOnClickPendingIntent(R.id.widget_timer_panel, openPending)
+            }
+        }
 
         // Click on pause/resume button -> high-priority foreground broadcast
         val pauseIntent = Intent(ACTION_WIDGET_PAUSE_TOGGLE).apply {

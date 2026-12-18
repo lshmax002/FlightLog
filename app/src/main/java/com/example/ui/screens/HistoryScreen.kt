@@ -1082,9 +1082,9 @@ internal fun PendingDeleteUndoSlot(
     val errorColor = MaterialTheme.colorScheme.error
     val primaryColor = MaterialTheme.colorScheme.primary
     val slotBg = if (isDark) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.46f)
+        MaterialTheme.colorScheme.surfaceVariant
     } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+        MaterialTheme.colorScheme.surface
     }
     val slotBorder = errorColor.copy(alpha = if (isDark) 0.34f else 0.26f)
     val trackColor = primaryColor.copy(alpha = if (isDark) 0.20f else 0.16f)

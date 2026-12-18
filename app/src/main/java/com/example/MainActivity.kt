@@ -522,7 +522,32 @@ private fun FlightLogShell(
         }
     }
 
-    // Replay takeoff animation (with +1) when resuming after a home-screen widget launch
+    // Trigger takeoff animation on every app entry / unlock
+    var hasTriggeredInitialUnlock by remember { mutableStateOf(false) }
+    LaunchedEffect(preferences.loaded, needsPin, shieldVisible) {
+        if (preferences.loaded && !needsPin && !shieldVisible && !hasTriggeredInitialUnlock) {
+            hasTriggeredInitialUnlock = true
+            showPlusOneBadge = false
+            isReturnPulse = true
+            pulseTrigger += 1
+        }
+    }
+
+    var prevNeedsPin by remember { mutableStateOf(needsPin) }
+    var prevShieldVisible by remember { mutableStateOf(shieldVisible) }
+    LaunchedEffect(needsPin, shieldVisible) {
+        val unlockedFromPin = prevNeedsPin && !needsPin
+        val unlockedFromShield = prevShieldVisible && !shieldVisible
+        prevNeedsPin = needsPin
+        prevShieldVisible = shieldVisible
+        if ((unlockedFromPin || unlockedFromShield) && preferences.loaded) {
+            showPlusOneBadge = false
+            isReturnPulse = true
+            pulseTrigger += 1
+        }
+    }
+
+    // Replay takeoff animation (with +1) when resuming after a home-screen widget launch or unlock return
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -535,6 +560,12 @@ private fun FlightLogShell(
                     if (!latestIsTimerRunning && latestCurrentRoute == ROUTE_COUNTER) {
                         showPlusOneBadge = true
                         isReturnPulse = false
+                        pulseTrigger += 1
+                    }
+                } else if (!needsPin && !shieldVisible) {
+                    if (!latestIsTimerRunning && latestCurrentRoute == ROUTE_COUNTER) {
+                        showPlusOneBadge = false
+                        isReturnPulse = true
                         pulseTrigger += 1
                     }
                 }

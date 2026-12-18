@@ -463,7 +463,7 @@ internal fun SwipeableEntryRow(
             )
             .testTag("swipe_row_${entry.id}")
     ) {
-        if (showBackground) {
+        if (showBackground && !isPendingDelete) {
             val visualOffset = if (isDragging) dragOffsetState.floatValue else settleAnim.value
             val direction = when {
                 isCommittingFavorite -> 1
