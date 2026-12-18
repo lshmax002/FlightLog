@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -60,7 +61,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -210,8 +210,25 @@ fun EntryEditorSheet(
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
+    var isDissolving by remember { mutableStateOf(false) }
+    val dissolveAnim = remember { Animatable(0f) }
+
+    fun startDissolveExit() {
+        if (isDissolving) return
+        isDissolving = true
+        showDiscardDialog = false
+        scope.launch {
+            dissolveAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(520, easing = FlightMotion.EmphasizedAccelerate)
+            )
+            allowDismiss = true
+            onDismiss()
+        }
+    }
+
     fun requestClose() {
-        if (isSaving) return
+        if (isSaving || isDissolving) return
         if (shouldGuardDismiss) {
             showDiscardDialog = true
         } else {
@@ -349,7 +366,7 @@ fun EntryEditorSheet(
         }
 
         ModalBottomSheet(
-            onDismissRequest = { requestClose() },
+            onDismissRequest = { if (!isDissolving) requestClose() },
             sheetState = sheetState,
             properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
             containerColor = MaterialTheme.colorScheme.surface,
@@ -358,17 +375,27 @@ fun EntryEditorSheet(
         ) {
             CompositionLocalProvider(LocalLiquidBackdrop provides null) {
             BackHandler(enabled = true) {
-                requestClose()
+                if (!isDissolving) requestClose()
             }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 28.dp)
-                .navigationBarsPadding()
-                .imePadding()
-        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            if (isDissolving) {
+                                val p = dissolveAnim.value
+                                alpha = (1f - p * 1.5f).coerceIn(0f, 1f)
+                                scaleX = 1f - p * 0.05f
+                                scaleY = 1f - p * 0.05f
+                                translationY = -p * 36.dp.toPx()
+                            }
+                        }
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = 22.dp)
+                        .padding(bottom = 28.dp)
+                        .navigationBarsPadding()
+                        .imePadding()
+                ) {
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -875,6 +902,14 @@ fun EntryEditorSheet(
                         }
                     }
                 }
+                }
+            }
+
+            if (isDissolving) {
+                ParticleDissolveOverlay(
+                    progress = dissolveAnim.value,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
             }
@@ -904,9 +939,7 @@ fun EntryEditorSheet(
                 hasUnsavedContent = hasUnsavedContent,
                 onContinueEditing = { keepEditing() },
                 onDiscard = {
-                    showDiscardDialog = false
-                    allowDismiss = true
-                    onDismiss()
+                    startDissolveExit()
                 },
                 onSave = {
                     if (!attemptSave()) {

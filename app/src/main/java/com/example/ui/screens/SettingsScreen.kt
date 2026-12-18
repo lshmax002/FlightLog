@@ -8,6 +8,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -29,18 +30,24 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -67,9 +74,9 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.ui.components.AppIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -88,16 +95,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -119,12 +143,18 @@ import com.example.ui.components.DialogActionColumn
 import com.example.ui.components.DialogActionStyle
 import com.example.ui.components.FlightMotion
 import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassSwitch
 import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.LocalLiquidBackdrop
 import com.example.ui.components.PinPadContent
+import com.example.ui.components.ProgressiveBlurTopBar
 import com.example.ui.components.TactileIconButton
 import com.example.ui.components.UnsavedChangesDialog
 import com.example.ui.components.liquidGlass
+import com.example.ui.components.topBarForegroundColor
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.example.ui.components.performConfirmHaptic
 import com.example.ui.components.performRejectHaptic
 import com.example.ui.components.performTapHaptic
@@ -264,47 +294,43 @@ fun SettingsScreen(
         }
     }
 
-    Column(
+    val isDarkTopBar = LocalFlightLogColors.current.isDark
+    val topBarFg = topBarForegroundColor(isDarkTopBar)
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val settingsTopBarInset = statusBarTop + 64.dp
+    val outerBackdrop = LocalLiquidBackdrop.current
+    val settingsContentBackdrop = if (outerBackdrop != null) rememberLayerBackdrop() else null
+    val settingsBarBackdrop = if (outerBackdrop != null && settingsContentBackdrop != null) {
+        rememberCombinedBackdrop(outerBackdrop, settingsContentBackdrop)
+    } else {
+        outerBackdrop
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 680.dp)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TactileIconButton(
-                onClick = onBack,
-                modifier = Modifier.testTag("settings_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.cd_back)
-                )
-            }
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = stringResource(R.string.settings_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 680.dp)
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .then(
+                    if (settingsContentBackdrop != null) Modifier.layerBackdrop(settingsContentBackdrop)
+                    else Modifier
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp)
+                    .weight(1f)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, top = settingsTopBarInset + 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
             // Offline encryption & privacy guarantee card
             val shieldSecondary = MaterialTheme.colorScheme.secondary
             val shieldInfinite = rememberInfiniteTransition(label = "shield_halo")
@@ -640,6 +666,7 @@ fun SettingsScreen(
                     StepperSettingRow(
                         title = stringResource(R.string.settings_weekly_goal_title),
                         numericValue = preferences.weeklyGoal,
+                        maxValue = EntryConstraints.MAX_WEEKLY_GOAL,
                         valueText = if (preferences.weeklyGoal == 0) {
                             stringResource(R.string.settings_weekly_goal_off)
                         } else {
@@ -648,12 +675,15 @@ fun SettingsScreen(
                         canDecrease = preferences.weeklyGoal > 0,
                         canIncrease = preferences.weeklyGoal < EntryConstraints.MAX_WEEKLY_GOAL,
                         onDecrease = { onWeeklyGoalChange(preferences.weeklyGoal - 1) },
-                        onIncrease = { onWeeklyGoalChange(preferences.weeklyGoal + 1) }
+                        onIncrease = { onWeeklyGoalChange(preferences.weeklyGoal + 1) },
+                        onValueChange = onWeeklyGoalChange,
+                        inputTestTag = "input_weekly_goal"
                     )
                     HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
                     StepperSettingRow(
                         title = stringResource(R.string.settings_quiet_goal_title),
                         numericValue = preferences.quietGoalDays,
+                        maxValue = EntryConstraints.MAX_QUIET_GOAL_DAYS,
                         valueText = if (preferences.quietGoalDays == 0) {
                             stringResource(R.string.settings_weekly_goal_off)
                         } else {
@@ -662,7 +692,9 @@ fun SettingsScreen(
                         canDecrease = preferences.quietGoalDays > 0,
                         canIncrease = preferences.quietGoalDays < EntryConstraints.MAX_QUIET_GOAL_DAYS,
                         onDecrease = { onQuietGoalChange(preferences.quietGoalDays - 1) },
-                        onIncrease = { onQuietGoalChange(preferences.quietGoalDays + 1) }
+                        onIncrease = { onQuietGoalChange(preferences.quietGoalDays + 1) },
+                        onValueChange = onQuietGoalChange,
+                        inputTestTag = "input_quiet_goal"
                     )
                 }
             }
@@ -868,6 +900,39 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
         }
+        }
+
+        ProgressiveBlurTopBar(
+            isDark = isDarkTopBar,
+            backdrop = settingsBarBackdrop,
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TactileIconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("settings_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = topBarFg
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(R.string.settings_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = topBarFg
+                )
+            }
+        }
     }
 
     val activePinMode = pinDialogMode
@@ -991,12 +1056,97 @@ private fun SettingsSection(
 private fun StepperSettingRow(
     title: String,
     numericValue: Int,
+    maxValue: Int,
     valueText: String,
     canDecrease: Boolean,
     canIncrease: Boolean,
     onDecrease: () -> Unit,
-    onIncrease: () -> Unit
+    onIncrease: () -> Unit,
+    onValueChange: (Int) -> Unit,
+    inputTestTag: String,
+    minValue: Int = 0
 ) {
+    val isDark = LocalFlightLogColors.current.isDark
+    val hairlineBorder = LocalFlightLogColors.current.hairlineBorder
+    val primary = MaterialTheme.colorScheme.primary
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
+    val tapInteraction = remember { MutableInteractionSource() }
+    val inputDescription = stringResource(R.string.cd_goal_value_input, title)
+
+    val maxDigits = remember(maxValue) { maxValue.toString().length.coerceAtLeast(1) }
+    val latestNumericValue by rememberUpdatedState(numericValue)
+    var isFocused by remember { mutableStateOf(false) }
+    var lastCommitted by remember { mutableIntStateOf(numericValue) }
+    var pendingValue by remember { mutableStateOf<Int?>(null) }
+    var textFieldValue by remember {
+        val initial = numericValue.toString()
+        mutableStateOf(TextFieldValue(text = initial, selection = TextRange(initial.length)))
+    }
+
+    LaunchedEffect(pendingValue) {
+        if (pendingValue != null) {
+            delay(500L)
+            pendingValue = null
+            if (!isFocused) {
+                val latest = latestNumericValue
+                lastCommitted = latest
+                val formatted = latest.toString()
+                if (textFieldValue.text != formatted) {
+                    textFieldValue = TextFieldValue(text = formatted, selection = TextRange(formatted.length))
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(numericValue) {
+        val pending = pendingValue
+        if (pending != null) {
+            if (numericValue == pending) {
+                pendingValue = null
+                lastCommitted = numericValue
+            }
+            return@LaunchedEffect
+        }
+        if (!isFocused) {
+            lastCommitted = numericValue
+            val formatted = numericValue.toString()
+            if (textFieldValue.text != formatted) {
+                textFieldValue = TextFieldValue(text = formatted, selection = TextRange(formatted.length))
+            }
+        }
+    }
+
+    fun emitValue(target: Int) {
+        if (target != lastCommitted) {
+            lastCommitted = target
+            pendingValue = target
+            onValueChange(target)
+        }
+    }
+
+    fun commitText() {
+        val parsed = textFieldValue.text.toIntOrNull()
+        val clamped = (parsed ?: minValue).coerceIn(minValue, maxValue)
+        val formatted = clamped.toString()
+        textFieldValue = TextFieldValue(text = formatted, selection = TextRange(formatted.length))
+        emitValue(clamped)
+    }
+
+    val focusAlphaState = animateFloatAsState(
+        targetValue = if (isFocused) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "stepper_input_focus_$inputTestTag"
+    )
+    val inputShape = remember { RoundedCornerShape(12.dp) }
+    val inputBaseTint = if (isDark) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+    } else {
+        Color.White.copy(alpha = 0.56f)
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1004,7 +1154,12 @@ private fun StepperSettingRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             AnimatedContent(
                 targetState = numericValue to valueText,
                 transitionSpec = {
@@ -1020,12 +1175,23 @@ private fun StepperSettingRow(
                 Text(
                     text = text,
                     style = MonoReadoutStyle,
-                    color = MaterialTheme.colorScheme.primary
+                    color = primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
+        Spacer(modifier = Modifier.width(6.dp))
         TactileIconButton(
-            onClick = onDecrease,
+            onClick = {
+                val target = (numericValue - 1).coerceIn(minValue, maxValue)
+                val formatted = target.toString()
+                textFieldValue = TextFieldValue(text = formatted, selection = TextRange(formatted.length))
+                lastCommitted = target
+                pendingValue = target
+                if (isFocused) focusManager.clearFocus()
+                onDecrease()
+            },
             enabled = canDecrease,
             hapticTick = true
         ) {
@@ -1034,8 +1200,144 @@ private fun StepperSettingRow(
                 contentDescription = stringResource(R.string.cd_decrease)
             )
         }
+        Box(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .defaultMinSize(minWidth = 54.dp, minHeight = 48.dp)
+                .clickable(
+                    interactionSource = tapInteraction,
+                    indication = null,
+                    onClick = { focusRequester.requestFocus() }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(54.dp)
+                    .height(36.dp)
+                    .liquidGlass(
+                        shape = inputShape,
+                        tier = LiquidGlassTier.CHIP,
+                        tint = inputBaseTint,
+                        borderColor = hairlineBorder,
+                        borderWidth = 1.dp
+                    )
+                    .clip(inputShape)
+                    .drawWithContent {
+                        val f = focusAlphaState.value.coerceIn(0f, 1f)
+                        if (f > 0.005f) {
+                            drawRect(color = primary.copy(alpha = 0.12f * f))
+                        }
+                        drawContent()
+                        val strokePx = (1.dp.toPx() + 0.65.dp.toPx() * f)
+                        val half = strokePx * 0.5f
+                        val radius = 12.dp.toPx()
+                        val borderTint = lerp(
+                            hairlineBorder.copy(alpha = if (isDark) 0.55f else 0.75f),
+                            primary.copy(alpha = 0.90f),
+                            f
+                        )
+                        drawRoundRect(
+                            color = borderTint,
+                            topLeft = Offset(half, half),
+                            size = Size(size.width - strokePx, size.height - strokePx),
+                            cornerRadius = CornerRadius(radius - half, radius - half),
+                            style = Stroke(width = strokePx)
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                BasicTextField(
+                    value = textFieldValue,
+                    onValueChange = { incoming ->
+                        val digits = incoming.text.filter { it.isDigit() }
+                        if (digits.isEmpty()) {
+                            textFieldValue = TextFieldValue(text = "", selection = TextRange.Zero)
+                            return@BasicTextField
+                        }
+                        val trimmed = digits.trimStart('0').ifEmpty { "0" }.take(maxDigits + 1)
+                        val parsed = trimmed.toIntOrNull() ?: maxValue
+                        val clamped = parsed.coerceIn(minValue, maxValue)
+                        val formatted = clamped.toString()
+                        val cursor = if (formatted == incoming.text) {
+                            incoming.selection.end.coerceIn(0, formatted.length)
+                        } else {
+                            formatted.length
+                        }
+                        textFieldValue = TextFieldValue(text = formatted, selection = TextRange(cursor))
+                        emitValue(clamped)
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 4.dp)
+                        .focusRequester(focusRequester)
+                        .onFocusChanged { state ->
+                            val nowFocused = state.isFocused
+                            if (nowFocused && !isFocused) {
+                                val currentText = textFieldValue.text
+                                textFieldValue = textFieldValue.copy(
+                                    selection = TextRange(0, currentText.length)
+                                )
+                            } else if (!nowFocused && isFocused) {
+                                commitText()
+                            }
+                            isFocused = nowFocused
+                        }
+                        .semantics { contentDescription = inputDescription }
+                        .testTag(inputTestTag),
+                    singleLine = true,
+                    textStyle = MonoReadoutStyle.copy(
+                        color = if (!isFocused && numericValue == minValue) {
+                            onSurfaceVariant.copy(alpha = 0.78f)
+                        } else {
+                            onSurface
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center
+                    ),
+                    cursorBrush = SolidColor(primary),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            commitText()
+                            focusManager.clearFocus()
+                        }
+                    ),
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (textFieldValue.text.isEmpty()) {
+                                Text(
+                                    text = minValue.toString(),
+                                    style = MonoReadoutStyle.copy(
+                                        color = onSurfaceVariant.copy(alpha = 0.36f),
+                                        fontWeight = FontWeight.Medium,
+                                        textAlign = TextAlign.Center
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+            }
+        }
         TactileIconButton(
-            onClick = onIncrease,
+            onClick = {
+                val target = (numericValue + 1).coerceIn(minValue, maxValue)
+                val formatted = target.toString()
+                textFieldValue = TextFieldValue(text = formatted, selection = TextRange(formatted.length))
+                lastCommitted = target
+                pendingValue = target
+                if (isFocused) focusManager.clearFocus()
+                onIncrease()
+            },
             enabled = canIncrease,
             hapticTick = true
         ) {
@@ -1084,7 +1386,7 @@ private fun SwitchSettingRow(
             )
         }
         Spacer(modifier = Modifier.width(10.dp))
-        Switch(
+        LiquidGlassSwitch(
             checked = checked,
             onCheckedChange = {
                 view.performTickHaptic()

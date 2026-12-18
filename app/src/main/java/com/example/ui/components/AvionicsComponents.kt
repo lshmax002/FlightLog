@@ -633,44 +633,8 @@ fun EmptyStateCard(
                 .padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            val primary = MaterialTheme.colorScheme.primary
-            val floatTransition = rememberInfiniteTransition(label = "empty_float")
-            val floatOffsetState = floatTransition.animateFloat(
-                initialValue = -4f,
-                targetValue = 4f,
-                animationSpec = infiniteRepeatable(tween(2_800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                label = "empty_bob"
-            )
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(136.dp)
-                    .drawWithCache {
-                        val auraR = (size.minDimension * 0.56f).coerceAtLeast(1f)
-                        val auraBrush = Brush.radialGradient(
-                            colors = listOf(primary.copy(alpha = 0.22f), Color.Transparent),
-                            center = Offset(size.width / 2f, size.height / 2f),
-                            radius = auraR
-                        )
-                        onDrawBehind {
-                            drawCircle(brush = auraBrush, radius = auraR)
-                        }
-                    }
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_empty_sky_1797411348385),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(116.dp)
-                        .graphicsLayer {
-                            translationY = floatOffsetState.value.dp.toPx()
-                        }
-                        .clip(RoundedCornerShape(24.dp))
-                        .border(1.dp, LocalFlightLogColors.current.hairlineBorder, RoundedCornerShape(24.dp)),
-                    contentScale = ContentScale.Crop
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
+            FlyingPaperPlaneIllustration()
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,

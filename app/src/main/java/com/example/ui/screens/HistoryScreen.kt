@@ -124,6 +124,7 @@ import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.LoadingStateBox
 import com.example.ui.components.LocalBottomGlassBarInset
 import com.example.ui.components.LocalLiquidBackdrop
+import com.example.ui.components.LocalTopGlassBarInset
 import com.example.ui.components.TactileIconButton
 import com.example.ui.components.liquidGlass
 import com.example.ui.components.performConfirmHaptic
@@ -320,6 +321,7 @@ fun HistoryScreen(
             val todayLabel = stringResource(R.string.history_today)
             val yesterdayLabel = stringResource(R.string.history_yesterday)
 
+            val topBarInset = LocalTopGlassBarInset.current
             val bottomBarInset = LocalBottomGlassBarInset.current
             val isDark = LocalFlightLogColors.current.isDark
             val chipIdleBg = if (isDark) {
@@ -352,7 +354,7 @@ fun HistoryScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp)
+                                .padding(start = 20.dp, end = 20.dp, top = 10.dp + topBarInset, bottom = 4.dp)
                                 .liquidGlass(
                                     shape = RoundedCornerShape(18.dp),
                                     tier = LiquidGlassTier.CHIP,
@@ -419,7 +421,7 @@ fun HistoryScreen(
                         contentPadding = PaddingValues(
                             start = 20.dp,
                             end = 20.dp,
-                            top = if (selectionMode) 8.dp else 12.dp,
+                            top = if (selectionMode) 8.dp else 12.dp + topBarInset,
                             bottom = (if (selectionMode) 100.dp else 88.dp) + bottomBarInset
                         ),
                         verticalArrangement = Arrangement.spacedBy(12.dp)

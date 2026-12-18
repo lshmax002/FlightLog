@@ -229,6 +229,41 @@
             </FrameLayout>
         </FrameLayout>
 
+        <!-- Dedicated pause / resume button in timer mode -->
+        <LinearLayout
+            android:id="@+id/widget_btn_pause"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/widget_btn_circle_pause"
+            android:contentDescription="@string/widget_timer_pause"
+            android:gravity="center"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/widget_btn_pause_icon"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_widget_pause" />
+
+            <TextView
+                android:id="@+id/widget_btn_pause_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingTop="1dp"
+                android:text="@string/widget_timer_pause"
+                android:textColor="#FEF3C7"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
         <!-- True circular takeoff button on the right launch bay -->
         <LinearLayout
             android:id="@+id/widget_btn_plus_one"

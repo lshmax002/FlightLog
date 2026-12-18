@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -149,10 +150,13 @@ import com.example.ui.components.FlightMotion
 import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.LocalBottomGlassBarInset
 import com.example.ui.components.LocalLiquidBackdrop
+import com.example.ui.components.LocalTopGlassBarInset
 import com.example.ui.components.PinLockScreen
 import com.example.ui.components.PrivacyShieldOverlay
+import com.example.ui.components.ProgressiveBlurTopBar
 import com.example.ui.components.TactileIconButton
 import com.example.ui.components.liquidGlass
+import com.example.ui.components.topBarForegroundColor
 import com.example.ui.components.performRejectHaptic
 import com.example.ui.components.performTapHaptic
 import com.example.ui.components.performTickHaptic
@@ -589,8 +593,11 @@ private fun FlightLogShell(
         val useRail = maxWidth >= 600.dp
         val showFloatingBottomBar = isTopLevel && !useRail
         val layoutDirection = LocalLayoutDirection.current
+        val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val floatingTopInset = if (isTopLevel) 62.dp + statusBarTop else 0.dp
         val floatingBottomInset = if (showFloatingBottomBar) 92.dp + navBarBottom else 0.dp
+        val isDark = LocalFlightLogColors.current.isDark
         val skyBackdrop = LocalLiquidBackdrop.current
         val contentBackdrop = if (skyBackdrop != null) rememberLayerBackdrop() else null
         val overlayBackdrop: Backdrop? = if (skyBackdrop != null && contentBackdrop != null) {
@@ -602,30 +609,13 @@ private fun FlightLogShell(
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
                 containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                topBar = {
-                    if (isTopLevel) {
-                        val isDark = LocalFlightLogColors.current.isDark
-                        MainTopBar(
-                            isDark = isDark,
-                            pulseTrigger = pulseTrigger,
-                            onToggleTheme = {
-                                settingsViewModel.setThemeMode(if (isDark) ThemeMode.LIGHT else ThemeMode.DARK)
-                            },
-                            onShowShield = onShowShield,
-                            onOpenSettings = {
-                                navController.navigate(ROUTE_SETTINGS) { launchSingleTop = true }
-                            }
-                        )
-                    }
-                }
+                contentWindowInsets = WindowInsets(0, 0, 0, 0)
             ) { innerPadding ->
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
                             start = innerPadding.calculateStartPadding(layoutDirection),
-                            top = innerPadding.calculateTopPadding(),
                             end = innerPadding.calculateEndPadding(layoutDirection)
                         )
                 ) {
@@ -639,11 +629,14 @@ private fun FlightLogShell(
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .navigationBarsPadding()
-                                .padding(start = 14.dp, top = 8.dp, bottom = 16.dp)
+                                .padding(start = 14.dp, top = floatingTopInset + 8.dp, bottom = 16.dp)
                         )
                     }
 
-                    CompositionLocalProvider(LocalBottomGlassBarInset provides floatingBottomInset) {
+                    CompositionLocalProvider(
+                        LocalTopGlassBarInset provides floatingTopInset,
+                        LocalBottomGlassBarInset provides floatingBottomInset
+                    ) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -862,6 +855,27 @@ private fun FlightLogShell(
                         }
                     }
                 }
+            }
+
+            // Floating progressive-blur top navigation bar (blurred at top, clear at bottom)
+            AnimatedVisibility(
+                visible = isTopLevel,
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(150)),
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                MainTopBar(
+                    isDark = isDark,
+                    backdrop = overlayBackdrop,
+                    pulseTrigger = pulseTrigger,
+                    onToggleTheme = {
+                        settingsViewModel.setThemeMode(if (isDark) ThemeMode.LIGHT else ThemeMode.DARK)
+                    },
+                    onShowShield = onShowShield,
+                    onOpenSettings = {
+                        navController.navigate(ROUTE_SETTINGS) { launchSingleTop = true }
+                    }
+                )
             }
 
             // Floating liquid glass bottom navigation capsule (refracts live sky + scrolled content)
@@ -1300,12 +1314,15 @@ private fun TabNavIcon(
 @Composable
 private fun MainTopBar(
     isDark: Boolean,
+    backdrop: Backdrop?,
     pulseTrigger: Int,
     onToggleTheme: () -> Unit,
     onShowShield: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val logoPulse = remember { Animatable(0f) }
+    val foregroundColor = topBarForegroundColor(isDark)
     LaunchedEffect(pulseTrigger) {
         if (pulseTrigger > 0) {
             logoPulse.snapTo(0f)
@@ -1313,11 +1330,10 @@ private fun MainTopBar(
             logoPulse.animateTo(0f, tween(340, easing = FlightMotion.EmphasizedDecelerate))
         }
     }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color.Transparent)
-            .statusBarsPadding()
+    ProgressiveBlurTopBar(
+        isDark = isDark,
+        backdrop = backdrop,
+        modifier = modifier
     ) {
         Row(
             modifier = Modifier
@@ -1338,7 +1354,8 @@ private fun MainTopBar(
                         shape = logoShape,
                         tier = LiquidGlassTier.KEY,
                         tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.56f else 0.72f),
-                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                        backdropOverride = backdrop
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -1361,7 +1378,7 @@ private fun MainTopBar(
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = foregroundColor,
                 modifier = Modifier.weight(1f)
             )
             val clusterShape = remember { RoundedCornerShape(999.dp) }
@@ -1371,7 +1388,9 @@ private fun MainTopBar(
                 modifier = Modifier
                     .liquidGlass(
                         shape = clusterShape,
-                        tier = LiquidGlassTier.BAR
+                        tier = LiquidGlassTier.BAR,
+                        tint = if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.56f),
+                        backdropOverride = backdrop
                     )
                     .padding(horizontal = 2.dp)
             ) {
@@ -1394,7 +1413,7 @@ private fun MainTopBar(
                         Icon(
                             imageVector = if (dark) AppIcons.LightMode else AppIcons.DarkMode,
                             contentDescription = stringResource(R.string.cd_toggle_theme),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = foregroundColor,
                             modifier = Modifier.graphicsLayer { rotationZ = spinAnim.value }
                         )
                     }
@@ -1406,7 +1425,7 @@ private fun MainTopBar(
                     Icon(
                         imageVector = AppIcons.VisibilityOff,
                         contentDescription = stringResource(R.string.cd_privacy_shield),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = foregroundColor
                     )
                 }
                 TactileIconButton(
@@ -1416,7 +1435,7 @@ private fun MainTopBar(
                     Icon(
                         imageVector = Icons.Outlined.Settings,
                         contentDescription = stringResource(R.string.cd_settings),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = foregroundColor
                     )
                 }
             }

@@ -67,6 +67,12 @@ val LocalLiquidBackdrop = compositionLocalOf<Backdrop?> { null }
 val LocalBottomGlassBarInset = compositionLocalOf { 0.dp }
 
 /**
+ * Top clearance inset reserved for the floating progressive-blur top navigation bar on
+ * top-level screens so scrollable content can glide visibly underneath the frosted edge.
+ */
+val LocalTopGlassBarInset = compositionLocalOf { 0.dp }
+
+/**
  * Optical hierarchy balancing refractive drama on focal controls against silky frame pacing
  * inside dense scrollable lists.
  */

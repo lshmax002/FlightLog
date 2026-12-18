@@ -335,6 +335,39 @@
                 </FrameLayout>
             </FrameLayout>
 
+            <!-- Dedicated pause / resume button in timer mode -->
+            <LinearLayout
+                android:id="@+id/widget_btn_pause"
+                android:layout_width="68dp"
+                android:layout_height="76dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/widget_btn_circle_pause"
+                android:contentDescription="@string/widget_timer_pause"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/widget_btn_pause_icon"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_widget_pause" />
+
+                <TextView
+                    android:id="@+id/widget_btn_pause_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingTop="3dp"
+                    android:text="@string/widget_timer_pause"
+                    android:textColor="#FEF3C7"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
             <LinearLayout
                 android:id="@+id/widget_btn_plus_one"
                 android:layout_width="76dp"

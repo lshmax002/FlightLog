@@ -160,15 +160,38 @@
                             android:textSize="16.5sp"
                             android:textStyle="bold" />
 
-                        <TextView
+                        <!-- Interactive Pause / Resume button inside 2x2 dial in timer mode -->
+                        <LinearLayout
+                            android:id="@+id/widget_btn_pause"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:includeFontPadding="false"
-                            android:maxLines="1"
-                            android:paddingTop="2dp"
-                            android:text="@string/widget_timer_running_btn"
-                            android:textColor="#FCD34D"
-                            android:textSize="9.5sp" />
+                            android:layout_height="26dp"
+                            android:layout_marginTop="3dp"
+                            android:background="@drawable/widget_btn_circle_pause"
+                            android:contentDescription="@string/widget_timer_pause"
+                            android:gravity="center"
+                            android:orientation="horizontal"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp">
+
+                            <ImageView
+                                android:id="@+id/widget_btn_pause_icon"
+                                android:layout_width="12dp"
+                                android:layout_height="12dp"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_widget_pause" />
+
+                            <TextView
+                                android:id="@+id/widget_btn_pause_text"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:includeFontPadding="false"
+                                android:maxLines="1"
+                                android:paddingStart="3dp"
+                                android:text="@string/widget_timer_pause"
+                                android:textColor="#FEF3C7"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
                     </LinearLayout>
                 </FrameLayout>
             </FrameLayout>

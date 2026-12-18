@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -31,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
@@ -118,8 +121,25 @@ fun BatchEditSheet(
     val currentHasChanges by rememberUpdatedState(hasChanges)
     val currentAllowDismiss by rememberUpdatedState(allowDismiss)
 
+    var isDissolving by remember { mutableStateOf(false) }
+    val dissolveAnim = remember { Animatable(0f) }
+
+    fun startDissolveExit() {
+        if (isDissolving) return
+        isDissolving = true
+        showDiscardDialog = false
+        scope.launch {
+            dissolveAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(520, easing = FlightMotion.EmphasizedAccelerate)
+            )
+            allowDismiss = true
+            onDismiss()
+        }
+    }
+
     fun requestClose() {
-        if (isSaving) return
+        if (isSaving || isDissolving) return
         if (hasChanges) {
             showDiscardDialog = true
         } else {
@@ -231,7 +251,7 @@ fun BatchEditSheet(
         }
 
         ModalBottomSheet(
-            onDismissRequest = { requestClose() },
+            onDismissRequest = { if (!isDissolving) requestClose() },
             sheetState = sheetState,
             properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
             containerColor = MaterialTheme.colorScheme.surface,
@@ -240,12 +260,22 @@ fun BatchEditSheet(
         ) {
             CompositionLocalProvider(LocalLiquidBackdrop provides null) {
             BackHandler(enabled = true) {
-                requestClose()
+                if (!isDissolving) requestClose()
             }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(scrollState)
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            if (isDissolving) {
+                                val p = dissolveAnim.value
+                                alpha = (1f - p * 1.5f).coerceIn(0f, 1f)
+                                scaleX = 1f - p * 0.05f
+                                scaleY = 1f - p * 0.05f
+                                translationY = -p * 36.dp.toPx()
+                            }
+                        }
+                        .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
                 .navigationBarsPadding()
@@ -520,6 +550,13 @@ fun BatchEditSheet(
                     }
                 }
             }
+            if (isDissolving) {
+                ParticleDissolveOverlay(
+                    progress = dissolveAnim.value,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
             }
             }
         }
@@ -531,9 +568,7 @@ fun BatchEditSheet(
                 hasUnsavedContent = hasChanges && selectedCount > 0,
                 onContinueEditing = { keepEditing() },
                 onDiscard = {
-                    showDiscardDialog = false
-                    allowDismiss = true
-                    onDismiss()
+                    startDissolveExit()
                 },
                 onSave = { applyChanges() },
                 isSaving = isSaving,

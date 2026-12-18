@@ -67,6 +67,7 @@ import com.example.ui.components.FlightMotion
 import com.example.ui.components.FrequencyTrendChartCard
 import com.example.ui.components.LoadingStateBox
 import com.example.ui.components.LocalBottomGlassBarInset
+import com.example.ui.components.LocalTopGlassBarInset
 import com.example.ui.components.MonthHeatmapCard
 import com.example.ui.components.TactileIconButton
 import com.example.ui.components.performTickHaptic
@@ -148,6 +149,7 @@ fun TrendsScreen(
             }
             val dash = stringResource(R.string.trends_insufficient_interval)
 
+            val topBarInset = LocalTopGlassBarInset.current
             val bottomBarInset = LocalBottomGlassBarInset.current
             val isDark = LocalFlightLogColors.current.isDark
             Box(
@@ -161,7 +163,7 @@ fun TrendsScreen(
                     contentPadding = PaddingValues(
                         start = 20.dp,
                         end = 20.dp,
-                        top = 12.dp,
+                        top = 12.dp + topBarInset,
                         bottom = 12.dp + bottomBarInset
                     ),
                     verticalArrangement = Arrangement.spacedBy(14.dp)

@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -76,8 +78,14 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.IntensityDots
 import com.example.ui.components.LiquidGlassButton
 import com.example.ui.components.LiquidGlassTier
+import com.example.ui.components.LocalLiquidBackdrop
 import com.example.ui.components.MoodBadge
+import com.example.ui.components.ProgressiveBlurTopBar
 import com.example.ui.components.TactileIconButton
+import com.example.ui.components.topBarForegroundColor
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.example.ui.components.performConfirmHaptic
 import com.example.ui.components.performTapHaptic
 import com.example.ui.components.pressScale
@@ -115,92 +123,60 @@ fun EntryDetailScreen(
     }
     val displayEntry = entry ?: if (isDeleting) lastEntry else null
 
-    Column(
+    val isDarkTopBar = LocalFlightLogColors.current.isDark
+    val topBarFg = topBarForegroundColor(isDarkTopBar)
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val detailTopBarInset = statusBarTop + 64.dp
+    val outerBackdrop = LocalLiquidBackdrop.current
+    val detailContentBackdrop = if (outerBackdrop != null) rememberLayerBackdrop() else null
+    val detailBarBackdrop = if (outerBackdrop != null && detailContentBackdrop != null) {
+        rememberCombinedBackdrop(outerBackdrop, detailContentBackdrop)
+    } else {
+        outerBackdrop
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Top bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 680.dp)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TactileIconButton(
-                onClick = onBack,
-                modifier = Modifier.testTag("detail_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.cd_back)
-                )
-            }
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = stringResource(R.string.detail_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            if (displayEntry != null) {
-                AnimatedFavoriteStarButton(
-                    isFavorite = displayEntry.isFavorite,
-                    contentDescription = stringResource(
-                        if (displayEntry.isFavorite) R.string.cd_favorite_remove else R.string.cd_favorite_add
-                    ),
-                    onClick = { onToggleFavorite(displayEntry.id) },
-                    enabled = !isMutating && !isDeleting,
-                    iconSize = 23.dp,
-                    inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("detail_favorite_button")
-                )
-                TactileIconButton(
-                    onClick = { showDeleteDialog = true },
-                    enabled = !isMutating && !isDeleting,
-                    modifier = Modifier.testTag("detail_delete_icon")
-                ) {
-                    Icon(
-                        imageVector = AppIcons.DeleteOutline,
-                        contentDescription = stringResource(R.string.detail_delete),
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-        }
-
-        if (displayEntry == null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                EmptyStateCard(
-                    title = stringResource(R.string.detail_not_found),
-                    subtitle = "",
-                    actionLabel = stringResource(R.string.cd_back),
-                    onActionClick = onBack,
-                    modifier = Modifier.widthIn(max = 400.dp)
-                )
-            }
-            return
-        }
-        val activeEntry = displayEntry
-
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 680.dp)
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .then(
+                    if (detailContentBackdrop != null) Modifier.layerBackdrop(detailContentBackdrop)
+                    else Modifier
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (displayEntry == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 24.dp, end = 24.dp, top = detailTopBarInset + 24.dp, bottom = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    EmptyStateCard(
+                        title = stringResource(R.string.detail_not_found),
+                        subtitle = "",
+                        actionLabel = stringResource(R.string.cd_back),
+                        onActionClick = onBack,
+                        modifier = Modifier.widthIn(max = 400.dp)
+                    )
+                }
+            } else {
+            val activeEntry = displayEntry
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp)
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, top = detailTopBarInset + 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
             // Hero timestamp card & duration accurate to milliseconds at top
             val durMins = activeEntry.durationMinutes ?: 0
             val durationMillisFormatted = String.format(Locale.US, "%02d:%02d:00.000", durMins / 60, durMins % 60)
@@ -547,6 +523,65 @@ fun EntryDetailScreen(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+            }
+        }
+            }
+        }
+
+        ProgressiveBlurTopBar(
+            isDark = isDarkTopBar,
+            backdrop = detailBarBackdrop,
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TactileIconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("detail_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = topBarFg
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(R.string.detail_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = topBarFg,
+                    modifier = Modifier.weight(1f)
+                )
+                if (displayEntry != null) {
+                    AnimatedFavoriteStarButton(
+                        isFavorite = displayEntry.isFavorite,
+                        contentDescription = stringResource(
+                            if (displayEntry.isFavorite) R.string.cd_favorite_remove else R.string.cd_favorite_add
+                        ),
+                        onClick = { onToggleFavorite(displayEntry.id) },
+                        enabled = !isMutating && !isDeleting,
+                        iconSize = 23.dp,
+                        inactiveTint = topBarFg,
+                        modifier = Modifier.testTag("detail_favorite_button")
+                    )
+                    TactileIconButton(
+                        onClick = { showDeleteDialog = true },
+                        enabled = !isMutating && !isDeleting,
+                        modifier = Modifier.testTag("detail_delete_icon")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.DeleteOutline,
+                            contentDescription = stringResource(R.string.detail_delete),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         }

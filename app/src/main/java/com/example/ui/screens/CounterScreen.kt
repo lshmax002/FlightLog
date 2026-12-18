@@ -82,6 +82,7 @@ import com.example.ui.components.LiquidGlassButton
 import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.LoadingStateBox
 import com.example.ui.components.LocalBottomGlassBarInset
+import com.example.ui.components.LocalTopGlassBarInset
 import com.example.ui.components.OrbitalTakeoffDial
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.performRejectHaptic
@@ -138,6 +139,7 @@ fun CounterScreen(
                 FlightStatsCalculator.recentEntries(entries, 3)
             }
 
+            val topBarInset = LocalTopGlassBarInset.current
             val bottomBarInset = LocalBottomGlassBarInset.current
             Box(
                 modifier = modifier.fillMaxSize(),
@@ -150,7 +152,7 @@ fun CounterScreen(
                     contentPadding = PaddingValues(
                         start = 20.dp,
                         end = 20.dp,
-                        top = 12.dp,
+                        top = 12.dp + topBarInset,
                         bottom = 12.dp + bottomBarInset
                     ),
                     verticalArrangement = Arrangement.spacedBy(16.dp)

@@ -8,6 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -26,13 +28,20 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.random.Random
 
-private data class SkyStarSeed(
-    val xFrac: Float,
-    val yFrac: Float,
-    val radiusDp: Float,
+private const val STAR_MIN_BASE_COUNT = 64
+private const val STAR_MAX_BASE_COUNT = 114
+private const val STAR_MAX_PLACEMENT_ATTEMPTS = 64
+
+private data class PlacedSkyStar(
+    val xPx: Float,
+    val yPx: Float,
+    val baseRadiusPx: Float,
+    val footprintPx: Float,
     val baseAlpha: Float,
     val twinkleSpeed: Float,
     val twinklePhase: Float,
@@ -105,56 +114,121 @@ private val CloudTop = Color(0xFFFFFFFF)
 private val CloudMid = Color(0xFFF3F9FF)
 private val CloudShadow = Color(0xFFC4DFF6)
 
-private val StarField: List<SkyStarSeed> = buildList {
-    val palette = arrayOf(StarWhite, StarWhite, StarIce, StarIce, StarCyan, StarChampagne)
-    var seed = 0x5F3759DFL
-    fun nextFloat(): Float {
-        seed = (seed * 6364136223846793005L + 1442695040888963407L)
-        val bits = ((seed ushr 33) and 0x7FFFFFFFL).toInt()
-        return bits / 2147483647f
-    }
+private val StarPalette = arrayOf(StarWhite, StarWhite, StarIce, StarIce, StarCyan, StarChampagne)
 
-    // 58 deterministic stars across 3 visual depth layers
-    for (i in 0 until 58) {
+/**
+ * Generates a starry sky with a random star count and random coordinates in real pixel space,
+ * enforcing strict non-overlapping clearance (including each star's peak twinkle glow halo
+ * and four-point diamond rays). Larger hero stars are placed first for balanced spacing.
+ */
+private fun generateNonOverlappingStars(
+    widthPx: Float,
+    heightPx: Float,
+    density: Float,
+    seed: Long
+): List<PlacedSkyStar> {
+    if (widthPx <= 16f || heightPx <= 16f || density <= 0f) return emptyList()
+    val random = Random(seed)
+    val widthDp = widthPx / density
+    val heightDp = heightPx / density
+    val areaScale = ((widthDp * heightDp) / 330_000f).coerceIn(0.60f, 1.85f)
+    val baseTarget = random.nextInt(from = STAR_MIN_BASE_COUNT, until = STAR_MAX_BASE_COUNT + 1)
+    val targetCount = (baseTarget * areaScale).roundToInt().coerceIn(38, 175)
+
+    // Place hero diamond stars first, then mid-field, then delicate distant dust
+    val heroCount = (targetCount * (0.11f + random.nextFloat() * 0.04f)).roundToInt().coerceIn(5, 22)
+    val midCount = (targetCount * (0.28f + random.nextFloat() * 0.06f)).roundToInt().coerceAtLeast(10)
+
+    val placed = ArrayList<PlacedSkyStar>(targetCount)
+    val edgePadBasePx = 4f * density
+
+    for (i in 0 until targetCount) {
         val layer = when {
-            i < 34 -> 0 // faint distant dust
-            i < 50 -> 1 // mid-field stars
-            else -> 2   // 8 hero four-point diamond stars
+            i < heroCount -> 2
+            i < heroCount + midCount -> 1
+            else -> 0
         }
-        val x = 0.03f + nextFloat() * 0.94f
-        // Slightly denser toward the upper 75% of the sky
-        val rawY = nextFloat()
-        val y = 0.02f + (rawY * 0.78f + rawY * rawY * 0.16f)
+        val isDiamond = layer == 2
+        val hasHalo = layer == 2 || (layer == 1 && random.nextFloat() < 0.42f)
         val radiusDp = when (layer) {
-            0 -> 0.7f + nextFloat() * 0.55f
-            1 -> 1.15f + nextFloat() * 0.65f
-            else -> 2.1f + nextFloat() * 1.15f
+            2 -> 2.0f + random.nextFloat() * 1.05f
+            1 -> 1.15f + random.nextFloat() * 0.65f
+            else -> 0.65f + random.nextFloat() * 0.48f
         }
+        val baseRadiusPx = radiusDp * density
+        // Peak twinkle radius multiplier is 1.14; add generous halo/ray + breathing clearance
+        val footprintDp = when {
+            isDiamond -> radiusDp * 3.7f + 6.5f
+            hasHalo -> radiusDp * 2.9f + 5.0f
+            else -> radiusDp * 2.0f + 4.0f
+        }
+        val footprintPx = footprintDp * density
+        val marginX = (footprintPx + edgePadBasePx).coerceAtMost(widthPx * 0.45f)
+        val marginY = (footprintPx + edgePadBasePx).coerceAtMost(heightPx * 0.45f)
+        val usableW = (widthPx - marginX * 2f).coerceAtLeast(1f)
+        val usableH = (heightPx - marginY * 2f).coerceAtLeast(1f)
+
+        var chosenX = -1f
+        var chosenY = -1f
+        for (attempt in 0 until STAR_MAX_PLACEMENT_ATTEMPTS) {
+            val candX = marginX + random.nextFloat() * usableW
+            // Slightly richer density across the upper 80% of the sky while keeping full coverage
+            val rawY = random.nextFloat()
+            val weightedY = rawY * 0.84f + rawY * rawY * 0.16f
+            val candY = marginY + weightedY * usableH
+
+            var overlaps = false
+            for (j in 0 until placed.size) {
+                val other = placed[j]
+                val minDist = footprintPx + other.footprintPx
+                val dx = candX - other.xPx
+                val dy = candY - other.yPx
+                if (dx * dx + dy * dy < minDist * minDist) {
+                    overlaps = true
+                    break
+                }
+            }
+            if (!overlaps) {
+                chosenX = candX
+                chosenY = candY
+                break
+            }
+        }
+        if (chosenX < 0f) continue
+
         val baseAlpha = when (layer) {
-            0 -> 0.24f + nextFloat() * 0.26f
-            1 -> 0.45f + nextFloat() * 0.30f
-            else -> 0.72f + nextFloat() * 0.24f
+            2 -> 0.78f + random.nextFloat() * 0.20f
+            1 -> 0.52f + random.nextFloat() * 0.30f
+            else -> 0.30f + random.nextFloat() * 0.30f
         }
+        // Slow, serene twinkle angular velocities (~11s to ~35s full cycle)
         val speed = when (layer) {
-            0 -> 0.45f + nextFloat() * 0.55f
-            1 -> 0.65f + nextFloat() * 0.65f
-            else -> 0.85f + nextFloat() * 0.65f
+            2 -> 0.28f + random.nextFloat() * 0.28f
+            1 -> 0.22f + random.nextFloat() * 0.26f
+            else -> 0.18f + random.nextFloat() * 0.24f
         }
-        add(
-            SkyStarSeed(
-                xFrac = x,
-                yFrac = y,
-                radiusDp = radiusDp,
+        val depth = when (layer) {
+            2 -> 0.58f + random.nextFloat() * 0.18f
+            1 -> 0.54f + random.nextFloat() * 0.22f
+            else -> 0.50f + random.nextFloat() * 0.26f
+        }
+        placed.add(
+            PlacedSkyStar(
+                xPx = chosenX,
+                yPx = chosenY,
+                baseRadiusPx = baseRadiusPx,
+                footprintPx = footprintPx,
                 baseAlpha = baseAlpha,
                 twinkleSpeed = speed,
-                twinklePhase = nextFloat() * (2f * PI.toFloat()),
-                twinkleDepth = if (layer == 2) 0.44f else 0.36f + nextFloat() * 0.24f,
-                color = palette[(nextFloat() * palette.size).toInt().coerceIn(0, palette.lastIndex)],
-                isDiamond = layer == 2,
-                hasHalo = layer >= 1 && (layer == 2 || i % 3 == 0)
+                twinklePhase = random.nextFloat() * (2f * PI.toFloat()),
+                twinkleDepth = depth,
+                color = StarPalette[random.nextInt(StarPalette.size)],
+                isDiamond = isDiamond,
+                hasHalo = hasHalo
             )
         )
     }
+    return placed
 }
 
 private val SkyMeteorSeeds: List<SkyMeteorSeed> = listOf(
@@ -265,12 +339,22 @@ fun AtmosphericSkyBackground(
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var elapsedSeconds by remember { mutableFloatStateOf(0f) }
+    var starFieldSeed by remember { mutableLongStateOf(Random.nextLong()) }
+    var previousIsDark by remember { mutableStateOf(isDark) }
 
     val darkMixState = animateFloatAsState(
         targetValue = if (isDark) 1f else 0f,
         animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
         label = "sky_theme_mix"
     )
+
+    // Refresh random star layout when transitioning freshly from day into night
+    LaunchedEffect(isDark) {
+        if (isDark && !previousIsDark && darkMixState.value < 0.05f) {
+            starFieldSeed = Random.nextLong()
+        }
+        previousIsDark = isDark
+    }
 
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -306,6 +390,12 @@ fun AtmosphericSkyBackground(
             val minDim = minOf(w, h)
             val diag = sqrt(w * w + h * h)
             val reusablePath = Path()
+            val placedStars = generateNonOverlappingStars(
+                widthPx = w,
+                heightPx = h,
+                density = density,
+                seed = starFieldSeed
+            )
 
             // Night sky cached brushes
             val nightSkyBrush = Brush.verticalGradient(
@@ -422,6 +512,7 @@ fun AtmosphericSkyBackground(
                     drawNightSky(
                         t = t,
                         alpha = darkMix,
+                        stars = placedStars,
                         skyBrush = nightSkyBrush,
                         nebula1Brush = nebula1Brush,
                         nebula1Center = nebula1Center,
@@ -443,6 +534,7 @@ fun AtmosphericSkyBackground(
 private fun DrawScope.drawNightSky(
     t: Float,
     alpha: Float,
+    stars: List<PlacedSkyStar>,
     skyBrush: Brush,
     nebula1Brush: Brush,
     nebula1Center: Offset,
@@ -463,22 +555,24 @@ private fun DrawScope.drawNightSky(
     drawCircle(brush = nebula2Brush, radius = nebula2Radius, center = nebula2Center, alpha = alpha)
     drawCircle(brush = nebula3Brush, radius = nebula3Radius, center = nebula3Center, alpha = alpha)
 
-    // Twinkling stars
-    for (i in StarField.indices) {
-        val star = StarField[i]
-        // Organic dual-harmonic twinkle
+    // Slowly twinkling, strictly non-overlapping stars
+    for (i in 0 until stars.size) {
+        val star = stars[i]
+        // Slow dual-harmonic breathing with gentle easing curve
         val waveA = sin(t * star.twinkleSpeed + star.twinklePhase)
-        val waveB = sin(t * (star.twinkleSpeed * 0.43f) - star.twinklePhase * 0.7f)
-        val twinkle = ((waveA * 0.72f + waveB * 0.28f) * 0.5f + 0.5f)
+        val waveB = sin(t * (star.twinkleSpeed * 0.57f) + star.twinklePhase * 1.73f)
+        val rawTwinkle = ((waveA * 0.68f + waveB * 0.32f) * 0.5f + 0.5f).coerceIn(0f, 1f)
+        val twinkle = rawTwinkle.pow(1.25f)
         val starAlpha = (star.baseAlpha * (1f - star.twinkleDepth + star.twinkleDepth * twinkle) * alpha)
             .coerceIn(0f, 1f)
-        val radiusPx = star.radiusDp.dp.toPx() * (0.88f + 0.22f * twinkle)
-        val center = Offset(w * star.xFrac, h * star.yFrac)
+        if (starAlpha <= 0.01f) continue
+        val radiusPx = star.baseRadiusPx * (0.86f + 0.28f * twinkle)
+        val center = Offset(star.xPx, star.yPx)
 
         if (star.hasHalo) {
             drawCircle(
-                color = star.color.copy(alpha = starAlpha * 0.20f),
-                radius = radiusPx * (if (star.isDiamond) 3.1f else 2.4f),
+                color = star.color.copy(alpha = starAlpha * (if (star.isDiamond) 0.22f else 0.18f)),
+                radius = radiusPx * (if (star.isDiamond) 3.0f else 2.35f),
                 center = center
             )
         }
@@ -491,7 +585,7 @@ private fun DrawScope.drawNightSky(
                 innerRatio = 0.22f
             )
             drawCircle(
-                color = StarWhite.copy(alpha = (starAlpha * 0.95f).coerceIn(0f, 1f)),
+                color = StarWhite.copy(alpha = (starAlpha * 0.96f).coerceIn(0f, 1f)),
                 radius = radiusPx * 0.46f,
                 center = center
             )

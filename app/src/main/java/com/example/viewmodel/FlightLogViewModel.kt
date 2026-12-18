@@ -107,6 +107,22 @@ class FlightLogViewModel(
     )
     val stopwatchStartMillis: StateFlow<Long?> = _stopwatchStartMillis.asStateFlow()
 
+    private val _isStopwatchPaused = MutableStateFlow(
+        FlightWidgetUpdater.isTimerPaused(this.appContext)
+    )
+    val isStopwatchPaused: StateFlow<Boolean> = _isStopwatchPaused.asStateFlow()
+
+    fun syncStopwatchState() {
+        _stopwatchStartMillis.value = FlightWidgetUpdater.getActiveStopwatchStartElapsed(appContext)
+        _isStopwatchPaused.value = FlightWidgetUpdater.isTimerPaused(appContext)
+    }
+
+    fun toggleStopwatchPause() {
+        val paused = FlightWidgetUpdater.toggleTimerPause(appContext)
+        _isStopwatchPaused.value = paused
+        _stopwatchStartMillis.value = FlightWidgetUpdater.getActiveStopwatchStartElapsed(appContext)
+    }
+
     private val _events = MutableSharedFlow<FlightUiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<FlightUiEvent> = _events.asSharedFlow()
 
@@ -287,18 +303,19 @@ class FlightLogViewModel(
         if (_stopwatchStartMillis.value != null) return
         val startedAt = SystemClock.elapsedRealtime()
         _stopwatchStartMillis.value = startedAt
+        _isStopwatchPaused.value = false
         FlightWidgetUpdater.setTimerRunning(appContext, running = true, startElapsedMs = startedAt)
     }
 
     fun stopStopwatchAndConsume(): StopwatchResult? {
-        val start = _stopwatchStartMillis.value
-            ?: FlightWidgetUpdater.getActiveStopwatchStartElapsed(appContext)
+        val isRunning = FlightWidgetUpdater.isTimerRunning(appContext)
+        if (!isRunning && _stopwatchStartMillis.value == null) return null
+        val totalElapsedMs = FlightWidgetUpdater.getTimerAccumulatedElapsed(appContext)
         _stopwatchStartMillis.value = null
+        _isStopwatchPaused.value = false
         FlightWidgetUpdater.setTimerRunning(appContext, running = false)
-        if (start == null) return null
-        val elapsedMillis = (SystemClock.elapsedRealtime() - start).coerceAtLeast(0L)
-        val elapsedSeconds = (elapsedMillis / 1_000L).toInt().coerceIn(0, EntryConstraints.MAX_DURATION_MINUTES * 60)
-        val roundedMinutes = ((elapsedMillis + 30_000L) / 60_000L).toInt()
+        val elapsedSeconds = (totalElapsedMs / 1_000L).toInt().coerceIn(0, EntryConstraints.MAX_DURATION_MINUTES * 60)
+        val roundedMinutes = ((totalElapsedMs + 30_000L) / 60_000L).toInt()
             .coerceIn(EntryConstraints.MIN_DURATION_MINUTES, EntryConstraints.MAX_DURATION_MINUTES)
         return StopwatchResult(
             elapsedSeconds = elapsedSeconds,

@@ -425,8 +425,17 @@
     <string name="widget_blocked_reason_short">正在计时中，请先结束</string>
     <string name="widget_blocked_reason">正在计时起飞中，请先结束计时</string>
     <string name="widget_timer_running_btn">计时中</string>
+    <string name="widget_timer_pause">暂停</string>
+    <string name="widget_timer_resume">继续</string>
+    <string name="widget_timer_stop">结束</string>
+    <string name="widget_timer_paused_tag">FLT 暂停中</string>
+    <string name="widget_timer_paused_sub">已暂停计时</string>
     <string name="counter_timer_locked_title">计时飞行中</string>
     <string name="counter_timer_locked_sub">请先结束当前计时</string>
+    <string name="counter_timer_paused_title">计时已暂停</string>
+    <string name="counter_timer_pause">暂停</string>
+    <string name="counter_timer_resume">继续</string>
+    <string name="counter_timer_stop">结束计时</string>
     <string name="timer_blocked_dialog_title">暂时无法起飞</string>
     <string name="timer_blocked_dialog_message">当前正在计时起飞中，请先点击「停止计时」结束并处理本次航程后，再进行起飞或补录操作。</string>
     <string name="timer_blocked_dialog_go_counter">返回计时页</string>
@@ -443,4 +452,5 @@
     <string name="settings_apk_saved_split">当前设备为拆分安装，已打包为 ZIP 压缩包保存（需解压后使用拆分安装器安装）</string>
     <string name="settings_apk_share_split_hint">当前为拆分安装，已自动打包为完整 ZIP 压缩包</string>
     <string name="settings_apk_save_failed">保存安装包失败，请重试</string>
+    <string name="cd_goal_value_input">输入%1$s数值</string>
 </resources>
