@@ -227,8 +227,8 @@ fun EntryEditorSheet(
         initialFavorite = editingEntry?.isFavorite ?: false,
         currentFavorite = isFavorite
     )
-    // Timed takeoff & new/backfill entry sheets always ask for confirmation before dismissing
-    val shouldGuardDismiss = isNewEntry || fromStopwatch || hasUnsavedContent
+    // Unsaved new/timed sheets always confirm; already-saved widget-stop backfills only confirm if edited
+    val shouldGuardDismiss = isNewEntry || hasUnsavedContent
 
     val currentIsSaving by rememberUpdatedState(isSaving)
     val currentShouldGuard by rememberUpdatedState(shouldGuardDismiss)
@@ -951,14 +951,14 @@ fun EntryEditorSheet(
             }
             val discardTitle = stringResource(
                 when {
-                    fromStopwatch -> R.string.editor_discard_title_timed
+                    fromStopwatch && isNewEntry -> R.string.editor_discard_title_timed
                     isNewEntry && hasUnsavedContent -> R.string.editor_discard_title_new_dirty
                     isNewEntry -> R.string.editor_discard_title_new
                     else -> R.string.editor_discard_title_edit
                 }
             )
             val discardMessage = when {
-                fromStopwatch -> stringResource(R.string.editor_discard_message_timed, elapsedReadable)
+                fromStopwatch && isNewEntry -> stringResource(R.string.editor_discard_message_timed, elapsedReadable)
                 isNewEntry && hasUnsavedContent -> stringResource(R.string.editor_discard_message_new_dirty)
                 isNewEntry -> stringResource(R.string.editor_discard_message_new)
                 else -> stringResource(R.string.editor_discard_message_edit)

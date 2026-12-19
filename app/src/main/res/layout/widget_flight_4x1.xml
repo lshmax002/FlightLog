@@ -57,7 +57,7 @@
                         android:includeFontPadding="false"
                         android:maxLines="1"
                         android:text="@string/counter_stat_today"
-                        android:textColor="#94A3B8"
+                        android:textColor="@color/widget_text_muted"
                         android:textSize="10.5sp" />
 
                     <TextView
@@ -70,7 +70,7 @@
                         android:maxLines="1"
                         android:paddingTop="2dp"
                         android:text="0"
-                        android:textColor="#60A5FA"
+                        android:textColor="@color/widget_text_today"
                         android:textSize="20sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -93,7 +93,7 @@
                         android:includeFontPadding="false"
                         android:maxLines="1"
                         android:text="@string/counter_stat_week"
-                        android:textColor="#94A3B8"
+                        android:textColor="@color/widget_text_muted"
                         android:textSize="10.5sp" />
 
                     <TextView
@@ -106,7 +106,7 @@
                         android:maxLines="1"
                         android:paddingTop="2dp"
                         android:text="0"
-                        android:textColor="#F8FAFC"
+                        android:textColor="@color/widget_text_primary"
                         android:textSize="20sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -128,7 +128,7 @@
                         android:includeFontPadding="false"
                         android:maxLines="1"
                         android:text="@string/widget_streak_short"
-                        android:textColor="#94A3B8"
+                        android:textColor="@color/widget_text_muted"
                         android:textSize="10.5sp" />
 
                     <TextView
@@ -142,7 +142,7 @@
                         android:maxLines="1"
                         android:paddingTop="3dp"
                         android:text="—"
-                        android:textColor="#34D399"
+                        android:textColor="@color/widget_text_streak"
                         android:textSize="15.5sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -198,7 +198,7 @@
                                 android:letterSpacing="0.12"
                                 android:maxLines="1"
                                 android:text="@string/widget_timer_gauge_tag_wide"
-                                android:textColor="#FBBF24"
+                                android:textColor="@color/widget_gauge_tag"
                                 android:textSize="9.5sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
@@ -210,7 +210,7 @@
                             android:maxLines="1"
                             android:paddingTop="2dp"
                             android:text="@string/widget_timer_gauge_sub"
-                            android:textColor="#CBD5E1"
+                            android:textColor="@color/widget_text_secondary"
                             android:textSize="10.5sp" />
                     </LinearLayout>
 
@@ -222,7 +222,7 @@
                         android:fontFeatureSettings="tnum"
                         android:includeFontPadding="false"
                         android:maxLines="1"
-                        android:textColor="#FEF3C7"
+                        android:textColor="@color/widget_gauge_time"
                         android:textSize="23sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -259,7 +259,7 @@
                 android:maxLines="1"
                 android:paddingTop="1dp"
                 android:text="@string/widget_timer_pause"
-                android:textColor="#FEF3C7"
+                android:textColor="@color/widget_btn_pause_text"
                 android:textSize="9.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -291,7 +291,7 @@
                 android:maxLines="1"
                 android:paddingTop="1dp"
                 android:text="@string/widget_launch_circle"
-                android:textColor="#E0F2FE"
+                android:textColor="@color/widget_btn_launch_text"
                 android:textSize="9.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -344,7 +344,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/widget_blocked_title"
-                android:textColor="#FEF3C7"
+                android:textColor="@color/widget_blocked_title"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -357,7 +357,7 @@
                 android:maxLines="1"
                 android:paddingTop="2dp"
                 android:text="@string/widget_blocked_reason"
-                android:textColor="#FCD34D"
+                android:textColor="@color/widget_blocked_reason"
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>

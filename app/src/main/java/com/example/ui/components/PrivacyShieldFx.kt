@@ -34,8 +34,13 @@ internal data class ShieldStarSeed(
     val phase: Float,
     val speed: Float,
     val isDiamond: Boolean,
-    val pullWeight: Float,
-    val swirlSign: Float,
+    val startDelay: Float,
+    val flightSpan: Float,
+    val arcBend: Float,
+    val wobbleAmp: Float,
+    val wobbleFreq: Float,
+    val wobblePhase: Float,
+    val spinSign: Float,
     val tintBucket: Int
 )
 
@@ -74,8 +79,16 @@ internal fun createShieldPalette(
     secondary: Color,
     tertiary: Color
 ): ShieldPalette {
-    val starlight = lerp(primary, Color.White, if (isDark) 0.88f else 0.94f)
-    val warmGold = lerp(tertiary, Color.White, if (isDark) 0.34f else 0.18f)
+    val starlight = if (isDark) {
+        lerp(primary, Color.White, 0.88f)
+    } else {
+        lerp(primary, Color(0xFF0F172A), 0.16f)
+    }
+    val warmGold = if (isDark) {
+        lerp(tertiary, Color.White, 0.34f)
+    } else {
+        lerp(tertiary, Color(0xFF92400E), 0.10f)
+    }
     return ShieldPalette(
         isDark = isDark,
         primary = primary,
@@ -111,9 +124,9 @@ internal fun createShieldPalette(
         ),
         flashGlowBrush = Brush.radialGradient(
             colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = 0.96f),
-                0.28f to starlight.copy(alpha = 0.72f),
-                0.62f to secondary.copy(alpha = 0.24f),
+                0.0f to (if (isDark) Color.White else primary).copy(alpha = if (isDark) 0.96f else 0.72f),
+                0.28f to starlight.copy(alpha = if (isDark) 0.72f else 0.48f),
+                0.62f to secondary.copy(alpha = if (isDark) 0.24f else 0.22f),
                 1.0f to Color.Transparent
             ),
             center = Offset.Zero,
@@ -153,27 +166,113 @@ internal fun createShieldPalette(
     )
 }
 
-internal val SHIELD_STAR_SEEDS: List<ShieldStarSeed> = List(38) { i ->
-    // Golden-angle Vogel distribution keeps stars airy and evenly separated without overlap.
-    val frac = (i + 0.5f) / 38f
-    val r = 0.20f + 0.39f * sqrt(frac)
-    val angle = i * 2.3999632f + 0.37f
-    val x = (0.5f + cos(angle) * r * 1.12f).coerceIn(0.05f, 0.95f)
-    val y = (0.46f + sin(angle) * r * 1.24f).coerceIn(0.06f, 0.93f)
-    ShieldStarSeed(
-        xFrac = x,
-        yFrac = y,
-        radiusDp = when {
-            i % 7 == 0 -> 3.6f
-            i % 3 == 0 -> 2.1f
-            else -> 1.4f
-        },
-        phase = (i * 1.73f) % TWO_PI,
-        speed = 0.85f + (i % 5) * 0.24f,
-        isDiamond = i % 5 == 0,
-        pullWeight = 0.42f + (i % 6) * 0.085f,
-        swirlSign = if (i % 2 == 0) 1f else -1f,
-        tintBucket = i % 4
+/**
+ * Generates an airy, non-overlapping random constellation for each shield appearance
+ * using aspect-aware minimum-distance rejection sampling and a clear halo around the eye emblem.
+ */
+internal fun generateShieldStars(
+    seed: Long,
+    targetCount: Int = 44
+): List<ShieldStarSeed> {
+    val rng = kotlin.random.Random(seed)
+    val result = ArrayList<ShieldStarSeed>(targetCount)
+    val minX = 0.06f
+    val maxX = 0.94f
+    val minY = 0.06f
+    val maxY = 0.93f
+    val eyeX = 0.50f
+    val eyeY = 0.44f
+    val yAspect = 2.05f // approximate portrait height/width ratio so spacing feels round
+
+    fun isClear(x: Float, y: Float, minSpacing: Float): Boolean {
+        // Leave serene breathing room around the central eye emblem
+        val edx = (x - eyeX) / 0.175f
+        val edy = (y - eyeY) / 0.105f
+        if (edx * edx + edy * edy < 1.0f) return false
+        val minSq = minSpacing * minSpacing
+        for (existing in result) {
+            val dx = x - existing.xFrac
+            val dy = (y - existing.yFrac) * yAspect
+            if (dx * dx + dy * dy < minSq) return false
+        }
+        return true
+    }
+
+    var attempts = 0
+    val maxAttempts = 2_400
+    while (result.size < targetCount && attempts < maxAttempts) {
+        attempts += 1
+        val minSpacing = when {
+            attempts < 900 -> 0.155f
+            attempts < 1_600 -> 0.132f
+            else -> 0.112f
+        }
+        val x = minX + rng.nextFloat() * (maxX - minX)
+        val y = minY + rng.nextFloat() * (maxY - minY)
+        if (!isClear(x, y, minSpacing)) continue
+
+        val idx = result.size
+        val sizeRoll = rng.nextFloat()
+        val isDiamond = sizeRoll > 0.72f || (idx < 7)
+        val radiusDp = when {
+            sizeRoll > 0.88f -> 3.3f + rng.nextFloat() * 1.15f
+            isDiamond -> 2.4f + rng.nextFloat() * 0.95f
+            sizeRoll > 0.45f -> 1.75f + rng.nextFloat() * 0.70f
+            else -> 1.10f + rng.nextFloat() * 0.58f
+        }
+        val startDelay = rng.nextFloat() * 0.27f
+        val maxSpan = (0.985f - startDelay).coerceAtLeast(0.45f)
+        val flightSpan = (0.54f + rng.nextFloat() * 0.20f).coerceAtMost(maxSpan)
+        val swirlSign = if (rng.nextBoolean()) 1f else -1f
+        val arcMag = 0.10f + rng.nextFloat() * 0.24f
+        val tintRoll = rng.nextFloat()
+        val tintBucket = when {
+            tintRoll < 0.34f -> 0 // starlight
+            tintRoll < 0.62f -> 3 // warm gold/tertiary
+            tintRoll < 0.82f -> 1 // primary
+            else -> 2 // secondary
+        }
+        result.add(
+            ShieldStarSeed(
+                xFrac = x,
+                yFrac = y,
+                radiusDp = radiusDp,
+                phase = rng.nextFloat() * TWO_PI,
+                speed = 0.72f + rng.nextFloat() * 0.95f,
+                isDiamond = isDiamond,
+                startDelay = startDelay,
+                flightSpan = flightSpan,
+                arcBend = swirlSign * arcMag,
+                wobbleAmp = 0.014f + rng.nextFloat() * 0.042f,
+                wobbleFreq = 1.0f + rng.nextFloat() * 1.35f,
+                wobblePhase = rng.nextFloat() * TWO_PI,
+                spinSign = if (rng.nextBoolean()) 1f else -1f,
+                tintBucket = tintBucket
+            )
+        )
+    }
+    return result
+}
+
+private fun evaluateStarPosition(
+    seed: ShieldStarSeed,
+    homeX: Float,
+    homeY: Float,
+    dx: Float,
+    dy: Float,
+    u: Float
+): Offset {
+    val t = u.coerceIn(0f, 1f)
+    // Slow luminous awakening -> graceful arc -> pulled swiftly into the eye's heart
+    val radial = t * t * (0.32f + 0.68f * t)
+    val envelope = sin(t * PI.toFloat())
+    val lateral = envelope * (
+        seed.arcBend +
+            sin(t * TWO_PI * seed.wobbleFreq + seed.wobblePhase) * seed.wobbleAmp
+        )
+    return Offset(
+        x = homeX + dx * radial - dy * lateral,
+        y = homeY + dy * radial + dx * lateral
     )
 }
 
@@ -232,6 +331,7 @@ internal fun DrawScope.drawScaledGlow(
  */
 internal fun DrawScope.drawShieldVeilAtmosphere(
     palette: ShieldPalette,
+    stars: List<ShieldStarSeed>,
     emblemCenter: Offset,
     hold: Float,
     sweepDeg: Float,
@@ -248,8 +348,8 @@ internal fun DrawScope.drawShieldVeilAtmosphere(
     val driftX = sin(twinklePhase) * minDim * 0.10f
     val driftY = cos(twinklePhase * 0.7f) * size.height * 0.045f
 
-    // 1. Slow-drifting aurora clouds warming & intensifying during hold
-    val auroraScale = 1f + hold * 0.22f
+    // 1. Slow-drifting aurora clouds warming & intensifying as light gathers toward the eye
+    val auroraScale = 1f + hold * 0.24f
     val auroraAlpha = (if (isDark) 0.34f else 0.22f) + hold * (if (isDark) 0.28f else 0.16f)
     drawScaledGlow(
         brush = palette.primaryGlowBrush,
@@ -264,55 +364,139 @@ internal fun DrawScope.drawShieldVeilAtmosphere(
         alpha = auroraAlpha * 0.88f
     )
     if (hold > 0.02f) {
+        val warmLight = hold.pow(1.30f)
         drawScaledGlow(
             brush = palette.tertiaryGlowBrush,
             center = emblemCenter,
-            radius = minDim * (0.28f + 0.36f * hold),
-            alpha = hold.pow(1.35f) * (if (isDark) 0.56f else 0.34f)
+            radius = minDim * (0.28f + 0.42f * warmLight),
+            alpha = warmLight * (if (isDark) 0.64f else 0.38f)
         )
+        // Whisper-soft dawn rays unfurling behind the eye as stars bestow their light
+        if (hold > 0.36f) {
+            val rayStrength = ((hold - 0.36f) / 0.64f).coerceIn(0f, 1f).pow(1.35f)
+            val rayBaseR = 44.dp.toPx()
+            val rayOuterR = minDim * (0.34f + 0.24f * rayStrength)
+            translate(emblemCenter.x, emblemCenter.y) {
+                rotate(sweepDeg * 0.20f + hold * 24f, pivot = Offset.Zero) {
+                    for (rIdx in 0 until 12) {
+                        val isMajor = rIdx % 2 == 0
+                        val rad = rIdx * 30f * DEG_TO_RAD
+                        val ca = cos(rad)
+                        val sa = sin(rad)
+                        val len = rayOuterR * (if (isMajor) 1.0f else 0.66f)
+                        val rAlpha = rayStrength * (if (isDark) 0.22f else 0.14f) * (if (isMajor) 1.0f else 0.65f)
+                        drawLine(
+                            color = (if (isMajor) palette.starlight else palette.tertiary).copy(alpha = rAlpha),
+                            start = Offset(ca * rayBaseR, sa * rayBaseR),
+                            end = Offset(ca * len, sa * len),
+                            strokeWidth = (if (isMajor) 2.0f else 1.15f).dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+            }
+        }
     }
 
-    // 2. Twinkling celestial starfield converging gracefully toward the emblem on hold
-    val pull = hold.pow(1.75f)
-    val baseStarAlpha = if (isDark) 0.86f else 0.52f
-    for (seed in SHIELD_STAR_SEEDS) {
+    // 2. Non-overlapping random starfield streaming along unique curved silk trajectories into the eye icon
+    val baseStarAlpha = if (isDark) 0.90f else 0.74f
+    val warmCore = lerp(palette.tertiary, palette.starlight, if (isDark) 0.62f else 0.35f)
+    var gatheredLightEnergy = 0f
+    for (seed in stars) {
         val homeX = seed.xFrac * size.width
         val homeY = seed.yFrac * size.height
         val dx = emblemCenter.x - homeX
         val dy = emblemCenter.y - homeY
-        val p = (pull * seed.pullWeight).coerceIn(0f, 0.88f)
-        // Subtle spiral bend adds elegance instead of rigid straight-line collapse
-        val swirl = sin(p * PI.toFloat()) * 0.14f * seed.swirlSign
-        val cx = homeX + dx * p - dy * swirl
-        val cy = homeY + dy * p + dx * swirl
-        val twinkle = 0.42f + 0.58f * (0.5f + 0.5f * sin(twinklePhase * seed.speed + seed.phase))
-        val alpha = (baseStarAlpha * twinkle * (1f - p * 0.45f) + hold * 0.18f).coerceIn(0f, 1f)
-        val tint = if (isDark) {
-            palette.pickTint(seed.tintBucket).copy(alpha = alpha)
+        val u = if (hold <= 0.001f) {
+            0f
         } else {
-            lerp(palette.primary, palette.tertiary, (seed.tintBucket % 2) * 0.55f).copy(alpha = alpha)
+            ((hold - seed.startDelay) / seed.flightSpan).coerceIn(0f, 1f)
+        }
+        if (u > 0.78f) {
+            val arrival = ((u - 0.78f) / 0.22f).coerceIn(0f, 1f)
+            gatheredLightEnergy += sin(arrival * PI.toFloat())
+        }
+        if (u >= 0.998f) continue
+
+        val pos = if (u <= 0.001f) {
+            Offset(homeX, homeY)
+        } else {
+            evaluateStarPosition(seed, homeX, homeY, dx, dy, u)
+        }
+        val twinkle = 0.44f + 0.56f * (0.5f + 0.5f * sin(twinklePhase * seed.speed + seed.phase))
+        val baseTint = if (isDark) {
+            palette.pickTint(seed.tintBucket)
+        } else {
+            lerp(palette.primary, palette.tertiary, (seed.tintBucket % 2) * 0.62f)
+        }
+        // As each star approaches the eye, it ignites brighter toward pure warm starlight
+        val ignition = u.pow(1.25f)
+        val starColor = lerp(baseTint, warmCore, ignition * 0.78f)
+        val arrivalFade = if (u > 0.86f) ((1f - u) / 0.14f).coerceIn(0f, 1f).pow(0.85f) else 1f
+        val alpha = ((baseStarAlpha * twinkle * (1f - u * 0.12f) + u * 0.34f) * arrivalFade).coerceIn(0f, 1f)
+        if (alpha <= 0.006f) continue
+
+        // Tapered multi-segment gossamer comet ribbon following the exact curved trajectory
+        if (u > 0.015f) {
+            val trailSpan = (0.14f + 0.14f * sin(u * PI.toFloat())) * (0.72f + 0.28f * hold)
+            val segments = 5
+            val baseTrailW = (seed.radiusDp * (0.72f + 0.28f * ignition)).dp.toPx()
+            var prev = pos
+            for (s in 1..segments) {
+                val frac = s.toFloat() / segments.toFloat()
+                val sampleU = (u - trailSpan * frac).coerceAtLeast(0f)
+                val pt = evaluateStarPosition(seed, homeX, homeY, dx, dy, sampleU)
+                val segAlpha = alpha * (1f - frac).pow(1.45f) * (0.30f + 0.46f * hold)
+                val segW = baseTrailW * (1f - frac * 0.76f)
+                drawLine(
+                    color = starColor.copy(alpha = segAlpha.coerceIn(0f, 0.92f)),
+                    start = prev,
+                    end = pt,
+                    strokeWidth = segW,
+                    cap = StrokeCap.Round
+                )
+                prev = pt
+            }
         }
 
-        if (hold > 0.10f) {
-            val tailP = (p - 0.09f * hold).coerceAtLeast(0f)
-            val tailSwirl = sin(tailP * PI.toFloat()) * 0.14f * seed.swirlSign
-            val tx = homeX + dx * tailP - dy * tailSwirl
-            val ty = homeY + dy * tailP + dx * tailSwirl
-            drawLine(
-                color = tint.copy(alpha = alpha * hold * 0.52f),
-                start = Offset(tx, ty),
-                end = Offset(cx, cy),
-                strokeWidth = (seed.radiusDp * 0.58f).dp.toPx(),
-                cap = StrokeCap.Round
+        // Soft outer luminous halo on brighter / converging stars
+        val rPx = seed.radiusDp.dp.toPx() * (0.85f + 0.34f * twinkle) * (1f + sin(u * PI.toFloat()) * 0.42f)
+        if (seed.isDiamond || u > 0.35f) {
+            drawScaledGlow(
+                brush = if (ignition > 0.5f) palette.flashGlowBrush else palette.tertiaryGlowBrush,
+                center = pos,
+                radius = rPx * (3.2f + 2.0f * ignition),
+                alpha = alpha * (if (isDark) 0.46f else 0.30f)
             )
         }
 
-        val rPx = seed.radiusDp.dp.toPx() * (0.85f + 0.35f * twinkle)
+        val headColor = starColor.copy(alpha = alpha)
         if (seed.isDiamond) {
-            drawFourPointStar(starPath, Offset(cx, cy), rPx * 1.45f, tint)
+            val rotDeg = (seed.phase * 57.3f) + u * 135f * seed.spinSign
+            rotate(rotDeg, pivot = pos) {
+                drawFourPointStar(starPath, pos, rPx * 1.55f, headColor, innerRatio = 0.26f)
+            }
         } else {
-            drawCircle(color = tint, radius = rPx, center = Offset(cx, cy))
+            drawCircle(color = headColor, radius = rPx, center = pos)
+            if (ignition > 0.25f) {
+                drawCircle(
+                    color = palette.starlight.copy(alpha = (alpha * ignition * 0.88f).coerceIn(0f, 1f)),
+                    radius = rPx * 0.52f,
+                    center = pos
+                )
+            }
         }
+    }
+
+    // Soft core light burst as gathered stars pour into the eye icon
+    if (gatheredLightEnergy > 0.02f) {
+        val burstNorm = (gatheredLightEnergy / 8f).coerceIn(0f, 1f)
+        drawScaledGlow(
+            brush = palette.flashGlowBrush,
+            center = emblemCenter,
+            radius = 52.dp.toPx() + 68.dp.toPx() * burstNorm,
+            alpha = burstNorm * (if (isDark) 0.62f else 0.42f)
+        )
     }
 
     // 3. Calibrated aviation astrolabe rings that gently tighten and brighten on hold

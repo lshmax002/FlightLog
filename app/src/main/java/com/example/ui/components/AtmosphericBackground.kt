@@ -88,35 +88,35 @@ private data class SkySunbeamSeed(
     val layer: Int
 )
 
-// Deep midnight palette
-private val NightSkyTop = Color(0xFF010206)
-private val NightSkyUpper = Color(0xFF03050C)
-private val NightSkyMid = Color(0xFF050914)
-private val NightSkyBottom = Color(0xFF02040A)
+// True black night sky palette
+private val NightSkyTop = Color(0xFF000000)
+private val NightSkyUpper = Color(0xFF020306)
+private val NightSkyMid = Color(0xFF04060B)
+private val NightSkyBottom = Color(0xFF000000)
 private val NightNebulaBlue = Color(0xFF1D4ED8)
 private val NightNebulaIndigo = Color(0xFF4338CA)
 private val NightNebulaCyan = Color(0xFF0E7490)
 
 // Star tints (white, ice-blue, cyan, warm champagne)
-private val StarWhite = Color(0xFFF8FAFC)
+private val StarWhite = Color(0xFFFFFFFF)
 private val StarIce = Color(0xFFDBEAFE)
 private val StarCyan = Color(0xFFCFFAFE)
 private val StarChampagne = Color(0xFFFEF3C7)
 
-// Morning sky-blue palette
-private val DaySkyTop = Color(0xFF49A8F6)
-private val DaySkyUpper = Color(0xFF7BC8FA)
-private val DaySkyMid = Color(0xFFB7E1FF)
-private val DaySkyBottom = Color(0xFFE7F5FF)
+// Pure white daylight palette
+private val DaySkyTop = Color(0xFFFFFFFF)
+private val DaySkyUpper = Color(0xFFFDFEFF)
+private val DaySkyMid = Color(0xFFF8FAFC)
+private val DaySkyBottom = Color(0xFFF2F5F9)
 
-// Sun & cloud tones
-private val SunCore = Color(0xFFFFFEF4)
-private val SunInner = Color(0xFFFFF4B8)
-private val SunMid = Color(0xFFFFE082)
-private val SunOuter = Color(0xFFFFD166)
+// Ultra-subtle ambient light & pearl cloud tones
+private val SunCore = Color(0xFFFFFFFF)
+private val SunInner = Color(0xFFFEF7E0)
+private val SunMid = Color(0xFFFCEBC0)
+private val SunOuter = Color(0xFFEBF3FC)
 private val CloudTop = Color(0xFFFFFFFF)
-private val CloudMid = Color(0xFFF3F9FF)
-private val CloudShadow = Color(0xFFC4DFF6)
+private val CloudMid = Color(0xFFF1F5F9)
+private val CloudShadow = Color(0xFFE2E8F0)
 
 private val StarPalette = arrayOf(StarWhite, StarWhite, StarIce, StarIce, StarCyan, StarChampagne)
 
@@ -374,9 +374,9 @@ fun AtmosphericSkyBackground(
                         lastCommitNanos = nowNanos
                     }
                 } else {
-                    // Stars twinkle over 11–35s cycles, so 20Hz at night (30Hz for drifting clouds)
+                    // Stars twinkle over 11–35s cycles and daylight mist clouds drift slowly, so 20Hz
                     // looks identical while drastically cutting idle VSync & backdrop re-blur work.
-                    delay(if (mix >= 0.999f) 50L else 33L)
+                    delay(50L)
                     val nowNanos = SystemClock.elapsedRealtimeNanos()
                     val dt = ((nowNanos - lastCommitNanos) * 1e-9).toFloat().coerceIn(0f, 0.08f)
                     elapsedSeconds += dt
@@ -453,9 +453,9 @@ fun AtmosphericSkyBackground(
             val sunDiscR = minDim * 0.105f
             val sunCoronaOuterBrush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.00f to SunInner.copy(alpha = 0.40f),
-                    0.36f to SunOuter.copy(alpha = 0.18f),
-                    0.72f to SunOuter.copy(alpha = 0.05f),
+                    0.00f to SunInner.copy(alpha = 0.24f),
+                    0.36f to SunOuter.copy(alpha = 0.14f),
+                    0.72f to SunOuter.copy(alpha = 0.04f),
                     1.00f to Color.Transparent
                 ),
                 center = sunCenter,
@@ -463,9 +463,9 @@ fun AtmosphericSkyBackground(
             )
             val sunCoronaMidBrush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.00f to SunCore.copy(alpha = 0.82f),
-                    0.42f to SunInner.copy(alpha = 0.48f),
-                    0.78f to SunMid.copy(alpha = 0.14f),
+                    0.00f to SunCore.copy(alpha = 0.56f),
+                    0.42f to SunInner.copy(alpha = 0.26f),
+                    0.78f to SunMid.copy(alpha = 0.08f),
                     1.00f to Color.Transparent
                 ),
                 center = sunCenter,
@@ -474,17 +474,17 @@ fun AtmosphericSkyBackground(
             val sunDiscBrush = Brush.radialGradient(
                 colorStops = arrayOf(
                     0.00f to SunCore,
-                    0.68f to SunInner,
-                    1.00f to SunMid.copy(alpha = 0.90f)
+                    0.68f to SunInner.copy(alpha = 0.55f),
+                    1.00f to SunMid.copy(alpha = 0.18f)
                 ),
                 center = sunCenter,
                 radius = sunDiscR
             )
             val sunbeamGradientBrush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.00f to SunCore.copy(alpha = 0.95f),
-                    0.22f to SunInner.copy(alpha = 0.65f),
-                    0.62f to SunInner.copy(alpha = 0.18f),
+                    0.00f to SunInner.copy(alpha = 0.34f),
+                    0.26f to SunOuter.copy(alpha = 0.18f),
+                    0.66f to SunOuter.copy(alpha = 0.05f),
                     1.00f to Color.Transparent
                 ),
                 center = sunCenter,

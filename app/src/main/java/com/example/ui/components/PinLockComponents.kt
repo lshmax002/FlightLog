@@ -324,11 +324,17 @@ fun PinLockScreen(
         ) {
         // Subtle serene aviation horizon backdrop
         Image(
-            painter = painterResource(id = R.drawable.img_auth_horizon_1797411347955),
+            painter = painterResource(
+                id = if (extended.isDark) {
+                    R.drawable.img_auth_horizon_1797411347955
+                } else {
+                    R.drawable.img_auth_horizon_light
+                }
+            ),
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
-            alpha = if (extended.isDark) 0.26f else 0.10f
+            alpha = if (extended.isDark) 0.28f else 0.42f
         )
         Box(
             modifier = Modifier
@@ -1534,14 +1540,14 @@ private fun PinDigitKey(
     val idleTint = if (extended.isDark) {
         MaterialTheme.colorScheme.surface.copy(alpha = 0.36f)
     } else {
-        Color.White.copy(alpha = 0.42f)
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.56f)
     }
     val pressedTint = MaterialTheme.colorScheme.primaryContainer.copy(
-        alpha = if (extended.isDark) 0.68f else 0.76f
+        alpha = if (extended.isDark) 0.68f else 0.84f
     )
     val pressedBorder = primary.copy(alpha = 0.85f)
     val neighborSpecColor = remember(primary, extended.isDark) {
-        lerp(primary, Color.White, if (extended.isDark) 0.74f else 0.66f)
+        lerp(primary, Color.White, if (extended.isDark) 0.74f else 0.22f)
     }
     val idleTextColor = MaterialTheme.colorScheme.onSurface
     val pressedTextColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1755,12 +1761,12 @@ private fun PinActionKey(
     val idleBg = if (isDark) {
         MaterialTheme.colorScheme.surface.copy(alpha = 0.24f)
     } else {
-        Color.White.copy(alpha = 0.28f)
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
     }
-    val pressedBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+    val pressedBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.68f else 0.82f)
     val pressedBorder = primary.copy(alpha = 0.78f)
     val neighborSpecColor = remember(primary, isDark) {
-        lerp(primary, Color.White, if (isDark) 0.74f else 0.66f)
+        lerp(primary, Color.White, if (isDark) 0.74f else 0.22f)
     }
     val idleIconColor = MaterialTheme.colorScheme.onSurfaceVariant
     val keyRipple = remember(primary) { ripple(bounded = true, color = primary.copy(alpha = 0.22f)) }

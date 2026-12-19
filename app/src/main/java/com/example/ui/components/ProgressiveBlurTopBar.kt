@@ -37,8 +37,8 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.vibrancy
 
-private val DarkTopMist = Color(0xFF02040A)
-private val LightTopMist = Color(0xFFF6FAFF)
+private val DarkTopMist = Color(0xFF000000)
+private val LightTopMist = Color(0xFFFFFFFF)
 
 /**
  * Returns the crisp high-contrast foreground color for top navigation bar text and icons:

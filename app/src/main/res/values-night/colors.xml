@@ -1,4 +1,106 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="window_launch_bg">#03050B</color>
+    <!-- App launch (Dark: True Black) -->
+    <color name="window_launch_bg">#FF000000</color>
+
+    <!-- Widget card & containers (Dark: True Black & Pure White ink) -->
+    <color name="widget_card_start">#FF111318</color>
+    <color name="widget_card_center">#FF08090C</color>
+    <color name="widget_card_end">#FF000000</color>
+    <color name="widget_card_stroke">#3DFFFFFF</color>
+    <color name="widget_card_inner_glow">#1AFFFFFF</color>
+
+    <color name="widget_pill_fill">#FF14171F</color>
+    <color name="widget_pill_start">#CC171A24</color>
+    <color name="widget_pill_end">#B80B0D12</color>
+    <color name="widget_pill_stroke">#2EFFFFFF</color>
+    <color name="widget_pill_4x1_stroke">#3360A5FA</color>
+
+    <!-- Widget text (Dark: Pure White / Crisp Silver on black) -->
+    <color name="widget_text_primary">#FFFFFFFF</color>
+    <color name="widget_text_secondary">#FFD8DEE9</color>
+    <color name="widget_text_muted">#FF9AA3B5</color>
+    <color name="widget_text_today">#FF60A5FA</color>
+    <color name="widget_text_today_soft">#FF93C5FD</color>
+    <color name="widget_text_today_val">#FFDBEAFE</color>
+    <color name="widget_text_streak">#FF34D399</color>
+
+    <!-- Widget timer chronometer gauge -->
+    <color name="widget_gauge_outer_start">#FF14120F</color>
+    <color name="widget_gauge_outer_end">#FF050608</color>
+    <color name="widget_gauge_outer_stroke">#B3F59E0B</color>
+    <color name="widget_gauge_inner_start">#FF020305</color>
+    <color name="widget_gauge_inner_end">#FF0A0C12</color>
+    <color name="widget_gauge_inner_stroke">#33FBBF24</color>
+    <color name="widget_gauge_circle_start">#FF1E160A</color>
+    <color name="widget_gauge_circle_end">#FF06070A</color>
+    <color name="widget_gauge_circle_stroke">#E6F59E0B</color>
+    <color name="widget_gauge_circle_inner_start">#FF020305</color>
+    <color name="widget_gauge_circle_inner_end">#FF090B10</color>
+    <color name="widget_gauge_tag">#FFFBBF24</color>
+    <color name="widget_gauge_time">#FFFFFFFF</color>
+    <color name="widget_gauge_tick_major">#FFF59E0B</color>
+    <color name="widget_gauge_tick_minor">#FFCBD5E1</color>
+
+    <!-- Widget 7-day bar chart -->
+    <color name="widget_bar_track">#FF1E222D</color>
+    <color name="widget_bar_start">#663B82F6</color>
+    <color name="widget_bar_end">#E660A5FA</color>
+    <color name="widget_bar_today_start">#FF60A5FA</color>
+    <color name="widget_bar_today_end">#FF34D399</color>
+
+    <!-- Widget action buttons (Dark: luminous jewel surfaces on true black) -->
+    <color name="widget_btn_launch_ripple">#5593C5FD</color>
+    <color name="widget_btn_launch_start">#FF1D4ED8</color>
+    <color name="widget_btn_launch_end">#FF0F254D</color>
+    <color name="widget_btn_launch_stroke">#B360A5FA</color>
+    <color name="widget_btn_launch_text">#FFFFFFFF</color>
+    <color name="widget_btn_launch_subtext">#FFDBEAFE</color>
+
+    <color name="widget_btn_active_ripple">#556EE7B7</color>
+    <color name="widget_btn_active_start">#FF0369A1</color>
+    <color name="widget_btn_active_end">#FF064E3B</color>
+    <color name="widget_btn_active_stroke">#FF34D399</color>
+
+    <color name="widget_btn_pause_ripple">#66FBBF24</color>
+    <color name="widget_btn_pause_start">#FF5C3714</color>
+    <color name="widget_btn_pause_end">#FF38210D</color>
+    <color name="widget_btn_pause_stroke">#EEF59E0B</color>
+    <color name="widget_btn_pause_text">#FFFEF3C7</color>
+
+    <color name="widget_btn_resume_ripple">#6634D399</color>
+    <color name="widget_btn_resume_start">#FF0D4D36</color>
+    <color name="widget_btn_resume_end">#FF063324</color>
+    <color name="widget_btn_resume_stroke">#EE10B981</color>
+    <color name="widget_btn_resume_text">#FFD1FAE5</color>
+
+    <color name="widget_btn_blocked_ripple">#55F87171</color>
+    <color name="widget_btn_blocked_start">#FF4A1818</color>
+    <color name="widget_btn_blocked_end">#FF290C0C</color>
+    <color name="widget_btn_blocked_stroke">#CCF87171</color>
+    <color name="widget_btn_stop_text">#FFFEE2E2</color>
+
+    <!-- Widget blocked overlay -->
+    <color name="widget_blocked_bg_start">#F2291612</color>
+    <color name="widget_blocked_bg_end">#F2120B0E</color>
+    <color name="widget_blocked_stroke">#CCF59E0B</color>
+    <color name="widget_blocked_title">#FFFEF3C7</color>
+    <color name="widget_blocked_reason">#FFFCD34D</color>
+
+    <!-- Widget icons & HUD -->
+    <color name="widget_icon_plane">#FF93C5FD</color>
+    <color name="widget_icon_pause">#FFFBBF24</color>
+    <color name="widget_icon_play">#FF34D399</color>
+    <color name="widget_icon_stop">#FFF87171</color>
+    <color name="widget_icon_blocked">#FFFBBF24</color>
+    <color name="widget_beacon_halo">#4DFBBF24</color>
+    <color name="widget_beacon_core">#FFFBBF24</color>
+
+    <color name="widget_hud_glow_blue">#4038BDF8</color>
+    <color name="widget_hud_glow_blue_mid">#163B82F6</color>
+    <color name="widget_hud_glow_emerald">#1C34D399</color>
+    <color name="widget_hud_glow_fade">#00000000</color>
+    <color name="widget_hud_line">#FF93C5FD</color>
+    <color name="widget_hud_tick">#FF94A3B8</color>
+    <color name="widget_hud_arc">#FF60A5FA</color>
 </resources>

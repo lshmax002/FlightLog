@@ -204,11 +204,17 @@ fun WelcomeOnboardingScreen(
             .testTag("welcome_onboarding_screen")
     ) {
         Image(
-            painter = painterResource(id = R.drawable.img_auth_horizon_1797411347955),
+            painter = painterResource(
+                id = if (extended.isDark) {
+                    R.drawable.img_auth_horizon_1797411347955
+                } else {
+                    R.drawable.img_auth_horizon_light
+                }
+            ),
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
-            alpha = if (extended.isDark) 0.24f else 0.08f
+            alpha = if (extended.isDark) 0.26f else 0.38f
         )
         Box(modifier = Modifier.fillMaxSize().background(scrimBrush))
 
@@ -395,8 +401,8 @@ fun WelcomeOnboardingScreen(
                                     )
                                 },
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = if (extended.isDark) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    unfocusedTextColor = if (extended.isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
                                     cursorColor = primary,
                                     focusedBorderColor = primary,
                                     unfocusedBorderColor = extended.hairlineBorder,
@@ -502,7 +508,6 @@ fun WelcomeOnboardingScreen(
                                 DurationReferenceGroup.entries.forEach { group ->
                                     val isSelected = group == selectedGroup
                                     val optionContentColor = when {
-                                        extended.isDark -> Color.White
                                         isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
                                         else -> MaterialTheme.colorScheme.onSurface
                                     }
@@ -539,11 +544,7 @@ fun WelcomeOnboardingScreen(
                                                 },
                                                 colors = RadioButtonDefaults.colors(
                                                     selectedColor = primary,
-                                                    unselectedColor = if (extended.isDark) {
-                                                        Color.White.copy(alpha = 0.72f)
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    }
+                                                    unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
@@ -557,11 +558,7 @@ fun WelcomeOnboardingScreen(
                                                 Text(
                                                     text = stringResource(group.noteRes),
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = if (extended.isDark) {
-                                                        Color.White.copy(alpha = 0.74f)
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    }
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
                                         }
@@ -581,11 +578,7 @@ fun WelcomeOnboardingScreen(
                                 Text(
                                     text = stringResource(R.string.settings_ref_group_disclaimer),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (extended.isDark) {
-                                        Color.White.copy(alpha = 0.78f)
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(10.dp)
                                 )
                             }

@@ -69,6 +69,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.R
 import com.example.domain.DashboardSummary
 import com.example.domain.DateTimeUtils
@@ -645,14 +648,17 @@ private fun ElapsedSinceLastReadout(
         )
         return
     }
+    val lifecycleOwner = LocalLifecycleOwner.current
     var nowMillis by remember(lastMillis) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(lastMillis) {
-        while (true) {
-            val now = System.currentTimeMillis()
-            nowMillis = now
-            val elapsed = (now - lastMillis).coerceAtLeast(0L)
-            val delayMs = (1_000L - (elapsed % 1_000L)).coerceAtLeast(100L)
-            delay(delayMs)
+    LaunchedEffect(lastMillis, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val now = System.currentTimeMillis()
+                nowMillis = now
+                val elapsed = (now - lastMillis).coerceAtLeast(0L)
+                val delayMs = (1_000L - (elapsed % 1_000L)).coerceAtLeast(100L)
+                delay(delayMs)
+            }
         }
     }
     Text(
@@ -689,15 +695,18 @@ private fun StopwatchButtonLabel(
         return
     }
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var elapsedMs by remember(startMillis, isPaused) {
         mutableLongStateOf(readStopwatchElapsedMs(context, startMillis))
     }
-    LaunchedEffect(startMillis, isPaused) {
+    LaunchedEffect(startMillis, isPaused, lifecycleOwner) {
         elapsedMs = readStopwatchElapsedMs(context, startMillis)
         if (isPaused) return@LaunchedEffect
-        while (true) {
-            delay(33L)
-            elapsedMs = readStopwatchElapsedMs(context, startMillis)
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                elapsedMs = readStopwatchElapsedMs(context, startMillis)
+                delay(40L)
+            }
         }
     }
     Text(
@@ -717,15 +726,18 @@ private fun ActiveStopwatchHeroReadout(
     isPaused: Boolean = false
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var elapsedMs by remember(startMillis, isPaused) {
         mutableLongStateOf(readStopwatchElapsedMs(context, startMillis))
     }
-    LaunchedEffect(startMillis, isPaused) {
+    LaunchedEffect(startMillis, isPaused, lifecycleOwner) {
         elapsedMs = readStopwatchElapsedMs(context, startMillis)
         if (isPaused) return@LaunchedEffect
-        while (true) {
-            delay(33L)
-            elapsedMs = readStopwatchElapsedMs(context, startMillis)
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                elapsedMs = readStopwatchElapsedMs(context, startMillis)
+                delay(40L)
+            }
         }
     }
     Text(

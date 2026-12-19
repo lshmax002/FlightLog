@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import java.io.BufferedOutputStream
@@ -12,6 +13,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.OutputStream
+import java.nio.channels.FileChannel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,12 +78,18 @@ object ApkShareHelper {
     }
 
     fun inspectPackage(context: Context): PackageSnapshot? {
-        val appInfo = context.applicationInfo ?: return null
-        val basePath = appInfo.publicSourceDir?.takeIf { it.isNotBlank() }
-            ?: appInfo.sourceDir?.takeIf { it.isNotBlank() }
+        val appInfo = context.applicationInfo
+            ?: runCatching { context.packageManager.getApplicationInfo(context.packageName, 0) }.getOrNull()
+        val pmInfo = if (appInfo?.publicSourceDir.isNullOrBlank() && appInfo?.sourceDir.isNullOrBlank()) {
+            runCatching { context.packageManager.getApplicationInfo(context.packageName, 0) }.getOrNull()
+        } else {
+            appInfo
+        }
+        val basePath = pmInfo?.publicSourceDir?.takeIf { it.isNotBlank() }
+            ?: pmInfo?.sourceDir?.takeIf { it.isNotBlank() }
             ?: runCatching { context.packageCodePath }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: return null
-        val baseFile = File(basePath).takeIf { it.isFile && it.canRead() } ?: return null
+        val baseFile = File(basePath).takeIf { it.isFile && it.canRead() && it.length() > 0L } ?: return null
         // Always export the single, unified, standalone APK containing all DEX code, ABIs, and resources.
         // Never export as a .zip bundle because recipient Android devices cannot install .zip files.
         return PackageSnapshot(
@@ -101,9 +109,20 @@ object ApkShareHelper {
         withContext(Dispatchers.IO) {
             runCatching {
                 val snapshot = inspectPackage(appContext) ?: return@withContext PreparedShare.Failed
+                val expectedBytes = snapshot.baseFile.length()
+                if (expectedBytes <= 0L) return@withContext PreparedShare.Failed
+
                 val dir = File(appContext.cacheDir, SHARE_CACHE_DIR)
                 if (!dir.exists() && !dir.mkdirs()) return@withContext PreparedShare.Failed
-                dir.listFiles()?.forEach { old -> runCatching { old.delete() } }
+
+                // Account for old cached APK bytes before checking available space on nearly-full storage.
+                val oldFiles = dir.listFiles().orEmpty()
+                val reclaimableBytes = oldFiles.sumOf { if (it.isFile) it.length() else 0L }
+                val usableBytes = runCatching { dir.usableSpace }.getOrDefault(0L)
+                if (usableBytes > 0L && usableBytes + reclaimableBytes < expectedBytes) {
+                    return@withContext PreparedShare.Failed
+                }
+                oldFiles.forEach { old -> runCatching { old.delete() } }
 
                 val canonicalDir = dir.canonicalFile
                 val outFile = File(canonicalDir, snapshot.fileName).canonicalFile
@@ -112,19 +131,21 @@ object ApkShareHelper {
                 val tempFile = File(canonicalDir, "${snapshot.fileName}.tmp").canonicalFile
                 if (tempFile.parentFile != canonicalDir) return@withContext PreparedShare.Failed
                 try {
-                    FileOutputStream(tempFile).use { fos ->
-                        BufferedOutputStream(fos, COPY_BUFFER_BYTES).use { buffered ->
-                            FileInputStream(snapshot.baseFile).use { input ->
-                                copyStream(input, buffered, ByteArray(COPY_BUFFER_BYTES))
-                            }
-                            buffered.flush()
-                        }
+                    val copiedBytes = copyFileFast(snapshot.baseFile, tempFile)
+                    if (copiedBytes != expectedBytes) {
+                        runCatching { tempFile.delete() }
+                        return@withContext PreparedShare.Failed
                     }
                     if (!tempFile.renameTo(outFile)) {
                         outFile.delete()
                         if (!tempFile.renameTo(outFile)) {
+                            runCatching { tempFile.delete() }
                             return@withContext PreparedShare.Failed
                         }
+                    }
+                    if (outFile.length() != expectedBytes) {
+                        runCatching { outFile.delete() }
+                        return@withContext PreparedShare.Failed
                     }
                 } catch (e: Exception) {
                     runCatching { tempFile.delete() }
@@ -147,12 +168,14 @@ object ApkShareHelper {
         mimeType: String = MIME_APK,
         chooserTitle: String
     ): Boolean = runCatching {
+        if (!file.isFile || file.length() <= 0L) return@runCatching false
         val authority = "${context.packageName}.fileprovider"
         val uri = FileProvider.getUriForFile(context, authority, file)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TITLE, file.name)
+            putExtra(Intent.EXTRA_SUBJECT, file.name)
             clipData = ClipData.newRawUri(file.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -168,34 +191,83 @@ object ApkShareHelper {
     }.getOrDefault(false)
 
     /**
-     * Streams the installed standalone APK directly into a user-selected SAF URI.
+     * Streams the installed standalone APK directly into a user-selected SAF URI,
+     * falling back across open modes for OEM file managers and cleaning up empty files on failure.
      */
     suspend fun writePackageToUri(appContext: Context, targetUri: Uri): SaveResult = exportMutex.withLock {
         withContext(Dispatchers.IO) {
-            runCatching {
+            val resolver = appContext.contentResolver
+            var wroteComplete = false
+            try {
                 val snapshot = inspectPackage(appContext) ?: return@withContext SaveResult.Failed
-                val resolver = appContext.contentResolver
+                val expectedBytes = snapshot.baseFile.length()
+                if (expectedBytes <= 0L) return@withContext SaveResult.Failed
+
                 val out = runCatching { resolver.openOutputStream(targetUri, "wt") }.getOrNull()
-                    ?: resolver.openOutputStream(targetUri)
+                    ?: runCatching { resolver.openOutputStream(targetUri, "w") }.getOrNull()
+                    ?: runCatching { resolver.openOutputStream(targetUri) }.getOrNull()
                     ?: return@withContext SaveResult.Failed
-                out.use { stream ->
+
+                val writtenBytes = out.use { stream ->
                     BufferedOutputStream(stream, COPY_BUFFER_BYTES).use { buffered ->
                         FileInputStream(snapshot.baseFile).use { input ->
                             copyStream(input, buffered, ByteArray(COPY_BUFFER_BYTES))
-                        }
-                        buffered.flush()
+                        }.also { buffered.flush() }
                     }
                 }
+                if (writtenBytes != expectedBytes) {
+                    return@withContext SaveResult.Failed
+                }
+                wroteComplete = true
                 SaveResult.Saved(isSplit = false)
-            }.getOrDefault(SaveResult.Failed)
+            } catch (_: Exception) {
+                SaveResult.Failed
+            } finally {
+                if (!wroteComplete) {
+                    runCatching { DocumentsContract.deleteDocument(resolver, targetUri) }
+                }
+            }
         }
     }
 
-    private fun copyStream(input: FileInputStream, output: OutputStream, buffer: ByteArray) {
+    private fun copyFileFast(source: File, destination: File): Long {
+        val total = source.length()
+        val channelCopied = runCatching {
+            FileInputStream(source).use { input ->
+                FileOutputStream(destination).use { output ->
+                    val src: FileChannel = input.channel
+                    val dst: FileChannel = output.channel
+                    var position = 0L
+                    while (position < total) {
+                        val transferred = src.transferTo(position, total - position, dst)
+                        if (transferred <= 0L) break
+                        position += transferred
+                    }
+                    dst.force(false)
+                    position
+                }
+            }
+        }.getOrNull()
+        if (channelCopied != null && channelCopied == total) {
+            return channelCopied
+        }
+        return FileOutputStream(destination).use { fos ->
+            BufferedOutputStream(fos, COPY_BUFFER_BYTES).use { buffered ->
+                FileInputStream(source).use { input ->
+                    copyStream(input, buffered, ByteArray(COPY_BUFFER_BYTES))
+                }.also { buffered.flush() }
+            }
+        }
+    }
+
+    private fun copyStream(input: FileInputStream, output: OutputStream, buffer: ByteArray): Long {
+        var total = 0L
         while (true) {
             val read = input.read(buffer)
             if (read <= 0) break
             output.write(buffer, 0, read)
+            total += read
         }
+        return total
     }
 }

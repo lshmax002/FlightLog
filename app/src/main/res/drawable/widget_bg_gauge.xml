@@ -1,20 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Outer recessed metallic bezel with amber avionics glow -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:endColor="#FF050A14"
-                android:startColor="#FF0C1526"
+                android:endColor="@color/widget_gauge_outer_end"
+                android:startColor="@color/widget_gauge_outer_start"
                 android:type="linear" />
             <corners android:radius="14dp" />
             <stroke
                 android:width="1.2dp"
-                android:color="#B3F59E0B" />
+                android:color="@color/widget_gauge_outer_stroke" />
         </shape>
     </item>
-    <!-- Subtle inner cavity rim -->
     <item
         android:bottom="2dp"
         android:left="2dp"
@@ -23,13 +21,13 @@
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:endColor="#FF081120"
-                android:startColor="#FF030711"
+                android:endColor="@color/widget_gauge_inner_end"
+                android:startColor="@color/widget_gauge_inner_start"
                 android:type="linear" />
             <corners android:radius="12dp" />
             <stroke
                 android:width="0.6dp"
-                android:color="#2EFBBF24" />
+                android:color="@color/widget_gauge_inner_stroke" />
         </shape>
     </item>
 </layer-list>

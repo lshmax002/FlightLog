@@ -2,7 +2,7 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="oval">
-            <solid android:color="#4DFBBF24" />
+            <solid android:color="@color/widget_beacon_halo" />
         </shape>
     </item>
     <item
@@ -11,7 +11,7 @@
         android:right="2dp"
         android:top="2dp">
         <shape android:shape="oval">
-            <solid android:color="#FFFBBF24" />
+            <solid android:color="@color/widget_beacon_core" />
         </shape>
     </item>
 </layer-list>

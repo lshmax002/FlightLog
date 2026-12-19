@@ -89,10 +89,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-private const val HOLD_DURATION_MS = 920
-private const val UNLOCK_REVEAL_MS = 820
-private const val BACK_UNLOCK_REVEAL_MS = 560
-private val HoldChargeEasing = CubicBezierEasing(0.36f, 0.04f, 0.24f, 1.0f)
+private const val HOLD_DURATION_MS = 980
+private const val UNLOCK_REVEAL_MS = 860
+private const val BACK_UNLOCK_REVEAL_MS = 580
+private val HoldChargeEasing = CubicBezierEasing(0.34f, 0.04f, 0.22f, 1.0f)
 
 /**
  * Full-bleed privacy shield featuring a twinkling celestial astrolabe, fingertip energy ripples,
@@ -275,6 +275,7 @@ private fun PrivacyShieldContent(
     val ringStarPath = remember { Path() }
     val fxStarPath = remember { Path() }
     val tetherPath = remember { Path() }
+    val shieldStars = remember { generateShieldStars(seed = System.nanoTime()) }
 
     val progressPercent by remember {
         derivedStateOf { (holdProgress.value * 100f).roundToInt().coerceIn(0, 100) }
@@ -415,7 +416,13 @@ private fun PrivacyShieldContent(
                     .background(bgBrush)
             )
             Image(
-                painter = painterResource(id = R.drawable.img_auth_horizon_1797411347955),
+                painter = painterResource(
+                    id = if (isDark) {
+                        R.drawable.img_auth_horizon_1797411347955
+                    } else {
+                        R.drawable.img_auth_horizon_light
+                    }
+                ),
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
@@ -425,7 +432,7 @@ private fun PrivacyShieldContent(
                         scaleY = s
                     },
                 contentScale = ContentScale.Crop,
-                alpha = if (isDark) 0.24f else 0.14f
+                alpha = if (isDark) 0.28f else 0.42f
             )
             Box(
                 modifier = Modifier
@@ -435,6 +442,7 @@ private fun PrivacyShieldContent(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawShieldVeilAtmosphere(
                     palette = palette,
+                    stars = shieldStars,
                     emblemCenter = resolveEmblemCenter(size),
                     hold = holdProgress.value,
                     sweepDeg = sweepAngleState.value,
@@ -506,7 +514,25 @@ private fun PrivacyShieldContent(
                             borderColor = (if (isHighCharge) tertiary else primary).copy(
                                 alpha = if (isHighCharge) 0.86f else 0.52f
                             )
-                        ),
+                        )
+                        .clip(CircleShape)
+                        .drawWithCache {
+                            val radius = size.minDimension * 0.5f
+                            val innerBloom = Brush.radialGradient(
+                                0.0f to palette.starlight.copy(alpha = 0.88f),
+                                0.45f to palette.tertiary.copy(alpha = 0.42f),
+                                1.0f to Color.Transparent,
+                                center = Offset(size.width * 0.5f, size.height * 0.5f),
+                                radius = radius
+                            )
+                            onDrawBehind {
+                                val light = (holdProgress.value.pow(1.45f) * 0.85f +
+                                    if (isUnlocking) 0.35f else 0f).coerceIn(0f, 1f)
+                                if (light > 0.01f) {
+                                    drawCircle(brush = innerBloom, radius = radius, alpha = light)
+                                }
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -514,9 +540,9 @@ private fun PrivacyShieldContent(
                         contentDescription = null,
                         modifier = Modifier.size(34.dp),
                         tint = if (isUnlocking) {
-                            lerp(tertiary, palette.starlight, 0.35f)
+                            lerp(tertiary, palette.starlight, 0.48f)
                         } else if (isHighCharge) {
-                            tertiary
+                            lerp(tertiary, palette.starlight, 0.24f)
                         } else {
                             primary
                         }

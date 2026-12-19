@@ -284,21 +284,21 @@ fun Modifier.liquidGlass(
     val bottomRimColor = if (borderColor != Color.Unspecified) {
         borderColor
     } else if (isDark) {
-        primary.copy(alpha = if (tier == LiquidGlassTier.BAR || tier == LiquidGlassTier.KEY) 0.28f else 0.16f)
+        Color.White.copy(alpha = if (tier == LiquidGlassTier.BAR || tier == LiquidGlassTier.KEY) 0.22f else 0.14f)
     } else {
-        secondary.copy(alpha = 0.22f)
+        Color.Black.copy(alpha = if (tier == LiquidGlassTier.BAR || tier == LiquidGlassTier.KEY) 0.14f else 0.10f)
     }
     val topRimColor = if (isDark) {
         Color.White.copy(alpha = (topSheenAlpha * 1.15f).coerceAtMost(0.46f))
     } else {
-        Color.White.copy(alpha = topSheenAlpha.coerceAtMost(0.92f))
+        Color.Black.copy(alpha = 0.08f)
     }
     val midRimColor = if (borderColor != Color.Unspecified) {
         borderColor.copy(alpha = (borderColor.alpha * 0.55f).coerceAtLeast(0.10f))
     } else if (isDark) {
         Color.White.copy(alpha = 0.08f)
     } else {
-        Color.White.copy(alpha = 0.34f)
+        Color.Black.copy(alpha = 0.06f)
     }
     val topMeniscusAlpha = if (isDark) topSheenAlpha * 0.52f else topSheenAlpha * 0.38f
 

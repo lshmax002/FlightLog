@@ -539,31 +539,16 @@ private fun FlightLogShell(
         }
     }
 
-    fun maybeOpenPendingWidgetPauseSheet(): Boolean {
-        viewModel.syncStopwatchState()
-        if (!FlightWidgetUpdater.consumePendingWidgetPauseSheet(context)) return false
-        if (!FlightWidgetUpdater.isTimerPaused(context)) return false
-        val result = viewModel.stopStopwatchAndConsume() ?: return false
-        if (latestSoundEnabled) {
-            FlightSoundEffects.playLanding(context)
-        }
-        showTimerBlockedDialog = false
-        editingEntry = null
-        prefilledDuration = result.durationMinutes
-        isFromStopwatch = true
-        stopwatchElapsedSeconds = result.elapsedSeconds
-        stopwatchElapsedMillis = result.elapsedMillis
-        showEditorSheet = true
-        return true
-    }
+    var widgetStopCheckTick by remember { mutableIntStateOf(0) }
 
-    // Trigger takeoff animation on every app entry / unlock, or open pending widget-pause backfill sheet
+    // Trigger takeoff animation on every app entry / unlock (skip when widget-stop backfill sheet is pending)
     var hasTriggeredInitialUnlock by remember { mutableStateOf(false) }
     LaunchedEffect(preferences.loaded) {
         if (preferences.loaded && !hasTriggeredInitialUnlock) {
             hasTriggeredInitialUnlock = true
-            val openedSheet = maybeOpenPendingWidgetPauseSheet()
-            if (!openedSheet) {
+            viewModel.syncStopwatchState()
+            widgetStopCheckTick += 1
+            if (FlightWidgetUpdater.getPendingWidgetStop(context) == null) {
                 showPlusOneBadge = false
                 isReturnPulse = true
                 pulseTrigger += 1
@@ -573,8 +558,9 @@ private fun FlightLogShell(
 
     LaunchedEffect(unlockTrigger) {
         if (unlockTrigger > 0 && preferences.loaded) {
-            val openedSheet = maybeOpenPendingWidgetPauseSheet()
-            if (!openedSheet) {
+            viewModel.syncStopwatchState()
+            widgetStopCheckTick += 1
+            if (FlightWidgetUpdater.getPendingWidgetStop(context) == null) {
                 showPlusOneBadge = false
                 isReturnPulse = true
                 pulseTrigger += 1
@@ -588,8 +574,29 @@ private fun FlightLogShell(
         if (!preferences.loaded) return@LaunchedEffect
         FlightWidgetUpdater.timerSyncVersion.collect {
             if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                maybeOpenPendingWidgetPauseSheet()
+                viewModel.syncStopwatchState()
+                widgetStopCheckTick += 1
             }
+        }
+    }
+
+    // Open timed backfill sheet once the saved entry from a widget Stop is available in entriesState
+    LaunchedEffect(preferences.loaded, entriesState, widgetStopCheckTick) {
+        if (!preferences.loaded) return@LaunchedEffect
+        val pending = FlightWidgetUpdater.getPendingWidgetStop(context) ?: return@LaunchedEffect
+        val success = entriesState as? UiState.Success ?: return@LaunchedEffect
+        val savedEntry = success.data.firstOrNull { it.id == pending.entryId }
+        if (savedEntry != null) {
+            FlightWidgetUpdater.clearPendingWidgetStop(context)
+            showTimerBlockedDialog = false
+            editingEntry = savedEntry
+            prefilledDuration = pending.durationMinutes
+            isFromStopwatch = true
+            stopwatchElapsedSeconds = (pending.elapsedMillis / 1_000L).toInt()
+            stopwatchElapsedMillis = pending.elapsedMillis
+            showEditorSheet = true
+        } else if (System.currentTimeMillis() - pending.savedAtMillis > 10_000L) {
+            FlightWidgetUpdater.clearPendingWidgetStop(context)
         }
     }
 
@@ -599,18 +606,20 @@ private fun FlightLogShell(
             if (event == Lifecycle.Event.ON_PAUSE) {
                 rocketState.abortAll(rocketScope, context)
             } else if (event == Lifecycle.Event.ON_RESUME) {
-                val openedSheet = maybeOpenPendingWidgetPauseSheet()
+                viewModel.syncStopwatchState()
+                widgetStopCheckTick += 1
+                val hasPendingStop = FlightWidgetUpdater.getPendingWidgetStop(context) != null
                 val syncedRunning = FlightWidgetUpdater.isTimerRunning(context)
                 val seq = FlightWidgetUpdater.getWidgetTakeoffSeq(context)
                 if (seq > lastSeenWidgetSeq) {
                     lastSeenWidgetSeq = seq
-                    if (!openedSheet && !syncedRunning && latestCurrentRoute == ROUTE_COUNTER) {
+                    if (!hasPendingStop && !syncedRunning && latestCurrentRoute == ROUTE_COUNTER) {
                         showPlusOneBadge = true
                         isReturnPulse = false
                         pulseTrigger += 1
                     }
                 } else {
-                    if (!openedSheet && !syncedRunning && latestCurrentRoute == ROUTE_COUNTER) {
+                    if (!hasPendingStop && !syncedRunning && latestCurrentRoute == ROUTE_COUNTER) {
                         showPlusOneBadge = false
                         isReturnPulse = true
                         pulseTrigger += 1
