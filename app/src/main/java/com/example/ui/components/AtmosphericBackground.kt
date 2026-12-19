@@ -491,6 +491,15 @@ fun AtmosphericSkyBackground(
                 radius = diag * 0.95f
             )
 
+            val meteorOuterPx = 3.8.dp.toPx()
+            val meteorMidPx = 2.0.dp.toPx()
+            val meteorCorePx = 1.25.dp.toPx()
+            val meteorHeadGlowPx = 6.5.dp.toPx()
+            val meteorHeadCorePx = 1.8.dp.toPx()
+            val meteorFlarePx = 6.0.dp.toPx()
+            val cloudBobPx = 3.dp.toPx()
+            val cloudHeightsPx = FloatArray(SkyCloudSeeds.size) { i -> SkyCloudSeeds[i].heightDp.dp.toPx() }
+
             onDrawBehind {
                 val t = elapsedSeconds
                 val darkMix = darkMixState.value.coerceIn(0f, 1f)
@@ -510,6 +519,8 @@ fun AtmosphericSkyBackground(
                         sunDiscR = sunDiscR,
                         sunbeamBrush = sunbeamGradientBrush,
                         diag = diag,
+                        cloudHeightsPx = cloudHeightsPx,
+                        cloudBobPx = cloudBobPx,
                         reusablePath = reusablePath
                     )
                 }
@@ -529,6 +540,12 @@ fun AtmosphericSkyBackground(
                         nebula3Brush = nebula3Brush,
                         nebula3Center = nebula3Center,
                         nebula3Radius = nebula3Radius,
+                        meteorOuterPx = meteorOuterPx,
+                        meteorMidPx = meteorMidPx,
+                        meteorCorePx = meteorCorePx,
+                        meteorHeadGlowPx = meteorHeadGlowPx,
+                        meteorHeadCorePx = meteorHeadCorePx,
+                        meteorFlarePx = meteorFlarePx,
                         reusablePath = reusablePath
                     )
                 }
@@ -551,6 +568,12 @@ private fun DrawScope.drawNightSky(
     nebula3Brush: Brush,
     nebula3Center: Offset,
     nebula3Radius: Float,
+    meteorOuterPx: Float,
+    meteorMidPx: Float,
+    meteorCorePx: Float,
+    meteorHeadGlowPx: Float,
+    meteorHeadCorePx: Float,
+    meteorFlarePx: Float,
     reusablePath: Path
 ) {
     val w = size.width
@@ -631,7 +654,7 @@ private fun DrawScope.drawNightSky(
             color = m.tint.copy(alpha = 0.14f * envelope),
             start = tail,
             end = head,
-            strokeWidth = 3.8.dp.toPx(),
+            strokeWidth = meteorOuterPx,
             cap = StrokeCap.Round
         )
         // Mid tapered trail
@@ -639,7 +662,7 @@ private fun DrawScope.drawNightSky(
             color = m.tint.copy(alpha = 0.42f * envelope),
             start = mid,
             end = head,
-            strokeWidth = 2.0.dp.toPx(),
+            strokeWidth = meteorMidPx,
             cap = StrokeCap.Round
         )
         // Crisp hot streak core
@@ -648,19 +671,19 @@ private fun DrawScope.drawNightSky(
             color = StarWhite.copy(alpha = 0.90f * envelope),
             start = hotStart,
             end = head,
-            strokeWidth = 1.25.dp.toPx(),
+            strokeWidth = meteorCorePx,
             cap = StrokeCap.Round
         )
 
         // Glowing meteor head + peak flare
         drawCircle(
             color = m.tint.copy(alpha = 0.32f * envelope),
-            radius = 6.5.dp.toPx(),
+            radius = meteorHeadGlowPx,
             center = head
         )
         drawCircle(
             color = StarWhite.copy(alpha = 0.95f * envelope),
-            radius = 1.8.dp.toPx(),
+            radius = meteorHeadCorePx,
             center = head
         )
         val flare = sin(p * PI.toFloat()).pow(2f)
@@ -668,7 +691,7 @@ private fun DrawScope.drawNightSky(
             drawFourPointStar(
                 path = reusablePath,
                 center = head,
-                outerRadius = 6.0.dp.toPx() * flare,
+                outerRadius = meteorFlarePx * flare,
                 color = StarWhite.copy(alpha = 0.72f * flare * alpha),
                 innerRatio = 0.18f
             )
@@ -689,6 +712,8 @@ private fun DrawScope.drawDaySky(
     sunDiscR: Float,
     sunbeamBrush: Brush,
     diag: Float,
+    cloudHeightsPx: FloatArray,
+    cloudBobPx: Float,
     reusablePath: Path
 ) {
     val w = size.width
@@ -727,7 +752,7 @@ private fun DrawScope.drawDaySky(
 
     // Far layer clouds (behind the brightest sun core glow for airy depth)
     for (i in 0 until 3) {
-        drawDriftingCloud(SkyCloudSeeds[i], t, w, h, alpha)
+        drawDriftingCloud(SkyCloudSeeds[i], t, w, h, cloudHeightsPx[i], cloudBobPx, alpha)
     }
 
     // Multi-layer breathing sun glow + glowing disc
@@ -753,7 +778,7 @@ private fun DrawScope.drawDaySky(
 
     // Near layer drifting fluffy clouds
     for (i in 3 until SkyCloudSeeds.size) {
-        drawDriftingCloud(SkyCloudSeeds[i], t, w, h, alpha)
+        drawDriftingCloud(SkyCloudSeeds[i], t, w, h, cloudHeightsPx[i], cloudBobPx, alpha)
     }
 }
 
@@ -762,14 +787,15 @@ private fun DrawScope.drawDriftingCloud(
     t: Float,
     w: Float,
     h: Float,
+    cloudH: Float,
+    cloudBobPx: Float,
     globalAlpha: Float
 ) {
     val cloudW = w * cloud.widthFrac
-    val cloudH = cloud.heightDp.dp.toPx()
     val wrapSpan = w + cloudW * 1.45f
     val rawX = (cloud.baseXFrac * wrapSpan + t * cloud.speedFracPerSec * w) % wrapSpan
     val cx = rawX - cloudW * 0.72f
-    val cy = h * cloud.yFrac + sin(t * 0.32f + cloud.baseXFrac * 9f) * 3.dp.toPx()
+    val cy = h * cloud.yFrac + sin(t * 0.32f + cloud.baseXFrac * 9f) * cloudBobPx
 
     val aMain = (cloud.alpha * globalAlpha).coerceIn(0f, 1f)
     val aShade = (cloud.shadeAlpha * globalAlpha).coerceIn(0f, 1f)

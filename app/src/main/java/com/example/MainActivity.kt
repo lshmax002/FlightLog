@@ -238,7 +238,13 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             val settingsViewModel: SettingsViewModel = viewModel(
                 factory = viewModelFactory {
-                    initializer { SettingsViewModel(PreferencesRepository(context.applicationContext)) }
+                    initializer {
+                        val appCtx = context.applicationContext
+                        SettingsViewModel(
+                            preferencesRepository = PreferencesRepository(appCtx),
+                            entryRepository = com.example.data.FlightEntryRepository(appCtx)
+                        )
+                    }
                 }
             )
             val preferences by settingsViewModel.preferences.collectAsStateWithLifecycle()
@@ -310,6 +316,7 @@ private fun AppRoot(
     val appContext = context.applicationContext
     var isPinUnlocked by rememberSaveable { mutableStateOf(false) }
     var shieldVisible by rememberSaveable { mutableStateOf(false) }
+    var unlockTrigger by rememberSaveable { mutableIntStateOf(0) }
     var isSavingApk by remember { mutableStateOf(false) }
 
     // Registered above the PIN lock gate so ON_STOP relocking never drops the SAF document result.
@@ -323,10 +330,7 @@ private fun AppRoot(
             withContext(Dispatchers.Main) {
                 isSavingApk = false
                 val msgRes = when (result) {
-                    is ApkShareHelper.SaveResult.Saved -> {
-                        if (result.isSplit) R.string.settings_apk_saved_split
-                        else R.string.settings_apk_saved
-                    }
+                    is ApkShareHelper.SaveResult.Saved -> R.string.settings_apk_saved
                     ApkShareHelper.SaveResult.Failed -> R.string.settings_apk_save_failed
                 }
                 Toast.makeText(appContext, msgRes, Toast.LENGTH_LONG).show()
@@ -405,7 +409,10 @@ private fun AppRoot(
                             preferences = preferences,
                             settingsViewModel = settingsViewModel,
                             onShowShield = { shieldVisible = true },
-                            onPinConfigured = { isPinUnlocked = true },
+                            onPinConfigured = {
+                                isPinUnlocked = true
+                                unlockTrigger += 1
+                            },
                             onLockNow = {
                                 shieldVisible = false
                                 if (preferences.pinEnabled) {
@@ -413,7 +420,8 @@ private fun AppRoot(
                                 }
                             },
                             isSavingApk = isSavingApk,
-                            onSaveApk = onSaveApk
+                            onSaveApk = onSaveApk,
+                            unlockTrigger = unlockTrigger
                         )
                     } else {
                         WelcomeOnboardingScreen(
@@ -427,14 +435,22 @@ private fun AppRoot(
 
             PrivacyShieldOverlay(
                 visible = shieldVisible && !needsPin && preferences.hasCompletedOnboarding,
-                onDismiss = { shieldVisible = false }
+                onDismiss = {
+                    shieldVisible = false
+                    unlockTrigger += 1
+                }
             )
 
             if (needsPin) {
                 PinLockScreen(
                     nickname = preferences.nickname,
                     onVerify = { settingsViewModel.verifyPin(it) },
-                    onUnlocked = { isPinUnlocked = true }
+                    onVerifyWithResult = { settingsViewModel.verifyPinWithLockout(it) },
+                    getLockoutRemainingMs = { settingsViewModel.getPinLockoutRemainingMs() },
+                    onUnlocked = {
+                        isPinUnlocked = true
+                        unlockTrigger += 1
+                    }
                 )
             }
         }
@@ -449,7 +465,8 @@ private fun FlightLogShell(
     onPinConfigured: () -> Unit,
     onLockNow: () -> Unit,
     isSavingApk: Boolean,
-    onSaveApk: () -> Unit
+    onSaveApk: () -> Unit,
+    unlockTrigger: Int = 0
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -524,8 +541,8 @@ private fun FlightLogShell(
 
     // Trigger takeoff animation on every app entry / unlock
     var hasTriggeredInitialUnlock by remember { mutableStateOf(false) }
-    LaunchedEffect(preferences.loaded, needsPin, shieldVisible) {
-        if (preferences.loaded && !needsPin && !shieldVisible && !hasTriggeredInitialUnlock) {
+    LaunchedEffect(preferences.loaded) {
+        if (preferences.loaded && !hasTriggeredInitialUnlock) {
             hasTriggeredInitialUnlock = true
             showPlusOneBadge = false
             isReturnPulse = true
@@ -533,21 +550,15 @@ private fun FlightLogShell(
         }
     }
 
-    var prevNeedsPin by remember { mutableStateOf(needsPin) }
-    var prevShieldVisible by remember { mutableStateOf(shieldVisible) }
-    LaunchedEffect(needsPin, shieldVisible) {
-        val unlockedFromPin = prevNeedsPin && !needsPin
-        val unlockedFromShield = prevShieldVisible && !shieldVisible
-        prevNeedsPin = needsPin
-        prevShieldVisible = shieldVisible
-        if ((unlockedFromPin || unlockedFromShield) && preferences.loaded) {
+    LaunchedEffect(unlockTrigger) {
+        if (unlockTrigger > 0 && preferences.loaded) {
             showPlusOneBadge = false
             isReturnPulse = true
             pulseTrigger += 1
         }
     }
 
-    // Replay takeoff animation (with +1) when resuming after a home-screen widget launch or unlock return
+    // Replay takeoff animation (with +1) when resuming after a home-screen widget launch or return
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -562,7 +573,7 @@ private fun FlightLogShell(
                         isReturnPulse = false
                         pulseTrigger += 1
                     }
-                } else if (!needsPin && !shieldVisible) {
+                } else {
                     if (!latestIsTimerRunning && latestCurrentRoute == ROUTE_COUNTER) {
                         showPlusOneBadge = false
                         isReturnPulse = true
@@ -726,12 +737,13 @@ private fun FlightLogShell(
                             val toIdx = tabIndexOf(targetState.destination.route)
                             if (fromIdx >= 0 && toIdx >= 0) {
                                 val dir = if (toIdx >= fromIdx) 1 else -1
-                                slideInHorizontally(tween(290, easing = FlightMotion.EmphasizedDecelerate)) { dir * (it / 10) } +
-                                    fadeIn(tween(260, easing = FlightMotion.StandardEasing))
-                            } else {
-                                slideInHorizontally(tween(320, easing = FlightMotion.EmphasizedDecelerate)) { (it * 0.14f).toInt() } +
-                                    scaleIn(tween(320, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.97f) +
+                                slideInHorizontally(tween(320, easing = FlightMotion.EmphasizedDecelerate)) { dir * (it / 12) } +
+                                    scaleIn(tween(300, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.985f) +
                                     fadeIn(tween(240, easing = FlightMotion.StandardEasing))
+                            } else {
+                                slideInHorizontally(tween(340, easing = FlightMotion.EmphasizedDecelerate)) { (it * 0.12f).toInt() } +
+                                    scaleIn(tween(340, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.965f) +
+                                    fadeIn(tween(250, easing = FlightMotion.StandardEasing))
                             }
                         },
                         exitTransition = {
@@ -739,23 +751,24 @@ private fun FlightLogShell(
                             val toIdx = tabIndexOf(targetState.destination.route)
                             if (fromIdx >= 0 && toIdx >= 0) {
                                 val dir = if (toIdx >= fromIdx) 1 else -1
-                                slideOutHorizontally(tween(210, easing = FlightMotion.EmphasizedAccelerate)) { -dir * (it / 10) } +
-                                    fadeOut(tween(180))
+                                slideOutHorizontally(tween(220, easing = FlightMotion.EmphasizedAccelerate)) { -dir * (it / 12) } +
+                                    scaleOut(tween(220, easing = FlightMotion.StandardEasing), targetScale = 0.985f) +
+                                    fadeOut(tween(170))
                             } else {
-                                slideOutHorizontally(tween(260, easing = FlightMotion.StandardEasing)) { -(it * 0.05f).toInt() } +
-                                    scaleOut(tween(260, easing = FlightMotion.StandardEasing), targetScale = 0.97f) +
-                                    fadeOut(tween(190))
+                                slideOutHorizontally(tween(260, easing = FlightMotion.StandardEasing)) { -(it * 0.06f).toInt() } +
+                                    scaleOut(tween(260, easing = FlightMotion.StandardEasing), targetScale = 0.965f) +
+                                    fadeOut(tween(180))
                             }
                         },
                         popEnterTransition = {
-                            slideInHorizontally(tween(300, easing = FlightMotion.EmphasizedDecelerate)) { -(it * 0.05f).toInt() } +
-                                scaleIn(tween(300, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.97f) +
-                                fadeIn(tween(240))
+                            slideInHorizontally(tween(320, easing = FlightMotion.EmphasizedDecelerate)) { -(it * 0.06f).toInt() } +
+                                scaleIn(tween(320, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.965f) +
+                                fadeIn(tween(240, easing = FlightMotion.StandardEasing))
                         },
                         popExitTransition = {
-                            slideOutHorizontally(tween(240, easing = FlightMotion.EmphasizedAccelerate)) { (it * 0.14f).toInt() } +
-                                scaleOut(tween(240, easing = FlightMotion.EmphasizedAccelerate), targetScale = 0.97f) +
-                                fadeOut(tween(190))
+                            slideOutHorizontally(tween(240, easing = FlightMotion.EmphasizedAccelerate)) { (it * 0.12f).toInt() } +
+                                scaleOut(tween(240, easing = FlightMotion.EmphasizedAccelerate), targetScale = 0.965f) +
+                                fadeOut(tween(180))
                         }
                     ) {
                         composable(ROUTE_COUNTER) {
@@ -946,9 +959,24 @@ private fun FlightLogShell(
                                 onWidgetHideNumbersChange = { settingsViewModel.setWidgetHideNumbers(it) },
                                 onVerifyPin = { settingsViewModel.verifyPin(it) },
                                 onSavePin = { pin ->
-                                    settingsViewModel.savePin(pin)
-                                    onPinConfigured()
-                                    showToast(context.getString(R.string.settings_pin_saved))
+                                    val wasEnabled = preferences.pinEnabled
+                                    val rotationResult = settingsViewModel.savePinAndRotate(pin)
+                                    rotationResult.fold(
+                                        onSuccess = { rotatedCount ->
+                                            onPinConfigured()
+                                            val msg = if (wasEnabled) {
+                                                context.getString(R.string.settings_pin_rotated_fmt, rotatedCount)
+                                            } else {
+                                                context.getString(R.string.settings_pin_saved)
+                                            }
+                                            showToast(msg)
+                                            true
+                                        },
+                                        onFailure = {
+                                            showToast(context.getString(R.string.settings_pin_rotate_failed))
+                                            false
+                                        }
+                                    )
                                 },
                                 onDisablePin = {
                                     settingsViewModel.disablePin()

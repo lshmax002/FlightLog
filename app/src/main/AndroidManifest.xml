@@ -73,8 +73,6 @@
             android:label="@string/widget_label_2x1">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="${applicationId}.action.WIDGET_PLUS_ONE" />
-                <action android:name="${applicationId}.action.WIDGET_PINNED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -88,9 +86,6 @@
             android:label="@string/widget_label_4x1">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="${applicationId}.action.WIDGET_PLUS_ONE" />
-                <action android:name="${applicationId}.action.WIDGET_PINNED" />
-                <action android:name="${applicationId}.action.WIDGET_TICK" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -104,8 +99,6 @@
             android:label="@string/widget_label_2x2">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="${applicationId}.action.WIDGET_PLUS_ONE" />
-                <action android:name="${applicationId}.action.WIDGET_PINNED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -119,8 +112,6 @@
             android:label="@string/widget_label_4x2">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="${applicationId}.action.WIDGET_PLUS_ONE" />
-                <action android:name="${applicationId}.action.WIDGET_PINNED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

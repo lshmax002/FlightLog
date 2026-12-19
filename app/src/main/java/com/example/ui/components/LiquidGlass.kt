@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.os.Build
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -14,12 +15,14 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -35,6 +38,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -53,6 +57,7 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 import kotlin.math.min
+import kotlinx.coroutines.launch
 
 /**
  * Current captured backdrop layer provided by the active container (e.g. live starry night /
@@ -397,6 +402,13 @@ fun Modifier.liquidGlass(
         } else {
             Modifier
         }
+        val fallbackRimBrush = remember(topRimColor, midRimColor, bottomRimColor) {
+            Brush.linearGradient(
+                0.0f to topRimColor,
+                0.46f to midRimColor,
+                1.0f to bottomRimColor
+            )
+        }
         this
             .then(shadowMod)
             .clip(shape)
@@ -413,11 +425,7 @@ fun Modifier.liquidGlass(
             }
             .border(
                 width = resolvedStroke,
-                brush = Brush.linearGradient(
-                    0.0f to topRimColor,
-                    0.46f to midRimColor,
-                    1.0f to bottomRimColor
-                ),
+                brush = fallbackRimBrush,
                 shape = shape
             )
     }
@@ -444,18 +452,31 @@ fun LiquidGlassButton(
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     val effectiveContentColor = if (enabled) contentColor else contentColor.copy(alpha = 0.45f)
     val isPressed by interactionSource.collectIsPressedAsState()
+    val tapPulse = remember { Animatable(0f) }
     val pressOverlayAlphaState = animateFloatAsState(
         targetValue = if (isPressed && enabled) 1f else 0f,
         animationSpec = tween(durationMillis = if (isPressed) 80 else 170),
         label = "glass_button_press_overlay"
     )
     val pressTintColor = if (rippleColor != Color.Unspecified) rippleColor else effectiveContentColor
+    val buttonRipple = remember(pressTintColor) { ripple(bounded = true, color = pressTintColor.copy(alpha = 0.22f)) }
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .pressScale(interactionSource, pressedScale = if (enabled) pressedScale else 1f)
+            .graphicsLayer {
+                if (enabled) {
+                    val strength = maxOf(pressOverlayAlphaState.value, tapPulse.value).coerceIn(0f, 1f)
+                    val s = 1f - (1f - pressedScale) * strength
+                    scaleX = s
+                    scaleY = s
+                } else {
+                    scaleX = 1f
+                    scaleY = 1f
+                }
+            }
             .liquidGlass(
                 shape = shape,
                 tier = tier,
@@ -466,7 +487,7 @@ fun LiquidGlassButton(
             .clip(shape)
             .drawWithContent {
                 drawContent()
-                val alpha = pressOverlayAlphaState.value
+                val alpha = maxOf(pressOverlayAlphaState.value, tapPulse.value).coerceIn(0f, 1f)
                 if (alpha > 0.005f) {
                     drawRect(color = pressTintColor.copy(alpha = 0.18f * alpha))
                 }
@@ -475,8 +496,17 @@ fun LiquidGlassButton(
                 enabled = enabled,
                 role = Role.Button,
                 interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
+                indication = buttonRipple,
+                onClick = {
+                    scope.launch {
+                        tapPulse.snapTo(1f)
+                        tapPulse.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = 220, easing = FlightMotion.EmphasizedDecelerate)
+                        )
+                    }
+                    onClick()
+                }
             ),
         contentAlignment = contentAlignment
     ) {

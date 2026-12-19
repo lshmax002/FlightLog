@@ -20,12 +20,18 @@ import android.widget.RemoteViews
 import com.example.BuildConfig
 import com.example.MainActivity
 import com.example.R
+import com.example.data.CryptoManager
 import com.example.data.FlightEntryRepository
 import com.example.data.PreferencesRepository
+import org.json.JSONArray
+import org.json.JSONObject
 import com.example.domain.DateTimeUtils
 import com.example.model.FlightEntry
+import android.util.Base64
 import com.example.util.OemCompat
 import com.example.util.OemFamily
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -46,6 +52,7 @@ const val ACTION_WIDGET_PLUS_ONE = "${BuildConfig.APPLICATION_ID}.action.WIDGET_
 const val ACTION_WIDGET_PINNED = "${BuildConfig.APPLICATION_ID}.action.WIDGET_PINNED"
 const val ACTION_WIDGET_TICK = "${BuildConfig.APPLICATION_ID}.action.WIDGET_TICK"
 const val ACTION_WIDGET_PAUSE_TOGGLE = "${BuildConfig.APPLICATION_ID}.action.WIDGET_PAUSE_TOGGLE"
+private const val EXTRA_WIDGET_TOKEN = "${BuildConfig.APPLICATION_ID}.extra.WIDGET_TOKEN"
 
 enum class PinRequestResult {
     REQUESTED,
@@ -149,18 +156,28 @@ object FlightWidgetUpdater {
 
     private const val KEY_VALID = "valid"
     private const val KEY_LAYOUT_VER = "layout_ver"
+    private const val KEY_HIDE = "hide"
+    private const val KEY_SNAPSHOT_SEALED_V3 = "snapshot_sealed_v3"
+    private const val WIDGET_SNAPSHOT_AAD = "widget:snapshot"
+    // Legacy plaintext keys (read once for migration, then scrubbed on save)
     private const val KEY_DAY_KEY = "day_key"
     private const val KEY_WEEK_START = "week_start"
     private const val KEY_TODAY = "today"
     private const val KEY_WEEK = "week"
     private const val KEY_LAST = "last"
     private const val KEY_BARS = "bars"
-    private const val KEY_HIDE = "hide"
     private const val KEY_TIMER_RUNNING = "timer_running"
     private const val KEY_TIMER_PAUSED = "timer_paused"
     private const val KEY_TIMER_START_ELAPSED = "timer_start_elapsed"
     private const val KEY_TIMER_ACCUMULATED_MS = "timer_accumulated_ms"
     private const val KEY_TIMER_BOOT_COUNT = "timer_boot_count"
+    @Volatile
+    private var cachedCurrentBootCount: Int = Int.MIN_VALUE
+
+    @Volatile
+    private var cachedActionToken: String? = null
+
+    private const val KEY_WIDGET_ACTION_TOKEN = "widget_action_token"
     private const val KEY_WIDGET_TAKEOFF_SEQ = "widget_takeoff_seq"
 
     private class WidgetSnapshot(
@@ -206,9 +223,44 @@ object FlightWidgetUpdater {
                 .also { snapshotPrefs = it }
         }
 
-    private fun currentBootCount(appContext: Context): Int = runCatching {
-        Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
-    }.getOrDefault(-1)
+    private fun currentBootCount(appContext: Context): Int {
+        val cached = cachedCurrentBootCount
+        if (cached != Int.MIN_VALUE) return cached
+        val resolved = runCatching {
+            Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        }.getOrDefault(-1)
+        cachedCurrentBootCount = resolved
+        return resolved
+    }
+
+    internal fun getOrCreateActionToken(context: Context): String {
+        cachedActionToken?.let { return it }
+        val appContext = context.applicationContext
+        synchronized(snapshotLock) {
+            cachedActionToken?.let { return it }
+            val sp = getSnapshotPrefs(appContext)
+            val existing = sp.getString(KEY_WIDGET_ACTION_TOKEN, null)?.takeIf { it.length >= 32 }
+            if (existing != null) {
+                cachedActionToken = existing
+                return existing
+            }
+            val raw = ByteArray(32)
+            SecureRandom().nextBytes(raw)
+            val generated = Base64.encodeToString(raw, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+            sp.edit().putString(KEY_WIDGET_ACTION_TOKEN, generated).commit()
+            cachedActionToken = generated
+            return generated
+        }
+    }
+
+    internal fun isValidActionToken(context: Context, intent: Intent): Boolean {
+        val provided = intent.getStringExtra(EXTRA_WIDGET_TOKEN) ?: return false
+        val expected = getOrCreateActionToken(context)
+        return MessageDigest.isEqual(
+            provided.toByteArray(Charsets.UTF_8),
+            expected.toByteArray(Charsets.UTF_8)
+        )
+    }
 
     private fun ensureTimerStateLoaded(appContext: Context) {
         if (timerStateLoaded) return
@@ -305,10 +357,18 @@ object FlightWidgetUpdater {
         return cachedTimerPaused
     }
 
-    fun handlePauseToggle(context: Context, pendingResult: BroadcastReceiver.PendingResult) {
+    fun handlePauseToggle(
+        context: Context,
+        size: WidgetSize,
+        appWidgetId: Int,
+        pendingResult: BroadcastReceiver.PendingResult
+    ) {
+        val appContext = context.applicationContext
         scope.launch {
             try {
-                toggleTimerPause(context)
+                val manager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull() ?: return@launch
+                if (!isValidWidgetId(appContext, manager, size, appWidgetId)) return@launch
+                toggleTimerPause(appContext)
             } finally {
                 runCatching { pendingResult.finish() }
             }
@@ -382,9 +442,58 @@ object FlightWidgetUpdater {
         }
     }
 
+    /**
+     * Re-encrypts the double-encrypted widget snapshot after the Layer 1 key commits during PIN rotation.
+     * Safe against concurrent snapshot writes: if already encrypted with [newKey], leaves it intact.
+     */
+    internal fun reencryptSnapshotForRotation(context: Context, oldKey: ByteArray?, newKey: ByteArray) {
+        val appContext = context.applicationContext
+        synchronized(snapshotLock) {
+            val sp = getSnapshotPrefs(appContext)
+            val sealed = sp.getString(KEY_SNAPSHOT_SEALED_V3, null)
+            val plainJson = when {
+                !sealed.isNullOrBlank() -> {
+                    // If a concurrent write already sealed with newKey after commit, nothing to do.
+                    if (CryptoManager.decryptWithKey(appContext, newKey, sealed, WIDGET_SNAPSHOT_AAD) != null) {
+                        return
+                    }
+                    CryptoManager.decryptWithKey(appContext, oldKey, sealed, WIDGET_SNAPSHOT_AAD)
+                }
+                else -> {
+                    val legacy = loadLegacyPlaintextSnapshot(sp) ?: return
+                    encodeSnapshotJson(legacy)
+                }
+            } ?: return
+            val reencrypted = CryptoManager.encryptWithKey(appContext, newKey, plainJson, WIDGET_SNAPSHOT_AAD)
+            sp.edit()
+                .putString(KEY_SNAPSHOT_SEALED_V3, reencrypted)
+                .remove(KEY_DAY_KEY)
+                .remove(KEY_WEEK_START)
+                .remove(KEY_TODAY)
+                .remove(KEY_WEEK)
+                .remove(KEY_LAST)
+                .remove(KEY_BARS)
+                .commit()
+        }
+    }
+
     private fun loadSnapshotLocked(appContext: Context): WidgetSnapshot? {
         memSnapshot?.let { return it }
         val sp = getSnapshotPrefs(appContext)
+        if (!sp.getBoolean(KEY_VALID, false)) return null
+        val sealed = sp.getString(KEY_SNAPSHOT_SEALED_V3, null)
+        if (!sealed.isNullOrBlank()) {
+            val plain = runCatching { CryptoManager.decrypt(appContext, sealed, WIDGET_SNAPSHOT_AAD) }.getOrNull()
+            if (plain != null) {
+                val layoutVer = sp.getInt(KEY_LAYOUT_VER, 0)
+                val hide = sp.getBoolean(KEY_HIDE, false)
+                return decodeSnapshotJson(plain, layoutVer, hide)?.also { memSnapshot = it }
+            }
+        }
+        return loadLegacyPlaintextSnapshot(sp)?.also { memSnapshot = it }
+    }
+
+    private fun loadLegacyPlaintextSnapshot(sp: SharedPreferences): WidgetSnapshot? {
         if (!sp.getBoolean(KEY_VALID, false)) return null
         val layoutVer = sp.getInt(KEY_LAYOUT_VER, 0)
         val dayKey = sp.getString(KEY_DAY_KEY, null) ?: return null
@@ -410,34 +519,72 @@ object FlightWidgetUpdater {
             lastOccurredAtMillis = if (hide || lastRaw < 0L) null else lastRaw,
             sevenDayCounts = bars,
             hideNumbers = hide
-        ).also { memSnapshot = it }
+        )
     }
+
+    private fun encodeSnapshotJson(snapshot: WidgetSnapshot): String {
+        val scrubbed = snapshot.hideNumbers
+        val barsArr = JSONArray()
+        for (i in 0 until 7) {
+            barsArr.put(if (scrubbed) 0 else snapshot.sevenDayCounts[i].coerceAtLeast(0))
+        }
+        return JSONObject().apply {
+            put("dayKey", snapshot.dayKey)
+            put("weekStartMillis", snapshot.weekStartMillis)
+            put("todayCount", if (scrubbed) 0 else snapshot.todayCount.coerceAtLeast(0))
+            put("weekCount", if (scrubbed) 0 else snapshot.weekCount.coerceAtLeast(0))
+            put("lastOccurredAtMillis", if (scrubbed) -1L else (snapshot.lastOccurredAtMillis ?: -1L))
+            put("bars", barsArr)
+        }.toString()
+    }
+
+    private fun decodeSnapshotJson(raw: String, layoutVer: Int, hide: Boolean): WidgetSnapshot? =
+        runCatching {
+            val json = JSONObject(raw)
+            val dayKey = json.getString("dayKey")
+            val weekStart = json.optLong("weekStartMillis", 0L)
+            val lastRaw = json.optLong("lastOccurredAtMillis", -1L)
+            val bars = IntArray(7)
+            if (!hide) {
+                val arr = json.optJSONArray("bars")
+                if (arr != null) {
+                    for (i in 0 until minOf(7, arr.length())) {
+                        bars[i] = arr.optInt(i, 0).coerceAtLeast(0)
+                    }
+                }
+            }
+            WidgetSnapshot(
+                layoutVersion = layoutVer,
+                dayKey = dayKey,
+                weekStartMillis = weekStart,
+                todayCount = if (hide) 0 else json.optInt("todayCount", 0).coerceAtLeast(0),
+                weekCount = if (hide) 0 else json.optInt("weekCount", 0).coerceAtLeast(0),
+                lastOccurredAtMillis = if (hide || lastRaw < 0L) null else lastRaw,
+                sevenDayCounts = bars,
+                hideNumbers = hide
+            )
+        }.getOrNull()
 
     private fun saveSnapshotLocked(appContext: Context, snapshot: WidgetSnapshot) {
         memSnapshot = snapshot
+        val sealed = runCatching {
+            CryptoManager.encrypt(appContext, encodeSnapshotJson(snapshot), WIDGET_SNAPSHOT_AAD)
+        }.getOrNull()
         val editor = getSnapshotPrefs(appContext).edit()
-            .putBoolean(KEY_VALID, true)
+            .putBoolean(KEY_VALID, sealed != null)
             .putInt(KEY_LAYOUT_VER, snapshot.layoutVersion)
-            .putString(KEY_DAY_KEY, snapshot.dayKey)
-            .putLong(KEY_WEEK_START, snapshot.weekStartMillis)
             .putBoolean(KEY_HIDE, snapshot.hideNumbers)
-        if (snapshot.hideNumbers) {
-            // Scrub numeric counts from disk whenever privacy masking is enabled
-            editor.putInt(KEY_TODAY, 0)
-                .putInt(KEY_WEEK, 0)
-                .putLong(KEY_LAST, -1L)
-                .putString(KEY_BARS, "0,0,0,0,0,0,0")
+            // Always scrub plaintext snapshot fields from disk.
+            .remove(KEY_DAY_KEY)
+            .remove(KEY_WEEK_START)
+            .remove(KEY_TODAY)
+            .remove(KEY_WEEK)
+            .remove(KEY_LAST)
+            .remove(KEY_BARS)
+        if (sealed != null) {
+            editor.putString(KEY_SNAPSHOT_SEALED_V3, sealed)
         } else {
-            val barsCsv = buildString(16) {
-                for (i in 0 until 7) {
-                    if (i > 0) append(',')
-                    append(snapshot.sevenDayCounts[i])
-                }
-            }
-            editor.putInt(KEY_TODAY, snapshot.todayCount)
-                .putInt(KEY_WEEK, snapshot.weekCount)
-                .putLong(KEY_LAST, snapshot.lastOccurredAtMillis ?: -1L)
-                .putString(KEY_BARS, barsCsv)
+            editor.remove(KEY_SNAPSHOT_SEALED_V3)
         }
         editor.apply()
     }
@@ -602,10 +749,13 @@ object FlightWidgetUpdater {
 
                 val activeStartElapsed = getActiveStopwatchStartElapsed(appContext)
                 if (activeStartElapsed != null) {
-                    val accumulated = getTimerAccumulatedElapsed(appContext)
-                    val nowElapsed = SystemClock.elapsedRealtime()
-                    val totalMillis = (nowElapsed - activeStartElapsed + accumulated).coerceAtLeast(1_000L)
-                    val totalMinutes = ((totalMillis + 30_000L) / 60_000L).toInt().coerceAtLeast(0)
+                    val maxElapsedMs = com.example.model.EntryConstraints.MAX_DURATION_MINUTES.toLong() * 60_000L
+                    val totalMillis = getTimerAccumulatedElapsed(appContext).coerceIn(1_000L, maxElapsedMs)
+                    val totalMinutes = ((totalMillis + 30_000L) / 60_000L).toInt()
+                        .coerceIn(
+                            com.example.model.EntryConstraints.MIN_DURATION_MINUTES,
+                            com.example.model.EntryConstraints.MAX_DURATION_MINUTES
+                        )
 
                     setTimerRunning(appContext, false)
 
@@ -622,12 +772,11 @@ object FlightWidgetUpdater {
                         note = null
                     )
                     writeMutex.withLock {
-                        getEntryRepo(appContext).addEntry(draft, refreshWidgets = false)
+                        getEntryRepo(appContext).addDetailed(draft, refreshWidgets = false)
                     }
 
                     bumpWidgetTakeoffSeq(appContext)
                     refreshAllNowLocked(appContext, forceFull = true)
-                    runCatching { pendingResult.finish() }
                     return@launch
                 }
 
@@ -947,6 +1096,7 @@ object FlightWidgetUpdater {
         val intent = Intent(ACTION_WIDGET_TICK).apply {
             component = ComponentName(appContext, FlightWidget4x1Provider::class.java)
             setPackage(appContext.packageName)
+            putExtra(EXTRA_WIDGET_TOKEN, getOrCreateActionToken(appContext))
         }
         return PendingIntent.getBroadcast(
             appContext,
@@ -1099,6 +1249,7 @@ object FlightWidgetUpdater {
         val callbackIntent = Intent(ACTION_WIDGET_PINNED).apply {
             component = ComponentName(appContext, size.providerClass)
             setPackage(appContext.packageName)
+            putExtra(EXTRA_WIDGET_TOKEN, getOrCreateActionToken(appContext))
         }
         val successCallback = PendingIntent.getBroadcast(
             appContext,
@@ -1398,11 +1549,13 @@ object FlightWidgetUpdater {
         views.setViewVisibility(R.id.widget_blocked_overlay, View.GONE)
 
         // Click on +1 button -> high-priority foreground broadcast to this provider
+        val actionToken = getOrCreateActionToken(context)
         val plusIntent = Intent(ACTION_WIDGET_PLUS_ONE).apply {
             component = ComponentName(context, size.providerClass)
             setPackage(context.packageName)
             addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(EXTRA_WIDGET_TOKEN, actionToken)
         }
         val plusPending = PendingIntent.getBroadcast(
             context,
@@ -1440,6 +1593,7 @@ object FlightWidgetUpdater {
             setPackage(context.packageName)
             addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(EXTRA_WIDGET_TOKEN, actionToken)
         }
         val pausePending = PendingIntent.getBroadcast(
             context,
@@ -1485,20 +1639,29 @@ abstract class BaseFlightWidgetProvider(
         super.onReceive(context, intent)
         when (intent.action) {
             ACTION_WIDGET_PINNED -> {
+                if (!FlightWidgetUpdater.isValidActionToken(context, intent)) return
                 FlightWidgetUpdater.onWidgetPinned(size)
                 return
             }
             ACTION_WIDGET_TICK -> {
+                if (!FlightWidgetUpdater.isValidActionToken(context, intent)) return
                 val pendingResult = goAsync()
                 FlightWidgetUpdater.handleSilentTick(context, pendingResult)
                 return
             }
             ACTION_WIDGET_PAUSE_TOGGLE -> {
+                if (!FlightWidgetUpdater.isValidActionToken(context, intent)) return
+                val appWidgetId = intent.getIntExtra(
+                    AppWidgetManager.EXTRA_APPWIDGET_ID,
+                    AppWidgetManager.INVALID_APPWIDGET_ID
+                )
+                if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
                 val pendingResult = goAsync()
-                FlightWidgetUpdater.handlePauseToggle(context, pendingResult)
+                FlightWidgetUpdater.handlePauseToggle(context, size, appWidgetId, pendingResult)
                 return
             }
             ACTION_WIDGET_PLUS_ONE -> {
+                if (!FlightWidgetUpdater.isValidActionToken(context, intent)) return
                 val appWidgetId = intent.getIntExtra(
                     AppWidgetManager.EXTRA_APPWIDGET_ID,
                     AppWidgetManager.INVALID_APPWIDGET_ID

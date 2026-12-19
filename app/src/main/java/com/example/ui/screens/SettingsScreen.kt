@@ -235,7 +235,7 @@ fun SettingsScreen(
     onWidgetHideNumbersChange: (Boolean) -> Unit,
     onKeepStartFixedChange: (Boolean) -> Unit,
     onVerifyPin: suspend (String) -> Boolean,
-    onSavePin: (String) -> Unit,
+    onSavePin: suspend (String) -> Boolean,
     onDisablePin: () -> Unit,
     onLockNow: () -> Unit,
     onEnableShieldNow: () -> Unit,
@@ -256,7 +256,14 @@ fun SettingsScreen(
     val currentContext by rememberUpdatedState(context)
     var isSharingApk by remember { mutableStateOf(false) }
 
-    val securityProfile by produceState<CryptoSecurityProfile?>(initialValue = null, context) {
+    var securityRefreshTick by remember { mutableIntStateOf(0) }
+    val securityProfile by produceState<CryptoSecurityProfile?>(
+        initialValue = null,
+        context,
+        preferences.pinEnabled,
+        preferences.pinSalt,
+        securityRefreshTick
+    ) {
         value = withContext(Dispatchers.IO) {
             runCatching { CryptoManager.securityProfile(context) }.getOrNull()
         }
@@ -355,23 +362,43 @@ fun SettingsScreen(
                 if (securityProfile?.isStrongBoxBacked == true) R.string.settings_security_tier_strongbox
                 else R.string.settings_security_tier_tee
             )
-            val allBadges = remember(securityProfile) {
-                buildList {
-                    val prof = securityProfile
-                    if (prof != null) {
-                        add(
+            val cipherLabel = stringResource(
+                if (securityProfile?.usesChaCha20 == true) R.string.settings_security_cipher_chacha
+                else R.string.settings_security_cipher_aes
+            )
+            val badgeTexts = buildList {
+                val prof = securityProfile
+                if (prof != null) {
+                    add(
+                        stringResource(
+                            if (prof.usesChaCha20) R.string.settings_badge_chacha20_only
+                            else R.string.settings_badge_aes_fallback
+                        )
+                    )
+                    add(stringResource(R.string.settings_badge_layer2_aes))
+                    add(
+                        if (prof.isPinKeyDerived) {
+                            if (prof.keyGeneration > 0) {
+                                stringResource(R.string.settings_badge_pin_derived_key_gen, prof.keyGeneration)
+                            } else {
+                                stringResource(R.string.settings_badge_pin_derived_key)
+                            }
+                        } else {
+                            stringResource(R.string.settings_badge_pin_key_pending)
+                        }
+                    )
+                    add(stringResource(R.string.settings_badge_no_universal_key))
+                    add(stringResource(R.string.settings_badge_key_rotation))
+                    add(
+                        stringResource(
                             if (prof.isStrongBoxBacked) R.string.settings_badge_strongbox
                             else R.string.settings_badge_tee
                         )
-                        add(
-                            if (prof.usesChaChaCascade) R.string.settings_badge_chacha_aes
-                            else R.string.settings_badge_dual_aes
-                        )
-                    }
-                    add(R.string.settings_badge_padding)
-                    add(R.string.settings_badge_pin_kdf)
-                    addAll(SECURITY_BADGES)
+                    )
                 }
+                add(stringResource(R.string.settings_badge_pin_kdf))
+                add(stringResource(R.string.settings_badge_padding))
+                SECURITY_BADGES.forEach { add(stringResource(it)) }
             }
             SettingsSection(title = stringResource(R.string.settings_security_section)) {
                 AvionicsCard(
@@ -423,7 +450,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = stringResource(R.string.settings_security_sub_fmt, tierLabel),
+                                    text = stringResource(R.string.settings_security_sub_fmt, cipherLabel, tierLabel),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -434,7 +461,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            allBadges.forEach { badgeRes ->
+                            badgeTexts.forEach { badgeText ->
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
@@ -452,7 +479,7 @@ fun SettingsScreen(
                                             tint = shieldSecondary
                                         )
                                         Text(
-                                            text = stringResource(badgeRes),
+                                            text = badgeText,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
@@ -834,8 +861,6 @@ fun SettingsScreen(
                                                     )
                                                     if (!launched) {
                                                         currentOnShowMessage(appContext.getString(R.string.settings_apk_share_failed))
-                                                    } else if (prepared.isSplit) {
-                                                        currentOnShowMessage(appContext.getString(R.string.settings_apk_share_split_hint))
                                                     }
                                                 }
                                                 ApkShareHelper.PreparedShare.Failed -> {
@@ -1017,11 +1042,16 @@ fun SettingsScreen(
             onVerifyCurrent = onVerifyPin,
             onDismiss = { pinDialogMode = null },
             onPinSaved = { pin ->
-                onSavePin(pin)
-                pinDialogMode = null
+                val ok = onSavePin(pin)
+                if (ok) {
+                    securityRefreshTick += 1
+                    pinDialogMode = null
+                }
+                ok
             },
             onPinDisabled = {
                 onDisablePin()
+                securityRefreshTick += 1
                 pinDialogMode = null
             }
         )
@@ -1591,7 +1621,7 @@ private fun PinManageDialog(
     mode: PinDialogMode,
     onVerifyCurrent: suspend (String) -> Boolean,
     onDismiss: () -> Unit,
-    onPinSaved: (String) -> Unit,
+    onPinSaved: suspend (String) -> Boolean,
     onPinDisabled: () -> Unit
 ) {
     val view = LocalView.current
@@ -1644,10 +1674,18 @@ private fun PinManageDialog(
         PinManageStep.ENTER_NEW -> R.string.settings_pin_set_title
         PinManageStep.CONFIRM_NEW -> R.string.settings_pin_confirm_title
     }
-    val subtitleRes = when (step) {
-        PinManageStep.VERIFY_CURRENT -> R.string.settings_pin_verify_subtitle
-        PinManageStep.ENTER_NEW -> R.string.settings_pin_set_subtitle
-        PinManageStep.CONFIRM_NEW -> R.string.settings_pin_confirm_subtitle
+    val rotateFailedMsg = stringResource(R.string.settings_pin_rotate_failed)
+    val rotatingMsg = stringResource(R.string.settings_pin_rotating)
+    val subtitleText = if (isVerifying && step == PinManageStep.CONFIRM_NEW) {
+        rotatingMsg
+    } else {
+        stringResource(
+            when (step) {
+                PinManageStep.VERIFY_CURRENT -> R.string.settings_pin_verify_subtitle
+                PinManageStep.ENTER_NEW -> R.string.settings_pin_set_subtitle
+                PinManageStep.CONFIRM_NEW -> R.string.settings_pin_confirm_subtitle
+            }
+        )
     }
 
     fun triggerReject(message: String, resetToEnterNew: Boolean = false) {
@@ -1693,7 +1731,7 @@ private fun PinManageDialog(
             ) {
                 PinPadContent(
                     title = stringResource(titleRes),
-                    subtitle = stringResource(subtitleRes),
+                    subtitle = subtitleText,
                     errorText = errorText,
                     resetKey = resetKey,
                     errorShakeKey = errorShakeKey,
@@ -1738,12 +1776,17 @@ private fun PinManageDialog(
                             }
                             PinManageStep.CONFIRM_NEW -> {
                                 if (firstPin == entered) {
-                                    isSuccess = true
+                                    isVerifying = true
                                     errorText = null
-                                    view.performConfirmHaptic()
                                     scope.launch {
-                                        delay(280L)
-                                        onPinSaved(entered)
+                                        val ok = runCatching { onPinSaved(entered) }.getOrDefault(false)
+                                        isVerifying = false
+                                        if (ok) {
+                                            isSuccess = true
+                                            view.performConfirmHaptic()
+                                        } else {
+                                            triggerReject(rotateFailedMsg, resetToEnterNew = true)
+                                        }
                                     }
                                 } else {
                                     triggerReject(mismatchMsg, resetToEnterNew = true)

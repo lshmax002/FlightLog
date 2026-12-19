@@ -2,7 +2,10 @@ package com.example.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.FlightEntryRepository
+import com.example.data.PinVerifyResult
 import com.example.data.PreferencesRepository
+import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
 import com.example.model.ThemeMode
 import com.example.model.UserPreferences
@@ -12,7 +15,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class SettingsViewModel(
-    private val preferencesRepository: PreferencesRepository
+    private val preferencesRepository: PreferencesRepository,
+    private val entryRepository: FlightEntryRepository? = null
 ) : ViewModel() {
 
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferencesFlow
@@ -21,6 +25,12 @@ class SettingsViewModel(
             started = SharingStarted.Eagerly,
             initialValue = UserPreferences()
         )
+
+    init {
+        viewModelScope.launch {
+            runCatching { preferencesRepository.migrateLegacyPlaintextIfNeeded() }
+        }
+    }
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { preferencesRepository.setThemeMode(mode) }
@@ -44,11 +54,33 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesRepository.setWidgetHideNumbers(hide) }
     }
 
-    fun savePin(pin: String) {
-        if (pin.length != EntryConstraints.PIN_LENGTH || !pin.all { it.isDigit() }) return
-        viewModelScope.launch { preferencesRepository.setPin(pin) }
+    /**
+     * Atomically derives a new Layer 1 key from [pin], decrypts all data using the prior key,
+     * re-encrypts everything under the new key (keeping Layer 2 double encryption), retires and
+     * zero-wipes the old key, and updates the lock verifier metadata.
+     */
+    suspend fun savePinAndRotate(pin: String): Result<Int> {
+        if (pin.length != EntryConstraints.PIN_LENGTH || !pin.all { it.isDigit() }) {
+            return Result.failure(IllegalArgumentException("PIN must be 6 digits"))
+        }
+        val repo = entryRepository
+        return if (repo != null) {
+            repo.rotateAllDataToNewPin(pin, preferencesRepository)
+        } else {
+            preferencesRepository.setPinMetadata(pin)
+            Result.success(0)
+        }
     }
 
+    fun savePin(pin: String) {
+        if (pin.length != EntryConstraints.PIN_LENGTH || !pin.all { it.isDigit() }) return
+        viewModelScope.launch { savePinAndRotate(pin) }
+    }
+
+    /**
+     * Disables the lock-screen PIN gate without modifying the encryption vault so the user's
+     * first/active PIN-derived Layer 1 key continues protecting all local data.
+     */
     fun disablePin() {
         viewModelScope.launch { preferencesRepository.disablePin() }
     }
@@ -57,20 +89,33 @@ class SettingsViewModel(
         return preferencesRepository.verifyAndMigratePin(pin)
     }
 
+    suspend fun verifyPinWithLockout(pin: String): PinVerifyResult {
+        return preferencesRepository.verifyPinWithLockout(pin)
+    }
+
+    suspend fun getPinLockoutRemainingMs(): Long {
+        return preferencesRepository.getPinLockoutRemainingMs()
+    }
+
     fun setNickname(nickname: String) {
         viewModelScope.launch { preferencesRepository.setNickname(nickname) }
     }
 
-    fun completeOnboarding(nickname: String, group: com.example.model.DurationReferenceGroup, pin: String) {
+    fun completeOnboarding(nickname: String, group: DurationReferenceGroup, pin: String) {
         viewModelScope.launch {
-            preferencesRepository.completeOnboarding(nickname, group)
             if (pin.length == EntryConstraints.PIN_LENGTH && pin.all { it.isDigit() }) {
-                preferencesRepository.setPin(pin)
+                val repo = entryRepository
+                if (repo != null) {
+                    repo.rotateAllDataToNewPin(pin, preferencesRepository)
+                } else {
+                    preferencesRepository.setPinMetadata(pin)
+                }
             }
+            preferencesRepository.completeOnboarding(nickname, group)
         }
     }
 
-    fun setReferenceGroup(group: com.example.model.DurationReferenceGroup) {
+    fun setReferenceGroup(group: DurationReferenceGroup) {
         viewModelScope.launch { preferencesRepository.setReferenceGroup(group) }
     }
 

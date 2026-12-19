@@ -130,8 +130,10 @@ fun FrequencyTrendChartCard(
     val currentOnSelectIndex by rememberUpdatedState(onSelectIndex)
 
     var lastSelectedIndex by remember(mode, buckets.firstOrNull()?.dayKey) { mutableIntStateOf(0) }
-    if (selectedIndex != null && selectedIndex in buckets.indices) {
-        lastSelectedIndex = selectedIndex
+    LaunchedEffect(selectedIndex, buckets.size) {
+        if (selectedIndex != null && selectedIndex in buckets.indices) {
+            lastSelectedIndex = selectedIndex
+        }
     }
     val cursorIndexState = animateFloatAsState(
         targetValue = (selectedIndex ?: lastSelectedIndex).coerceIn(0, (buckets.size - 1).coerceAtLeast(0)).toFloat(),
@@ -348,6 +350,11 @@ fun FrequencyTrendChartCard(
                     val revealValue = reveal.value
                     val maxDelay = 0.34f
                     val lastIdx = (buckets.size - 1).coerceAtLeast(1).toFloat()
+                    val stubTodayH = 3.dp.toPx()
+                    val stubNormalH = 2.dp.toPx()
+                    val minBarH = 4.dp.toPx()
+                    val selPad = 3.dp.toPx()
+                    val selCorner = CornerRadius((barWidth + selPad * 2f) / 2f, (barWidth + selPad * 2f) / 2f)
 
                     buckets.forEachIndexed { idx, bucket ->
                         val cx = slotWidth * (idx + 0.5f)
@@ -357,7 +364,7 @@ fun FrequencyTrendChartCard(
                         val localT = ((revealValue - delayFrac) / (1f - delayFrac).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
                         val barProgress = FlightMotion.EmphasizedDecelerate.transform(localT)
                         if (bucket.count == 0) {
-                            val stubH = if (bucket.isToday) 3.dp.toPx() else 2.dp.toPx()
+                            val stubH = if (bucket.isToday) stubTodayH else stubNormalH
                             drawRoundRect(
                                 color = (if (bucket.isToday) secondary.copy(alpha = 0.5f)
                                 else mutedBar.copy(alpha = if (bucket.isFuture) 0.25f else 0.7f)),
@@ -368,16 +375,15 @@ fun FrequencyTrendChartCard(
                             )
                         } else {
                             val ratio = (bucket.count.toFloat() / yMax.toFloat()).coerceIn(0f, 1f) * barProgress
-                            val barH = (plotHeight * ratio).coerceAtLeast(4.dp.toPx() * barProgress)
+                            val barH = (plotHeight * ratio).coerceAtLeast(minBarH * barProgress)
                             if (barH > 0.5f) {
                                 val top = plotBottom - barH
                                 if (isSelected) {
-                                    val pad = 3.dp.toPx()
                                     drawRoundRect(
                                         color = primary.copy(alpha = 0.22f * cursorAlpha),
-                                        topLeft = Offset(left - pad, top - pad),
-                                        size = Size(barWidth + pad * 2f, barH + pad),
-                                        cornerRadius = CornerRadius((barWidth + pad * 2f) / 2f, (barWidth + pad * 2f) / 2f)
+                                        topLeft = Offset(left - selPad, top - selPad),
+                                        size = Size(barWidth + selPad * 2f, barH + selPad),
+                                        cornerRadius = selCorner
                                     )
                                 }
                                 drawRoundRect(

@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -84,39 +85,129 @@ class FlightEntryRepository(context: Context) {
 
     private suspend fun upgradeLegacyEntities(items: List<Pair<FlightEntryEntity, FlightEntry>>) {
         try {
-            // Re-encrypt outside the SQLite transaction so writes never stall concurrent taps.
-            val prepared = ArrayList<Triple<String, FlightEntryEntity, FlightEntry>>(items.size)
-            for ((oldEntity, entry) in items) {
-                if (!CryptoManager.needsUpgrade(oldEntity.encryptedPayload)) continue
-                val upgraded = runCatching { encryptEntry(entry) }.getOrNull() ?: continue
-                prepared.add(Triple(oldEntity.encryptedPayload, upgraded, entry))
-            }
-            if (prepared.isEmpty()) return
-            for (chunk in prepared.chunked(SQLITE_BIND_CHUNK)) {
-                val ids = chunk.map { it.second.id }
-                val applied = ArrayList<Pair<FlightEntryEntity, FlightEntry>>(chunk.size)
-                database.withTransaction {
-                    val liveById = dao.getByIdsOnce(ids).associateBy { it.id }
-                    val toWrite = ArrayList<FlightEntryEntity>(chunk.size)
-                    for ((oldPayload, upgraded, entry) in chunk) {
-                        val live = liveById[upgraded.id]
-                        if (live != null && live.encryptedPayload == oldPayload) {
-                            toWrite.add(upgraded)
-                            applied.add(upgraded to entry)
+            CryptoKeyVault.rotationMutex.withLock {
+                // Re-encrypt outside the SQLite transaction so writes never stall concurrent taps.
+                val prepared = ArrayList<Triple<String, FlightEntryEntity, FlightEntry>>(items.size)
+                for ((oldEntity, entry) in items) {
+                    if (!CryptoManager.needsUpgrade(oldEntity.encryptedPayload)) continue
+                    val upgraded = runCatching { encryptEntry(entry) }.getOrNull() ?: continue
+                    prepared.add(Triple(oldEntity.encryptedPayload, upgraded, entry))
+                }
+                if (prepared.isEmpty()) return@withLock
+                for (chunk in prepared.chunked(SQLITE_BIND_CHUNK)) {
+                    val ids = chunk.map { it.second.id }
+                    val applied = ArrayList<Pair<FlightEntryEntity, FlightEntry>>(chunk.size)
+                    database.withTransaction {
+                        val liveById = dao.getByIdsOnce(ids).associateBy { it.id }
+                        val toWrite = ArrayList<FlightEntryEntity>(chunk.size)
+                        for ((oldPayload, upgraded, entry) in chunk) {
+                            val live = liveById[upgraded.id]
+                            if (live != null && live.encryptedPayload == oldPayload) {
+                                toWrite.add(upgraded)
+                                applied.add(upgraded to entry)
+                            }
+                        }
+                        if (toWrite.isNotEmpty()) {
+                            dao.upsertAll(toWrite)
                         }
                     }
-                    if (toWrite.isNotEmpty()) {
-                        dao.upsertAll(toWrite)
+                    for ((upgraded, entry) in applied) {
+                        decryptCache[entry.id] = CachedEntry(upgraded.encryptedPayload, entry)
                     }
-                }
-                for ((upgraded, entry) in applied) {
-                    decryptCache[entry.id] = CachedEntry(upgraded.encryptedPayload, entry)
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Deferred v1->v2 encryption upgrade failed", e)
+            Log.w(TAG, "Deferred encryption upgrade to v3 failed", e)
+        }
+    }
+
+    /**
+     * Atomically derives a brand-new Layer 1 key from the user's 6-digit [newPin],
+     * decrypts every local record, preference blob, and widget snapshot using the old key,
+     * re-encrypts everything under the new key (keeping Layer 2 double encryption intact),
+     * commits the new key, and zero-wipes the retired old key.
+     */
+    suspend fun rotateAllDataToNewPin(
+        newPin: String,
+        prefsRepo: PreferencesRepository
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        if (newPin.length != EntryConstraints.PIN_LENGTH || !newPin.all { it.isDigit() }) {
+            return@withContext Result.failure(IllegalArgumentException("PIN must be 6 digits"))
+        }
+        CryptoKeyVault.rotationMutex.withLock {
+            var rotation: PendingPinRotation? = null
+            var committed = false
+            try {
+                // Step 1: Stretch the new 6-digit PIN into a fresh 256-bit Layer 1 key off main thread.
+                val pending = CryptoKeyVault.beginPinRotation(appContext, newPin)
+                rotation = pending
+                val oldKeySnapshotCopy = pending.oldKeySnapshot?.copyOf()
+
+                // Step 2: Decrypt all Room rows with old key (or legacy v1/v2) and re-encrypt with new key.
+                val allEntities = dao.getAllOnce()
+                val rotatedEntities = ArrayList<FlightEntryEntity>(allEntities.size)
+                val cachePairs = ArrayList<Pair<FlightEntryEntity, FlightEntry>>(allEntities.size)
+                for (entity in allEntities) {
+                    val decrypted = decryptEntity(entity, pending.oldKeySnapshot)
+                    if (decrypted == null) {
+                        if (!CryptoManager.needsUpgrade(entity.encryptedPayload)) {
+                            throw IllegalStateException("Failed to decrypt existing v3 record during key rotation")
+                        }
+                        Log.w(TAG, "Skipping unreadable legacy record during PIN rotation: ${entity.id}")
+                        continue
+                    }
+                    val reencrypted = encryptEntry(decrypted, pending.newKey)
+                    rotatedEntities.add(reencrypted)
+                    cachePairs.add(reencrypted to decrypted)
+                }
+
+                // Step 3: Atomically swap all Room rows inside a single SQLite transaction.
+                if (rotatedEntities.isNotEmpty()) {
+                    database.withTransaction {
+                        for (chunk in rotatedEntities.chunked(SQLITE_BIND_CHUNK)) {
+                            dao.upsertAll(chunk)
+                        }
+                    }
+                }
+
+                // Step 4: Re-encrypt DataStore preferences blob under the new key.
+                prefsRepo.reencryptPrefsForRotation(pending.oldKeySnapshot, pending.newKey)
+
+                // Step 5: Promote the new Layer 1 key & wipe the retired old key in CryptoKeyVault.
+                // Capture newKey copy solely to finish the race-free widget snapshot migration right after.
+                val newKeyCopy = pending.newKey.copyOf()
+                try {
+                    CryptoKeyVault.commitPinRotation(appContext, pending)
+                    committed = true
+
+                    // Step 6: Re-encrypt widget snapshot (handles any snapshot written just before commit).
+                    runCatching {
+                        FlightWidgetUpdater.reencryptSnapshotForRotation(appContext, oldKeySnapshotCopy, newKeyCopy)
+                    }
+                } finally {
+                    newKeyCopy.fill(0)
+                    oldKeySnapshotCopy?.fill(0)
+                }
+
+                // Step 7: Update in-memory decrypt cache to match the new ciphertexts.
+                for ((entity, entry) in cachePairs) {
+                    decryptCache[entry.id] = CachedEntry(entity.encryptedPayload, entry)
+                }
+
+                // Step 8: Persist lock-gate verifier hash with its own independent salt.
+                prefsRepo.setPinMetadata(newPin)
+
+                Result.success(rotatedEntities.size)
+            } catch (e: CancellationException) {
+                if (!committed) rotation?.let { CryptoKeyVault.abortPinRotation(it) }
+                throw e
+            } catch (e: Exception) {
+                if (!committed) rotation?.let { CryptoKeyVault.abortPinRotation(it) }
+                Log.e(TAG, "Atomic PIN key rotation failed", e)
+                Result.failure(e)
+            }
         }
     }
 
@@ -129,8 +220,9 @@ class FlightEntryRepository(context: Context) {
                 createdAtMillis = now,
                 updatedAtMillis = now
             )
-            val entity = encryptEntry(entry)
-            dao.upsert(entity)
+            val entity = CryptoKeyVault.rotationMutex.withLock {
+                encryptEntry(entry).also { dao.upsert(it) }
+            }
             decryptCache[entry.id] = CachedEntry(entity.encryptedPayload, entry)
             if (refreshWidgets) {
                 FlightWidgetUpdater.refreshAll(appContext)
@@ -166,8 +258,9 @@ class FlightEntryRepository(context: Context) {
                     note = draft.note?.trim()?.takeIf { it.isNotEmpty() },
                     isFavorite = draft.isFavorite
                 )
-                val entity = encryptEntry(entry)
-                dao.upsert(entity)
+                val entity = CryptoKeyVault.rotationMutex.withLock {
+                    encryptEntry(entry).also { dao.upsert(it) }
+                }
                 decryptCache[entry.id] = CachedEntry(entity.encryptedPayload, entry)
                 if (refreshWidgets) {
                     FlightWidgetUpdater.refreshAll(appContext)
@@ -208,8 +301,9 @@ class FlightEntryRepository(context: Context) {
                 note = draft.note?.trim()?.takeIf { it.isNotEmpty() },
                 isFavorite = draft.isFavorite
             )
-            val entity = encryptEntry(updated)
-            dao.upsert(entity)
+            val entity = CryptoKeyVault.rotationMutex.withLock {
+                encryptEntry(updated).also { dao.upsert(it) }
+            }
             decryptCache[updated.id] = CachedEntry(entity.encryptedPayload, updated)
             if (refreshWidgets && occurredAtChanged) {
                 FlightWidgetUpdater.refreshAll(appContext)
@@ -234,8 +328,9 @@ class FlightEntryRepository(context: Context) {
                 isFavorite = nextFav,
                 updatedAtMillis = System.currentTimeMillis()
             )
-            val entity = encryptEntry(updated)
-            dao.upsert(entity)
+            val entity = CryptoKeyVault.rotationMutex.withLock {
+                encryptEntry(updated).also { dao.upsert(it) }
+            }
             decryptCache[updated.id] = CachedEntry(entity.encryptedPayload, updated)
             Result.success(nextFav)
         } catch (e: CancellationException) {
@@ -268,54 +363,55 @@ class FlightEntryRepository(context: Context) {
 
                 val now = System.currentTimeMillis()
                 val uniqueIds = ids.filter { it.isNotBlank() }.distinct()
-                val entitiesToSave = ArrayList<FlightEntryEntity>(uniqueIds.size)
-                val cachePairs = ArrayList<Pair<FlightEntryEntity, FlightEntry>>(uniqueIds.size)
-
-                for (chunk in uniqueIds.chunked(SQLITE_BIND_CHUNK)) {
-                    val rows = dao.getByIdsOnce(chunk)
-                    for (row in rows) {
-                        val cached = decryptCache[row.id]
-                        val existing = if (cached != null && cached.payload == row.encryptedPayload) {
-                            cached.entry
-                        } else {
-                            decryptEntity(row)
-                        } ?: continue
-                        val updated = existing.copy(
-                            updatedAtMillis = now,
-                            mood = when (val m = update.mood) {
-                                BatchFieldUpdate.Unchanged -> existing.mood
-                                is BatchFieldUpdate.Set -> MoodTag.toRaw(m.value)
-                            },
-                            intensity = when (val i = update.intensity) {
-                                BatchFieldUpdate.Unchanged -> existing.intensity
-                                is BatchFieldUpdate.Set -> i.value
-                            },
-                            isFavorite = when (val f = update.isFavorite) {
-                                BatchFieldUpdate.Unchanged -> existing.isFavorite
-                                is BatchFieldUpdate.Set -> f.value
-                            },
-                            note = when (update.note) {
-                                BatchFieldUpdate.Unchanged -> existing.note
-                                is BatchFieldUpdate.Set -> normalizedNote
-                            }
-                        )
-                        val entity = encryptEntry(updated)
-                        entitiesToSave.add(entity)
-                        cachePairs.add(entity to updated)
-                    }
-                }
-
-                if (entitiesToSave.isNotEmpty()) {
-                    database.withTransaction {
-                        for (chunk in entitiesToSave.chunked(SQLITE_BIND_CHUNK)) {
-                            dao.upsertAll(chunk)
+                val updatedPairList = CryptoKeyVault.rotationMutex.withLock {
+                    val toSave = ArrayList<FlightEntryEntity>(uniqueIds.size)
+                    val pairs = ArrayList<Pair<FlightEntryEntity, FlightEntry>>(uniqueIds.size)
+                    for (chunk in uniqueIds.chunked(SQLITE_BIND_CHUNK)) {
+                        val rows = dao.getByIdsOnce(chunk)
+                        for (row in rows) {
+                            val cached = decryptCache[row.id]
+                            val existing = if (cached != null && cached.payload == row.encryptedPayload) {
+                                cached.entry
+                            } else {
+                                decryptEntity(row)
+                            } ?: continue
+                            val updated = existing.copy(
+                                updatedAtMillis = now,
+                                mood = when (val m = update.mood) {
+                                    BatchFieldUpdate.Unchanged -> existing.mood
+                                    is BatchFieldUpdate.Set -> MoodTag.toRaw(m.value)
+                                },
+                                intensity = when (val i = update.intensity) {
+                                    BatchFieldUpdate.Unchanged -> existing.intensity
+                                    is BatchFieldUpdate.Set -> i.value
+                                },
+                                isFavorite = when (val f = update.isFavorite) {
+                                    BatchFieldUpdate.Unchanged -> existing.isFavorite
+                                    is BatchFieldUpdate.Set -> f.value
+                                },
+                                note = when (update.note) {
+                                    BatchFieldUpdate.Unchanged -> existing.note
+                                    is BatchFieldUpdate.Set -> normalizedNote
+                                }
+                            )
+                            val entity = encryptEntry(updated)
+                            toSave.add(entity)
+                            pairs.add(entity to updated)
                         }
                     }
-                    for ((entity, entry) in cachePairs) {
-                        decryptCache[entry.id] = CachedEntry(entity.encryptedPayload, entry)
+                    if (toSave.isNotEmpty()) {
+                        database.withTransaction {
+                            for (chunk in toSave.chunked(SQLITE_BIND_CHUNK)) {
+                                dao.upsertAll(chunk)
+                            }
+                        }
                     }
+                    pairs
                 }
-                Result.success(entitiesToSave.size)
+                for ((entity, entry) in updatedPairList) {
+                    decryptCache[entry.id] = CachedEntry(entity.encryptedPayload, entry)
+                }
+                Result.success(updatedPairList.size)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -329,8 +425,9 @@ class FlightEntryRepository(context: Context) {
         withContext(Dispatchers.IO) {
             try {
                 require(entry.id.isNotBlank()) { "Entry ID must not be blank" }
-                val entity = encryptEntry(entry)
-                dao.upsert(entity)
+                val entity = CryptoKeyVault.rotationMutex.withLock {
+                    encryptEntry(entry).also { dao.upsert(it) }
+                }
                 decryptCache[entry.id] = CachedEntry(entity.encryptedPayload, entry)
                 if (refreshWidgets) {
                     FlightWidgetUpdater.refreshAll(appContext)
@@ -412,7 +509,7 @@ class FlightEntryRepository(context: Context) {
         }
     }
 
-    private fun encryptEntry(entry: FlightEntry): FlightEntryEntity {
+    private fun encryptEntry(entry: FlightEntry, explicitLayer1Key: ByteArray? = null): FlightEntryEntity {
         val json = JSONObject().apply {
             put("occurredAtMillis", entry.occurredAtMillis)
             put("createdAtMillis", entry.createdAtMillis)
@@ -424,12 +521,20 @@ class FlightEntryRepository(context: Context) {
             entry.note?.let { put("note", it) }
             if (entry.isFavorite) put("isFavorite", true)
         }
-        val encrypted = CryptoManager.encrypt(appContext, json.toString(), aadContext = entry.id)
+        val encrypted = if (explicitLayer1Key != null) {
+            CryptoManager.encryptWithKey(appContext, explicitLayer1Key, json.toString(), aadContext = entry.id)
+        } else {
+            CryptoManager.encrypt(appContext, json.toString(), aadContext = entry.id)
+        }
         return FlightEntryEntity(id = entry.id, encryptedPayload = encrypted, schemaVersion = 1)
     }
 
-    private fun decryptEntity(entity: FlightEntryEntity): FlightEntry? {
-        val plain = CryptoManager.decrypt(appContext, entity.encryptedPayload, aadContext = entity.id) ?: return null
+    private fun decryptEntity(entity: FlightEntryEntity, explicitLayer1Key: ByteArray? = null): FlightEntry? {
+        val plain = if (explicitLayer1Key != null) {
+            CryptoManager.decryptWithKey(appContext, explicitLayer1Key, entity.encryptedPayload, aadContext = entity.id)
+        } else {
+            CryptoManager.decrypt(appContext, entity.encryptedPayload, aadContext = entity.id)
+        } ?: return null
         return try {
             val json = JSONObject(plain)
             val occurred = json.getLong("occurredAtMillis")

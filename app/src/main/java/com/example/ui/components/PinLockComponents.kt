@@ -5,7 +5,10 @@ import android.view.HapticFeedbackConstants
 import android.view.SoundEffectConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -57,11 +60,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,8 +74,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -98,6 +105,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.PinVerifyResult
 import com.example.model.EntryConstraints
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoMetricStyle
@@ -108,6 +116,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -153,7 +162,9 @@ private val UNLOCK_SPARK_TRIG = FloatArray(32).also { arr ->
 @Composable
 fun PinLockScreen(
     nickname: String = "",
-    onVerify: suspend (String) -> Boolean,
+    onVerify: suspend (String) -> Boolean = { false },
+    onVerifyWithResult: (suspend (String) -> PinVerifyResult)? = null,
+    getLockoutRemainingMs: (suspend () -> Long)? = null,
     onUnlocked: () -> Unit
 ) {
     val context = LocalContext.current
@@ -170,8 +181,41 @@ fun PinLockScreen(
     var isUnlocking by remember { mutableStateOf(false) }
     var isRejecting by remember { mutableStateOf(false) }
     var isVerifying by remember { mutableStateOf(false) }
+    var lockoutRemainingMs by remember { mutableLongStateOf(0L) }
+    var lockoutTotalMs by remember { mutableLongStateOf(0L) }
     var rejectJob by remember { mutableStateOf<Job?>(null) }
     val unlockAnim = remember { Animatable(0f) }
+    val entranceAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        if (getLockoutRemainingMs != null) {
+            val remaining = runCatching { getLockoutRemainingMs() }.getOrDefault(0L)
+            if (remaining > 0L) {
+                lockoutTotalMs = remaining
+                lockoutRemainingMs = remaining
+            }
+        }
+        entranceAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 520, easing = FlightMotion.EmphasizedDecelerate)
+        )
+    }
+
+    val isLockedOut = lockoutRemainingMs > 0L
+    LaunchedEffect(isLockedOut) {
+        if (!isLockedOut) return@LaunchedEffect
+        val startDeadline = System.currentTimeMillis() + lockoutRemainingMs
+        while (true) {
+            val left = (startDeadline - System.currentTimeMillis()).coerceAtLeast(0L)
+            lockoutRemainingMs = left
+            if (left <= 0L) {
+                lockoutTotalMs = 0L
+                errorText = null
+                break
+            }
+            delay(100L)
+        }
+    }
 
     val cleanName = remember(nickname) { nickname.trim() }
     val welcomeTitle = if (cleanName.isNotEmpty()) {
@@ -180,6 +224,18 @@ fun PinLockScreen(
         stringResource(R.string.pin_welcome_default)
     }
     val wrongLabel = stringResource(R.string.pin_unlock_wrong)
+    val lockedBadgeLabel = stringResource(R.string.pin_unlock_locked_badge)
+    val formattedLockoutTime = remember(lockoutRemainingMs) {
+        val totalSec = ((lockoutRemainingMs + 999L) / 1_000L).coerceAtLeast(0L)
+        if (totalSec >= 60L) {
+            context.getString(R.string.pin_lockout_time_min_sec, (totalSec / 60L).toInt(), (totalSec % 60L).toInt())
+        } else {
+            context.getString(R.string.pin_lockout_time_sec, totalSec.toInt())
+        }
+    }
+    val lockedMessage = if (isLockedOut) {
+        stringResource(R.string.pin_unlock_locked_fmt, formattedLockoutTime)
+    } else null
     val grantedLabel = if (cleanName.isNotEmpty()) {
         stringResource(R.string.pin_unlock_granted_user, cleanName)
     } else {
@@ -379,12 +435,26 @@ fun PinLockScreen(
         ) {
             // Top discreet avionics liquid glass badge
             Box(
-                modifier = Modifier.liquidGlass(
-                    shape = RoundedCornerShape(999.dp),
-                    tier = LiquidGlassTier.CHIP,
-                    tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.42f else 0.54f),
-                    borderColor = primary.copy(alpha = 0.36f)
-                )
+                modifier = Modifier
+                    .graphicsLayer {
+                        val e = ((entranceAnim.value - 0.0f) / 0.65f).coerceIn(0f, 1f)
+                        alpha = e
+                        translationY = (1f - e) * -14.dp.toPx()
+                    }
+                    .liquidGlass(
+                        shape = RoundedCornerShape(999.dp),
+                        tier = LiquidGlassTier.CHIP,
+                        tint = if (isLockedOut) {
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = if (extended.isDark) 0.56f else 0.72f)
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.42f else 0.54f)
+                        },
+                        borderColor = if (isLockedOut) {
+                            MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                        } else {
+                            primary.copy(alpha = 0.36f)
+                        }
+                    )
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -395,54 +465,155 @@ fun PinLockScreen(
                         imageVector = if (isUnlocking) AppIcons.VerifiedUser else Icons.Rounded.Lock,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = if (isUnlocking) secondary else primary
+                        tint = when {
+                            isUnlocking -> secondary
+                            isLockedOut -> MaterialTheme.colorScheme.error
+                            else -> primary
+                        }
                     )
                     Text(
-                        text = stringResource(R.string.pin_lock_badge),
+                        text = if (isLockedOut) lockedBadgeLabel else stringResource(R.string.pin_lock_badge),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = if (isLockedOut) MaterialTheme.colorScheme.onErrorContainer
+                        else MaterialTheme.colorScheme.onPrimaryContainer
                     )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isLockedOut,
+                enter = fadeIn(tween(200)) + expandVertically(tween(240, easing = FlightMotion.EmphasizedDecelerate)),
+                exit = fadeOut(tween(160)) + shrinkVertically(tween(180))
+            ) {
+                val progress = if (lockoutTotalMs > 0L) {
+                    (lockoutRemainingMs.toFloat() / lockoutTotalMs.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                val errColor = MaterialTheme.colorScheme.error
+                Box(
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .fillMaxWidth()
+                        .widthIn(max = 320.dp)
+                        .liquidGlass(
+                            shape = RoundedCornerShape(16.dp),
+                            tier = LiquidGlassTier.CHIP,
+                            tint = MaterialTheme.colorScheme.errorContainer.copy(alpha = if (extended.isDark) 0.48f else 0.65f),
+                            borderColor = errColor.copy(alpha = 0.45f)
+                        )
+                        .clip(RoundedCornerShape(16.dp))
+                        .testTag("pin_lockout_banner")
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = lockedMessage.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .background(errColor.copy(alpha = 0.14f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progress)
+                                    .height(3.dp)
+                                    .background(errColor.copy(alpha = 0.80f))
+                            )
+                        }
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.weight(if (isShortScreen) 0.6f else 1f))
 
             PinPadContent(
+                modifier = Modifier.graphicsLayer {
+                    val e = ((entranceAnim.value - 0.10f) / 0.90f).coerceIn(0f, 1f)
+                    alpha = e
+                    translationY = (1f - e) * 20.dp.toPx()
+                    val s = 0.96f + e * 0.04f
+                    scaleX = s
+                    scaleY = s
+                },
                 title = if (isUnlocking) grantedLabel else welcomeTitle,
-                subtitle = if (isUnlocking) "" else stringResource(R.string.pin_unlock_subtitle),
-                errorText = if (isUnlocking) null else errorText,
+                subtitle = if (isUnlocking || isLockedOut) "" else stringResource(R.string.pin_unlock_subtitle),
+                errorText = when {
+                    isUnlocking -> null
+                    isLockedOut -> lockedMessage
+                    else -> errorText
+                },
                 resetKey = resetKey,
                 errorShakeKey = errorShakeKey,
                 isSuccess = isUnlocking,
-                isBusy = isRejecting || isVerifying,
+                isBusy = isRejecting || isVerifying || isLockedOut,
                 unlockProgressProvider = { if (isUnlocking) unlockAnim.value else 0f },
                 compact = isShortScreen,
                 onDigitChanged = {
                     if (errorText != null) errorText = null
                 },
                 onPinComplete = { pin ->
-                    if (isUnlocking || isRejecting || isVerifying) return@PinPadContent
+                    if (isUnlocking || isRejecting || isVerifying || isLockedOut) return@PinPadContent
                     isVerifying = true
                     scope.launch {
-                        val ok = runCatching { onVerify(pin) }.getOrDefault(false)
+                        val result = runCatching {
+                            if (onVerifyWithResult != null) {
+                                onVerifyWithResult(pin)
+                            } else {
+                                if (onVerify(pin)) PinVerifyResult.Success
+                                else PinVerifyResult.Wrong(failedAttempts = 0, remainingAttemptsBeforeLockout = 5)
+                            }
+                        }.getOrDefault(PinVerifyResult.Wrong(failedAttempts = 0, remainingAttemptsBeforeLockout = 5))
                         isVerifying = false
-                        if (ok) {
-                            errorText = null
-                            isUnlocking = true
-                            view.performConfirmHaptic()
-                            unlockAnim.snapTo(0f)
-                            unlockAnim.animateTo(1f, tween(durationMillis = 520, easing = LinearEasing))
-                            onUnlocked()
-                        } else {
-                            isRejecting = true
-                            errorText = wrongLabel
-                            errorShakeKey += 1
-                            view.performRejectHaptic()
-                            rejectJob?.cancel()
-                            rejectJob = scope.launch {
-                                delay(240L)
-                                resetKey += 1
-                                isRejecting = false
+                        when (result) {
+                            PinVerifyResult.Success -> {
+                                errorText = null
+                                lockoutRemainingMs = 0L
+                                lockoutTotalMs = 0L
+                                isUnlocking = true
+                                view.performConfirmHaptic()
+                                unlockAnim.snapTo(0f)
+                                unlockAnim.animateTo(1f, tween(durationMillis = 520, easing = LinearEasing))
+                                onUnlocked()
+                            }
+                            is PinVerifyResult.LockedOut -> {
+                                isRejecting = true
+                                lockoutTotalMs = result.remainingMs
+                                lockoutRemainingMs = result.remainingMs
+                                errorText = null
+                                errorShakeKey += 1
+                                view.performRejectHaptic()
+                                rejectJob?.cancel()
+                                rejectJob = scope.launch {
+                                    delay(260L)
+                                    resetKey += 1
+                                    isRejecting = false
+                                }
+                            }
+                            is PinVerifyResult.Wrong -> {
+                                isRejecting = true
+                                errorText = if (result.remainingAttemptsBeforeLockout in 1..2) {
+                                    context.getString(
+                                        R.string.pin_unlock_wrong_attempts_left,
+                                        result.remainingAttemptsBeforeLockout
+                                    )
+                                } else {
+                                    wrongLabel
+                                }
+                                errorShakeKey += 1
+                                view.performRejectHaptic()
+                                rejectJob?.cancel()
+                                rejectJob = scope.launch {
+                                    delay(240L)
+                                    resetKey += 1
+                                    isRejecting = false
+                                }
                             }
                         }
                     }
@@ -457,7 +628,12 @@ fun PinLockScreen(
                 style = MaterialTheme.typography.labelSmall,
                 color = extended.mutedText,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp)
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .graphicsLayer {
+                        val e = ((entranceAnim.value - 0.30f) / 0.70f).coerceIn(0f, 1f)
+                        alpha = e
+                    }
             )
         }
         }
@@ -538,8 +714,26 @@ fun PinPadContent(
     onDigitChanged: ((Int) -> Unit)? = null
 ) {
     val view = LocalView.current
+    val padScope = rememberCoroutineScope()
     var digits by remember(resetKey) { mutableStateOf("") }
     var isErrorFlashing by remember(resetKey) { mutableStateOf(false) }
+
+    // Shared optical light-source ripple state for neighboring Liquid Glass keys
+    var lastLightRow by remember { mutableIntStateOf(-1) }
+    var lastLightCol by remember { mutableIntStateOf(-1) }
+    val ambientPulse = remember { Animatable(0f) }
+
+    fun emitKeyLight(row: Int, col: Int) {
+        lastLightRow = row
+        lastLightCol = col
+        padScope.launch {
+            ambientPulse.snapTo(1f)
+            ambientPulse.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 480, easing = FlightMotion.EmphasizedDecelerate)
+            )
+        }
+    }
 
     val shakeOffset = remember { Animatable(0f) }
     LaunchedEffect(errorShakeKey) {
@@ -626,14 +820,32 @@ fun PinPadContent(
                 )
                 val animatedProgress = animatedProgressState.value
                 if (animatedProgress > 0.005f) {
+                    val sweep = 360f * animatedProgress
                     drawArc(
                         color = accentColor,
                         startAngle = -90f,
-                        sweepAngle = 360f * animatedProgress,
+                        sweepAngle = sweep,
                         useCenter = false,
                         topLeft = Offset(inset, inset),
                         size = arcSize,
                         style = Stroke(width = stroke + 0.6.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    // Delicate luminous tip bead gliding along the charge arc
+                    val tipRad = Math.toRadians((-90f + sweep).toDouble())
+                    val r = arcSize.width * 0.5f
+                    val tip = Offset(
+                        x = inset + r + (cos(tipRad) * r).toFloat(),
+                        y = inset + r + (sin(tipRad) * r).toFloat()
+                    )
+                    drawCircle(
+                        color = lerp(accentColor, Color.White, 0.55f).copy(alpha = 0.40f),
+                        radius = stroke * 1.9f,
+                        center = tip
+                    )
+                    drawCircle(
+                        color = lerp(accentColor, Color.White, 0.78f).copy(alpha = 0.85f),
+                        radius = stroke * 0.72f,
+                        center = tip
                     )
                 }
             }
@@ -732,6 +944,7 @@ fun PinPadContent(
         Spacer(modifier = Modifier.height(if (compact) 16.dp else 24.dp))
 
         // 6-beacon illuminated runway indicator housed inside a sleek liquid glass capsule tray
+        val trayGlowColor = if (extended.isDark) lerp(primary, Color.White, 0.72f) else lerp(primary, Color.White, 0.58f)
         Box(
             modifier = Modifier
                 .offset { IntOffset(shakeOffset.value.dp.roundToPx(), 0) }
@@ -744,6 +957,40 @@ fun PinPadContent(
                         else -> Color.Unspecified
                     }
                 )
+                .clip(RoundedCornerShape(999.dp))
+                .drawBehind {
+                    val wave = ambientPulse.value
+                    val srcRow = lastLightRow
+                    val srcCol = lastLightCol
+                    if (wave > 0.005f && srcRow in 0..1 && srcCol in 0..2) {
+                        val rowFactor = if (srcRow == 0) 1f else 0.42f
+                        val strength = (wave * rowFactor).coerceIn(0f, 1f)
+                        val xFrac = when (srcCol) {
+                            0 -> 0.18f
+                            1 -> 0.50f
+                            else -> 0.82f
+                        }
+                        val edgeCenter = Offset(size.width * xFrac, size.height)
+                        val glowR = size.width * 0.46f
+                        val brush = Brush.radialGradient(
+                            0.0f to trayGlowColor.copy(alpha = (if (extended.isDark) 0.46f else 0.58f) * strength),
+                            0.52f to primary.copy(alpha = (if (extended.isDark) 0.18f else 0.22f) * strength),
+                            1.0f to Color.Transparent,
+                            center = edgeCenter,
+                            radius = glowR
+                        )
+                        val cr = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+                        val strokePx = 1.55.dp.toPx()
+                        drawRoundRect(brush = brush, alpha = 0.14f, cornerRadius = cr)
+                        drawRoundRect(
+                            brush = brush,
+                            topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
+                            size = Size(size.width - strokePx, size.height - strokePx),
+                            cornerRadius = cr,
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+                }
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -769,12 +1016,12 @@ fun PinPadContent(
         // Tactile Material 3 Numeric Keypad
         val inputEnabled = !isSuccess && !isBusy
         Column(verticalArrangement = Arrangement.spacedBy(keyVertGap)) {
-            PIN_KEYPAD_ROWS.forEach { row ->
+            PIN_KEYPAD_ROWS.forEachIndexed { rowIdx, row ->
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(keyHorizGap),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    row.forEach { key ->
+                    row.forEachIndexed { colIdx, key ->
                         when (key) {
                             "CLEAR" -> {
                                 val visible = digits.isNotEmpty() && !isSuccess
@@ -784,8 +1031,14 @@ fun PinPadContent(
                                     size = keySize,
                                     visible = visible,
                                     enabled = visible && inputEnabled,
+                                    rowIdx = rowIdx,
+                                    colIdx = colIdx,
+                                    lightRowProvider = { lastLightRow },
+                                    lightColProvider = { lastLightCol },
+                                    lightPulseProvider = { ambientPulse.value },
                                     onClick = {
                                         if (!inputEnabled) return@PinActionKey
+                                        emitKeyLight(rowIdx, colIdx)
                                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                         view.playSoundEffect(SoundEffectConstants.CLICK)
                                         isErrorFlashing = false
@@ -802,8 +1055,14 @@ fun PinPadContent(
                                     size = keySize,
                                     visible = true,
                                     enabled = digits.isNotEmpty() && inputEnabled,
+                                    rowIdx = rowIdx,
+                                    colIdx = colIdx,
+                                    lightRowProvider = { lastLightRow },
+                                    lightColProvider = { lastLightCol },
+                                    lightPulseProvider = { ambientPulse.value },
                                     onClick = {
                                         if (!inputEnabled) return@PinActionKey
+                                        emitKeyLight(rowIdx, colIdx)
                                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                         view.playSoundEffect(SoundEffectConstants.CLICK)
                                         isErrorFlashing = false
@@ -820,8 +1079,14 @@ fun PinPadContent(
                                     size = keySize,
                                     compact = compact,
                                     enabled = inputEnabled && digits.length < pinLength,
+                                    rowIdx = rowIdx,
+                                    colIdx = colIdx,
+                                    lightRowProvider = { lastLightRow },
+                                    lightColProvider = { lastLightCol },
+                                    lightPulseProvider = { ambientPulse.value },
                                     onClick = {
                                         if (digits.length < pinLength && inputEnabled) {
+                                            emitKeyLight(rowIdx, colIdx)
                                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                             view.playSoundEffect(SoundEffectConstants.CLICK)
                                             isErrorFlashing = false
@@ -997,24 +1262,115 @@ private fun RunwayPinIndicator(
     }
 }
 
+private const val KEY_LIGHT_MAX_DIST = 2.45f
+
+private fun computeKeyLightFactor(
+    rowIdx: Int,
+    colIdx: Int,
+    srcRow: Int,
+    srcCol: Int,
+    wave: Float
+): Float {
+    if (wave <= 0.005f || srcRow < 0 || srcCol < 0) return 0f
+    val dx = (srcCol - colIdx).toFloat()
+    val dy = (srcRow - rowIdx).toFloat()
+    val dist = hypot(dx, dy)
+    if (dist < 0.1f || dist > KEY_LIGHT_MAX_DIST) return 0f
+    // Distance falloff paired with a subtle outward-propagating ripple crest
+    val falloff = ((KEY_LIGHT_MAX_DIST - dist) / (KEY_LIGHT_MAX_DIST - 1f)).coerceIn(0f, 1f).pow(1.6f)
+    val elapsed = 1f - wave
+    val delayOffset = ((dist - 1f) * 0.16f).coerceIn(0f, 0.24f)
+    val localElapsed = ((elapsed - delayOffset) / (1f - delayOffset)).coerceIn(0f, 1f)
+    val envelope = if (elapsed < delayOffset) {
+        (elapsed / delayOffset.coerceAtLeast(0.01f)) * 0.22f
+    } else {
+        val bell = sin(localElapsed.coerceIn(0f, 1f) * PI.toFloat()).pow(0.65f)
+        val tail = (1f - localElapsed).pow(1.15f)
+        maxOf(bell * 0.85f, tail) * (1f - localElapsed * 0.92f).coerceIn(0f, 1f)
+    }
+    return (falloff * envelope).coerceIn(0f, 1f)
+}
+
+/**
+ * Renders an understated optical specular rim arc and whisper-soft internal glass caustic
+ * on the edge of a Liquid Glass button facing the recently tapped neighbor key.
+ */
+private fun DrawScope.drawNeighborLightRim(
+    rowIdx: Int,
+    colIdx: Int,
+    srcRow: Int,
+    srcCol: Int,
+    wave: Float,
+    specColor: Color,
+    glowColor: Color,
+    isDark: Boolean
+) {
+    val intensity = computeKeyLightFactor(rowIdx, colIdx, srcRow, srcCol, wave)
+    if (intensity <= 0.005f) return
+    val dx = (srcCol - colIdx).toFloat()
+    val dy = (srcRow - rowIdx).toFloat()
+    val dist = hypot(dx, dy)
+    if (dist < 0.1f) return
+    val ux = dx / dist
+    val uy = dy / dist
+    val radius = size.minDimension * 0.5f
+    val edgeCenter = Offset(center.x + ux * radius, center.y + uy * radius)
+    val rimAlpha = (if (isDark) 0.68f else 0.78f) * intensity
+    val causticAlpha = (if (isDark) 0.17f else 0.20f) * intensity
+    val rimStrokePx = 1.75.dp.toPx()
+
+    // Whisper-soft internal caustic spilling into the curved glass edge facing the tapped digit
+    val causticBrush = Brush.radialGradient(
+        0.0f to specColor.copy(alpha = causticAlpha),
+        0.58f to glowColor.copy(alpha = causticAlpha * 0.36f),
+        1.0f to Color.Transparent,
+        center = edgeCenter,
+        radius = radius * 0.88f
+    )
+    drawCircle(brush = causticBrush, radius = radius)
+
+    // Fine directional specular highlight rim right along the facing circumference
+    val rimBrush = Brush.radialGradient(
+        0.0f to specColor.copy(alpha = rimAlpha),
+        0.48f to glowColor.copy(alpha = rimAlpha * 0.44f),
+        0.84f to glowColor.copy(alpha = rimAlpha * 0.09f),
+        1.0f to Color.Transparent,
+        center = edgeCenter,
+        radius = radius * 1.16f
+    )
+    drawCircle(
+        brush = rimBrush,
+        radius = radius - rimStrokePx * 0.5f,
+        style = Stroke(width = rimStrokePx)
+    )
+}
+
 @Composable
 private fun PinDigitKey(
     digit: String,
     size: Dp,
     compact: Boolean,
     enabled: Boolean,
+    rowIdx: Int,
+    colIdx: Int,
+    lightRowProvider: () -> Int,
+    lightColProvider: () -> Int,
+    lightPulseProvider: () -> Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val extended = LocalFlightLogColors.current
+    val scope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val tapPulse = remember { Animatable(0f) }
 
-    val scaleState = animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.88f else 1f,
-        animationSpec = FlightMotion.snappySpring(),
-        label = "key_scale_$digit"
+    val pressAnim = animateFloatAsState(
+        targetValue = if (isPressed && enabled) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessHigh),
+        label = "key_press_$digit"
     )
+    val primary = MaterialTheme.colorScheme.primary
     val idleTint = if (extended.isDark) {
         MaterialTheme.colorScheme.surface.copy(alpha = 0.36f)
     } else {
@@ -1023,51 +1379,86 @@ private fun PinDigitKey(
     val pressedTint = MaterialTheme.colorScheme.primaryContainer.copy(
         alpha = if (extended.isDark) 0.72f else 0.80f
     )
-    val containerColor by animateColorAsState(
-        targetValue = if (isPressed && enabled) pressedTint else idleTint,
-        animationSpec = tween(100),
-        label = "key_bg_$digit"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isPressed && enabled) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
-        } else {
-            Color.Transparent
-        },
-        animationSpec = tween(100),
-        label = "key_border_$digit"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (isPressed && enabled) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
-        animationSpec = tween(100),
-        label = "key_fg_$digit"
-    )
+    val pressedBorder = primary.copy(alpha = 0.85f)
+    val neighborSpecColor = remember(primary, extended.isDark) {
+        lerp(primary, Color.White, if (extended.isDark) 0.74f else 0.66f)
+    }
+    val idleTextColor = MaterialTheme.colorScheme.onSurface
+    val pressedTextColor = MaterialTheme.colorScheme.onPrimaryContainer
+    val keyRipple = remember(primary) { ripple(bounded = true, color = primary.copy(alpha = 0.24f)) }
 
     Box(
         modifier = modifier
             .size(size)
             .graphicsLayer {
-                val s = scaleState.value
+                val strength = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
+                val srcRow = lightRowProvider()
+                val srcCol = lightColProvider()
+                val wave = lightPulseProvider()
+                val neighborIntensity = computeKeyLightFactor(rowIdx, colIdx, srcRow, srcCol, wave)
+                var tx = 0f
+                var ty = 0f
+                if (neighborIntensity > 0.005f) {
+                    val dx = (srcCol - colIdx).toFloat()
+                    val dy = (srcRow - rowIdx).toFloat()
+                    val dist = hypot(dx, dy)
+                    if (dist >= 0.1f) {
+                        val bumpPx = 1.1.dp.toPx() * neighborIntensity
+                        tx = -(dx / dist) * bumpPx
+                        ty = -(dy / dist) * bumpPx
+                    }
+                }
+                val s = 1f - 0.12f * strength - 0.015f * neighborIntensity
+                translationX = tx
+                translationY = ty
                 scaleX = s
                 scaleY = s
             }
             .liquidGlass(
                 shape = CircleShape,
                 tier = LiquidGlassTier.KEY,
-                tint = containerColor,
-                borderColor = if (isPressed && enabled) borderColor else Color.Unspecified,
-                borderWidth = if (isPressed && enabled) 1.6.dp else 1.15.dp
+                tint = idleTint,
+                borderWidth = 1.15.dp
             )
             .clip(CircleShape)
+            .drawBehind {
+                // Neighboring key directional specular highlight & internal glass caustic
+                drawNeighborLightRim(
+                    rowIdx = rowIdx,
+                    colIdx = colIdx,
+                    srcRow = lightRowProvider(),
+                    srcCol = lightColProvider(),
+                    wave = lightPulseProvider(),
+                    specColor = neighborSpecColor,
+                    glowColor = primary,
+                    isDark = extended.isDark
+                )
+                // Direct pressed/tap pulse overlay
+                val strength = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
+                if (strength > 0.005f) {
+                    val strokePx = 1.8.dp.toPx()
+                    drawCircle(color = pressedTint.copy(alpha = pressedTint.alpha * strength))
+                    drawCircle(
+                        color = pressedBorder.copy(alpha = pressedBorder.alpha * strength),
+                        radius = (this.size.minDimension - strokePx) * 0.5f,
+                        style = Stroke(width = strokePx)
+                    )
+                }
+            }
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
+                indication = keyRipple,
+                onClick = {
+                    scope.launch {
+                        tapPulse.snapTo(1f)
+                        tapPulse.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = 240, easing = FlightMotion.EmphasizedDecelerate)
+                        )
+                    }
+                    onClick()
+                }
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -1077,7 +1468,22 @@ private fun PinDigitKey(
                 fontSize = if (compact) 21.sp else 25.sp,
                 fontWeight = FontWeight.SemiBold
             ),
-            color = contentColor
+            color = idleTextColor,
+            modifier = Modifier.graphicsLayer {
+                val strength = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
+                alpha = 1f - strength * 0.85f
+            }
+        )
+        Text(
+            text = digit,
+            style = MonoMetricStyle.copy(
+                fontSize = if (compact) 21.sp else 25.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = pressedTextColor,
+            modifier = Modifier.graphicsLayer {
+                alpha = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
+            }
         )
     }
 }
@@ -1089,6 +1495,11 @@ private fun PinActionKey(
     size: Dp,
     visible: Boolean,
     enabled: Boolean,
+    rowIdx: Int,
+    colIdx: Int,
+    lightRowProvider: () -> Int,
+    lightColProvider: () -> Int,
+    lightPulseProvider: () -> Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1097,35 +1508,55 @@ private fun PinActionKey(
         animationSpec = tween(160),
         label = "action_key_alpha"
     )
+    val scope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scaleState = animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.88f else 1f,
-        animationSpec = FlightMotion.snappySpring(),
-        label = "action_key_scale"
+    val tapPulse = remember { Animatable(0f) }
+    val pressAnim = animateFloatAsState(
+        targetValue = if (isPressed && enabled) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessHigh),
+        label = "action_key_press"
     )
     val isDark = LocalFlightLogColors.current.isDark
+    val primary = MaterialTheme.colorScheme.primary
     val idleBg = if (isDark) {
         MaterialTheme.colorScheme.surface.copy(alpha = 0.24f)
     } else {
         Color.White.copy(alpha = 0.28f)
     }
-    val bgColor by animateColorAsState(
-        targetValue = if (isPressed && enabled) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
-        } else {
-            idleBg
-        },
-        animationSpec = tween(100),
-        label = "action_key_bg"
-    )
+    val pressedBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+    val pressedBorder = primary.copy(alpha = 0.78f)
+    val neighborSpecColor = remember(primary, isDark) {
+        lerp(primary, Color.White, if (isDark) 0.74f else 0.66f)
+    }
+    val idleIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val keyRipple = remember(primary) { ripple(bounded = true, color = primary.copy(alpha = 0.24f)) }
 
     Box(
         modifier = modifier
             .size(size)
             .graphicsLayer {
                 alpha = alphaState.value
-                val s = scaleState.value
+                val strength = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
+                val srcRow = lightRowProvider()
+                val srcCol = lightColProvider()
+                val wave = lightPulseProvider()
+                val neighborIntensity = computeKeyLightFactor(rowIdx, colIdx, srcRow, srcCol, wave)
+                var tx = 0f
+                var ty = 0f
+                if (visible && neighborIntensity > 0.005f) {
+                    val dx = (srcCol - colIdx).toFloat()
+                    val dy = (srcRow - rowIdx).toFloat()
+                    val dist = hypot(dx, dy)
+                    if (dist >= 0.1f) {
+                        val bumpPx = 1.1.dp.toPx() * neighborIntensity
+                        tx = -(dx / dist) * bumpPx
+                        ty = -(dy / dist) * bumpPx
+                    }
+                }
+                val s = 1f - 0.12f * strength - 0.015f * (if (visible) neighborIntensity else 0f)
+                translationX = tx
+                translationY = ty
                 scaleX = s
                 scaleY = s
             }
@@ -1134,27 +1565,74 @@ private fun PinActionKey(
                     Modifier.liquidGlass(
                         shape = CircleShape,
                         tier = LiquidGlassTier.KEY,
-                        tint = bgColor,
-                        borderColor = if (isPressed && enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.78f) else Color.Unspecified
+                        tint = idleBg
                     )
                 } else {
                     Modifier
                 }
             )
             .clip(CircleShape)
+            .drawBehind {
+                if (visible) {
+                    drawNeighborLightRim(
+                        rowIdx = rowIdx,
+                        colIdx = colIdx,
+                        srcRow = lightRowProvider(),
+                        srcCol = lightColProvider(),
+                        wave = lightPulseProvider(),
+                        specColor = neighborSpecColor,
+                        glowColor = primary,
+                        isDark = isDark
+                    )
+                }
+                val strength = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
+                if (visible && strength > 0.005f) {
+                    val strokePx = 1.6.dp.toPx()
+                    drawCircle(color = pressedBg.copy(alpha = pressedBg.alpha * strength))
+                    drawCircle(
+                        color = pressedBorder.copy(alpha = pressedBorder.alpha * strength),
+                        radius = (this.size.minDimension - strokePx) * 0.5f,
+                        style = Stroke(width = strokePx)
+                    )
+                }
+            }
             .clickable(
                 enabled = visible && enabled,
                 interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
+                indication = keyRipple,
+                onClick = {
+                    scope.launch {
+                        tapPulse.snapTo(1f)
+                        tapPulse.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = 240, easing = FlightMotion.EmphasizedDecelerate)
+                        )
+                    }
+                    onClick()
+                }
             ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (isPressed && enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp)
+            tint = idleIconColor,
+            modifier = Modifier
+                .size(22.dp)
+                .graphicsLayer {
+                    val strength = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
+                    alpha = 1f - strength * 0.85f
+                }
+        )
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = primary,
+            modifier = Modifier
+                .size(22.dp)
+                .graphicsLayer {
+                    alpha = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
+                }
         )
     }
 }

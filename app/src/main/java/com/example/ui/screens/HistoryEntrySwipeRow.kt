@@ -271,6 +271,11 @@ internal fun SwipeableEntryRow(
         }
     }
 
+    val currentMetrics = remember(rowWidthPx, density.density) {
+        computeEntrySwipeMetrics(rowWidthPx, density.density)
+    }
+    val latestMetrics by rememberUpdatedState(currentMetrics)
+
     val draggableState = rememberDraggableState { delta ->
         if (!isDragging) return@rememberDraggableState
         if (currentIsPendingDelete || currentIsMutating || isCommittingFavorite) {
@@ -298,7 +303,7 @@ internal fun SwipeableEntryRow(
             return@rememberDraggableState
         }
 
-        val metrics = computeEntrySwipeMetrics(rowWidthPx, density.density)
+        val metrics = latestMetrics
         val signedDelta = if (isRtl) -delta else delta
         rawDragX = (rawDragX + signedDelta).coerceIn(-metrics.rowWidthPx, metrics.rowWidthPx)
         val visual = mapRawDragToVisualOffset(rawDragX, metrics)
@@ -327,6 +332,15 @@ internal fun SwipeableEntryRow(
         label = "swipe_card_alpha"
     )
     val rowShape = remember { RoundedCornerShape(18.dp) }
+
+    val favSwipeBaseBg = MaterialTheme.colorScheme.tertiaryContainer
+    val delSwipeBaseBg = MaterialTheme.colorScheme.errorContainer
+    val favSwipeBrush = remember(favSwipeBaseBg) {
+        Brush.horizontalGradient(listOf(favSwipeBaseBg, favSwipeBaseBg.copy(alpha = 0.35f)))
+    }
+    val delSwipeBrush = remember(delSwipeBaseBg) {
+        Brush.horizontalGradient(listOf(delSwipeBaseBg.copy(alpha = 0.35f), delSwipeBaseBg))
+    }
 
     val showBackground by remember(entry.id) {
         derivedStateOf {
@@ -472,7 +486,7 @@ internal fun SwipeableEntryRow(
                 else -> 0
             }
             if (direction != 0) {
-                val metrics = computeEntrySwipeMetrics(rowWidthPx, density.density)
+                val metrics = currentMetrics
                 val progress = if (direction > 0) {
                     (visualOffset / metrics.favoriteTriggerPx).coerceIn(0f, 1f)
                 } else {
@@ -491,7 +505,7 @@ internal fun SwipeableEntryRow(
                 val showAsUnfavorite = lockedFavoriteState ?: entry.isFavorite
                 val visual = if (direction > 0) {
                     EntrySwipeVisual(
-                        bg = MaterialTheme.colorScheme.tertiaryContainer,
+                        bg = favSwipeBaseBg,
                         fg = MaterialTheme.colorScheme.onTertiaryContainer,
                         alignment = Alignment.CenterStart,
                         icon = if (showAsUnfavorite) AppIcons.StarOutline else AppIcons.Star,
@@ -502,7 +516,7 @@ internal fun SwipeableEntryRow(
                     )
                 } else {
                     EntrySwipeVisual(
-                        bg = MaterialTheme.colorScheme.errorContainer,
+                        bg = delSwipeBaseBg,
                         fg = MaterialTheme.colorScheme.onErrorContainer,
                         alignment = Alignment.CenterEnd,
                         icon = AppIcons.DeleteOutline,
@@ -510,22 +524,23 @@ internal fun SwipeableEntryRow(
                     )
                 }
                 val bgAlpha = (0.38f + progress * 0.62f).coerceIn(0f, 1f)
-                val bgBrush = if (direction > 0) {
-                    Brush.horizontalGradient(
-                        listOf(visual.bg.copy(alpha = bgAlpha), visual.bg.copy(alpha = bgAlpha * 0.35f))
-                    )
-                } else {
-                    Brush.horizontalGradient(
-                        listOf(visual.bg.copy(alpha = bgAlpha * 0.35f), visual.bg.copy(alpha = bgAlpha))
-                    )
-                }
+                val bgBrush = if (direction > 0) favSwipeBrush else delSwipeBrush
                 Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(bgBrush)
-                        .padding(horizontal = 20.dp),
+                    modifier = Modifier.matchParentSize(),
                     contentAlignment = visual.alignment
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer { alpha = bgAlpha }
+                            .background(bgBrush)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .padding(horizontal = 20.dp),
+                        contentAlignment = visual.alignment
+                    ) {
                     val contentAlpha = (0.45f + progress * 0.55f).coerceIn(0f, 1f)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -562,6 +577,7 @@ internal fun SwipeableEntryRow(
                                 modifier = Modifier.testTag("swipe_hint_${entry.id}")
                             )
                         }
+                    }
                     }
                 }
             }
