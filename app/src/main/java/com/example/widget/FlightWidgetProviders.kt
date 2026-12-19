@@ -42,8 +42,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -93,6 +97,9 @@ object FlightWidgetUpdater {
 
     private val _pinConfirmedEvents = MutableSharedFlow<WidgetSize>(extraBufferCapacity = 4)
     val pinConfirmedEvents: SharedFlow<WidgetSize> = _pinConfirmedEvents.asSharedFlow()
+
+    private val _timerSyncVersion = MutableStateFlow(0L)
+    val timerSyncVersion: StateFlow<Long> = _timerSyncVersion.asStateFlow()
 
     private val singleCharWeekdays = arrayOf("一", "二", "三", "四", "五", "六", "日")
     private val barViewIds = intArrayOf(
@@ -179,6 +186,7 @@ object FlightWidgetUpdater {
 
     private const val KEY_WIDGET_ACTION_TOKEN = "widget_action_token"
     private const val KEY_WIDGET_TAKEOFF_SEQ = "widget_takeoff_seq"
+    private const val KEY_PENDING_PAUSE_SHEET = "pending_widget_pause_sheet"
 
     private class WidgetSnapshot(
         val layoutVersion: Int,
@@ -299,6 +307,7 @@ object FlightWidgetUpdater {
                     .putLong(KEY_TIMER_START_ELAPSED, -1L)
                     .putLong(KEY_TIMER_ACCUMULATED_MS, 0L)
                     .putInt(KEY_TIMER_BOOT_COUNT, -1)
+                    .putBoolean(KEY_PENDING_PAUSE_SHEET, false)
                     .apply()
             }
             return null
@@ -327,17 +336,32 @@ object FlightWidgetUpdater {
         }
     }
 
-    fun toggleTimerPause(context: Context): Boolean {
+    fun consumePendingWidgetPauseSheet(context: Context): Boolean {
+        val appContext = context.applicationContext
+        synchronized(snapshotLock) {
+            val sp = getSnapshotPrefs(appContext)
+            if (!sp.getBoolean(KEY_PENDING_PAUSE_SHEET, false)) return false
+            sp.edit().putBoolean(KEY_PENDING_PAUSE_SHEET, false).apply()
+            return true
+        }
+    }
+
+    fun hasPendingWidgetPauseSheet(context: Context): Boolean =
+        getSnapshotPrefs(context.applicationContext).getBoolean(KEY_PENDING_PAUSE_SHEET, false)
+
+    fun toggleTimerPause(context: Context, fromWidget: Boolean = false): Boolean {
         val appContext = context.applicationContext
         ensureTimerStateLoaded(appContext)
         if (!cachedTimerRunning) return false
         val nowElapsed = SystemClock.elapsedRealtime()
         val wasPaused = cachedTimerPaused
+        val nowPaused: Boolean
         synchronized(snapshotLock) {
             if (wasPaused) {
                 // Resume timer
                 cachedTimerPaused = false
                 cachedTimerStartElapsed = nowElapsed
+                nowPaused = false
             } else {
                 // Pause timer
                 val currentRun = if (cachedTimerStartElapsed > 0L) {
@@ -346,15 +370,18 @@ object FlightWidgetUpdater {
                 cachedTimerAccumulatedMs += currentRun
                 cachedTimerPaused = true
                 cachedTimerStartElapsed = -1L
+                nowPaused = true
             }
-            getSnapshotPrefs(appContext).edit()
+            val editor = getSnapshotPrefs(appContext).edit()
                 .putBoolean(KEY_TIMER_PAUSED, cachedTimerPaused)
                 .putLong(KEY_TIMER_START_ELAPSED, cachedTimerStartElapsed)
                 .putLong(KEY_TIMER_ACCUMULATED_MS, cachedTimerAccumulatedMs)
-                .apply()
+                .putBoolean(KEY_PENDING_PAUSE_SHEET, nowPaused && fromWidget)
+            if (fromWidget) editor.commit() else editor.apply()
         }
+        _timerSyncVersion.update { it + 1L }
         refreshAll(appContext)
-        return cachedTimerPaused
+        return nowPaused
     }
 
     fun handlePauseToggle(
@@ -368,7 +395,7 @@ object FlightWidgetUpdater {
             try {
                 val manager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull() ?: return@launch
                 if (!isValidWidgetId(appContext, manager, size, appWidgetId)) return@launch
-                toggleTimerPause(appContext)
+                toggleTimerPause(appContext, fromWidget = true)
             } finally {
                 runCatching { pendingResult.finish() }
             }
@@ -386,6 +413,7 @@ object FlightWidgetUpdater {
         val appContext = context.applicationContext
         val start = if (running && !isPaused) (startElapsedMs ?: SystemClock.elapsedRealtime()) else -1L
         val boot = if (running) currentBootCount(appContext) else -1
+        val clearPendingPause = !running || !isPaused
         synchronized(snapshotLock) {
             cachedTimerRunning = running
             cachedTimerPaused = running && isPaused
@@ -393,24 +421,30 @@ object FlightWidgetUpdater {
             cachedTimerAccumulatedMs = if (running) accumulatedMs else 0L
             cachedTimerBootCount = boot
             timerStateLoaded = true
-            getSnapshotPrefs(appContext).edit()
+            val editor = getSnapshotPrefs(appContext).edit()
                 .putBoolean(KEY_TIMER_RUNNING, running)
                 .putBoolean(KEY_TIMER_PAUSED, cachedTimerPaused)
                 .putLong(KEY_TIMER_START_ELAPSED, start)
                 .putLong(KEY_TIMER_ACCUMULATED_MS, cachedTimerAccumulatedMs)
                 .putInt(KEY_TIMER_BOOT_COUNT, boot)
-                .apply()
+            if (clearPendingPause) {
+                editor.putBoolean(KEY_PENDING_PAUSE_SHEET, false)
+            }
+            editor.apply()
         }
         scope.launch {
             runCatching {
                 synchronized(snapshotLock) {
-                    getSnapshotPrefs(appContext).edit()
+                    val editor = getSnapshotPrefs(appContext).edit()
                         .putBoolean(KEY_TIMER_RUNNING, cachedTimerRunning)
                         .putBoolean(KEY_TIMER_PAUSED, cachedTimerPaused)
                         .putLong(KEY_TIMER_START_ELAPSED, cachedTimerStartElapsed)
                         .putLong(KEY_TIMER_ACCUMULATED_MS, cachedTimerAccumulatedMs)
                         .putInt(KEY_TIMER_BOOT_COUNT, cachedTimerBootCount)
-                        .commit()
+                    if (clearPendingPause) {
+                        editor.putBoolean(KEY_PENDING_PAUSE_SHEET, false)
+                    }
+                    editor.commit()
                 }
             }
         }
@@ -420,6 +454,7 @@ object FlightWidgetUpdater {
             }
             settleJobs.clear()
         }
+        _timerSyncVersion.update { it + 1L }
         refreshAll(appContext)
     }
 

@@ -114,13 +114,21 @@ class FlightLogViewModel(
     )
     val isStopwatchPaused: StateFlow<Boolean> = _isStopwatchPaused.asStateFlow()
 
+    init {
+        viewModelScope.launch {
+            FlightWidgetUpdater.timerSyncVersion.collect {
+                syncStopwatchState()
+            }
+        }
+    }
+
     fun syncStopwatchState() {
         _stopwatchStartMillis.value = FlightWidgetUpdater.getActiveStopwatchStartElapsed(appContext)
         _isStopwatchPaused.value = FlightWidgetUpdater.isTimerPaused(appContext)
     }
 
     fun toggleStopwatchPause() {
-        val paused = FlightWidgetUpdater.toggleTimerPause(appContext)
+        val paused = FlightWidgetUpdater.toggleTimerPause(appContext, fromWidget = false)
         _isStopwatchPaused.value = paused
         _stopwatchStartMillis.value = FlightWidgetUpdater.getActiveStopwatchStartElapsed(appContext)
     }

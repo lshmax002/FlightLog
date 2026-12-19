@@ -539,42 +539,78 @@ private fun FlightLogShell(
         }
     }
 
-    // Trigger takeoff animation on every app entry / unlock
+    fun maybeOpenPendingWidgetPauseSheet(): Boolean {
+        viewModel.syncStopwatchState()
+        if (!FlightWidgetUpdater.consumePendingWidgetPauseSheet(context)) return false
+        if (!FlightWidgetUpdater.isTimerPaused(context)) return false
+        val result = viewModel.stopStopwatchAndConsume() ?: return false
+        if (latestSoundEnabled) {
+            FlightSoundEffects.playLanding(context)
+        }
+        showTimerBlockedDialog = false
+        editingEntry = null
+        prefilledDuration = result.durationMinutes
+        isFromStopwatch = true
+        stopwatchElapsedSeconds = result.elapsedSeconds
+        stopwatchElapsedMillis = result.elapsedMillis
+        showEditorSheet = true
+        return true
+    }
+
+    // Trigger takeoff animation on every app entry / unlock, or open pending widget-pause backfill sheet
     var hasTriggeredInitialUnlock by remember { mutableStateOf(false) }
     LaunchedEffect(preferences.loaded) {
         if (preferences.loaded && !hasTriggeredInitialUnlock) {
             hasTriggeredInitialUnlock = true
-            showPlusOneBadge = false
-            isReturnPulse = true
-            pulseTrigger += 1
+            val openedSheet = maybeOpenPendingWidgetPauseSheet()
+            if (!openedSheet) {
+                showPlusOneBadge = false
+                isReturnPulse = true
+                pulseTrigger += 1
+            }
         }
     }
 
     LaunchedEffect(unlockTrigger) {
         if (unlockTrigger > 0 && preferences.loaded) {
-            showPlusOneBadge = false
-            isReturnPulse = true
-            pulseTrigger += 1
+            val openedSheet = maybeOpenPendingWidgetPauseSheet()
+            if (!openedSheet) {
+                showPlusOneBadge = false
+                isReturnPulse = true
+                pulseTrigger += 1
+            }
         }
     }
 
-    // Replay takeoff animation (with +1) when resuming after a home-screen widget launch or return
+    // Live sync for split-screen / in-process widget actions while resumed
     val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, preferences.loaded) {
+        if (!preferences.loaded) return@LaunchedEffect
+        FlightWidgetUpdater.timerSyncVersion.collect {
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                maybeOpenPendingWidgetPauseSheet()
+            }
+        }
+    }
+
+    // Sync stopwatch state and replay takeoff animation when resuming after a home-screen widget action
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
                 rocketState.abortAll(rocketScope, context)
             } else if (event == Lifecycle.Event.ON_RESUME) {
+                val openedSheet = maybeOpenPendingWidgetPauseSheet()
+                val syncedRunning = FlightWidgetUpdater.isTimerRunning(context)
                 val seq = FlightWidgetUpdater.getWidgetTakeoffSeq(context)
                 if (seq > lastSeenWidgetSeq) {
                     lastSeenWidgetSeq = seq
-                    if (!latestIsTimerRunning && latestCurrentRoute == ROUTE_COUNTER) {
+                    if (!openedSheet && !syncedRunning && latestCurrentRoute == ROUTE_COUNTER) {
                         showPlusOneBadge = true
                         isReturnPulse = false
                         pulseTrigger += 1
                     }
                 } else {
-                    if (!latestIsTimerRunning && latestCurrentRoute == ROUTE_COUNTER) {
+                    if (!openedSheet && !syncedRunning && latestCurrentRoute == ROUTE_COUNTER) {
                         showPlusOneBadge = false
                         isReturnPulse = true
                         pulseTrigger += 1
@@ -779,6 +815,7 @@ private fun FlightLogShell(
                                 isMutating = isMutating,
                                 stopwatchStartMillis = stopwatchStartMillis,
                                 isStopwatchPaused = isStopwatchPaused,
+                                onToggleStopwatchPause = { viewModel.toggleStopwatchPause() },
                                 pulseTrigger = pulseTrigger,
                                 lastPlayedPulse = lastPlayedPulse,
                                 showPlusOneBadge = showPlusOneBadge,

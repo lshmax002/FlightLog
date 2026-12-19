@@ -60,7 +60,10 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,6 +125,7 @@ fun CounterScreen(
     onPulseConsumed: (Int) -> Unit = {},
     onBlockedByTimer: () -> Unit = {},
     isStopwatchPaused: Boolean = false,
+    onToggleStopwatchPause: () -> Unit = {},
     rocketState: RocketEasterEggState? = null,
     onRocketChargeStart: () -> Unit = {},
     onRocketChargeCancel: () -> Unit = {},
@@ -198,60 +202,66 @@ fun CounterScreen(
                             val view = LocalView.current
                             val extended = LocalFlightLogColors.current
                             val timerRunning = stopwatchStartMillis != null
-                            val addInteraction = remember { MutableInteractionSource() }
-                            val addLockedTint = MaterialTheme.colorScheme.surfaceVariant.copy(
-                                alpha = if (extended.isDark) 0.44f else 0.56f
-                            )
-                            val addIdleTint = if (extended.isDark) {
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.46f)
-                            } else {
-                                Color.White.copy(alpha = 0.52f)
-                            }
-                            val addBg by animateColorAsState(
-                                targetValue = if (timerRunning) addLockedTint else addIdleTint,
-                                animationSpec = tween(200),
-                                label = "add_btn_bg"
-                            )
-                            LiquidGlassButton(
-                                onClick = {
-                                    if (timerRunning) {
-                                        view.performRejectHaptic()
-                                        onBlockedByTimer()
-                                    } else {
-                                        view.performTapHaptic()
-                                        onOpenDetailedAdd()
-                                    }
+
+                            // Left slot morphs smoothly between "Detailed Add" (idle) and "Pause / Resume" (timing)
+                            AnimatedContent(
+                                targetState = timerRunning,
+                                transitionSpec = {
+                                    (fadeIn(tween(220, easing = FlightMotion.EmphasizedDecelerate)) +
+                                        scaleIn(tween(240, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.96f)) togetherWith
+                                        (fadeOut(tween(150)) +
+                                            scaleOut(tween(160), targetScale = 0.96f))
                                 },
-                                interactionSource = addInteraction,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(50.dp)
-                                    .testTag("detailed_add_button"),
-                                shape = RoundedCornerShape(18.dp),
-                                tier = LiquidGlassTier.BUTTON,
-                                tint = addBg,
-                                borderColor = if (timerRunning) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.58f) else Color.Unspecified,
-                                pressedScale = 0.96f
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (timerRunning) AppIcons.Timer else Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = if (timerRunning) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.90f)
-                                        else MaterialTheme.colorScheme.primary
+                                modifier = Modifier.weight(1f),
+                                label = "left_action_morph"
+                            ) { running ->
+                                if (running) {
+                                    StopwatchPauseButton(
+                                        isPaused = isStopwatchPaused,
+                                        onTogglePause = onToggleStopwatchPause,
+                                        modifier = Modifier.fillMaxWidth()
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = stringResource(R.string.counter_detailed_add),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (timerRunning) MaterialTheme.colorScheme.onSurfaceVariant
-                                        else MaterialTheme.colorScheme.onSurface
-                                    )
+                                } else {
+                                    val addInteraction = remember { MutableInteractionSource() }
+                                    val addIdleTint = if (extended.isDark) {
+                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.46f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.52f)
+                                    }
+                                    LiquidGlassButton(
+                                        onClick = {
+                                            view.performTapHaptic()
+                                            onOpenDetailedAdd()
+                                        },
+                                        interactionSource = addInteraction,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(50.dp)
+                                            .testTag("detailed_add_button"),
+                                        shape = RoundedCornerShape(18.dp),
+                                        tier = LiquidGlassTier.BUTTON,
+                                        tint = addIdleTint,
+                                        pressedScale = 0.96f
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center,
+                                            modifier = Modifier.padding(horizontal = 12.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.counter_detailed_add),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -425,6 +435,88 @@ fun CounterScreen(
 }
 
 @Composable
+private fun StopwatchPauseButton(
+    isPaused: Boolean,
+    onTogglePause: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val view = LocalView.current
+    val extended = LocalFlightLogColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val labelText = stringResource(
+        if (isPaused) R.string.counter_timer_resume else R.string.counter_timer_pause
+    )
+    val accentColor by animateColorAsState(
+        targetValue = if (isPaused) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
+        animationSpec = tween(220, easing = FlightMotion.StandardEasing),
+        label = "pause_btn_accent"
+    )
+    val bgTint by animateColorAsState(
+        targetValue = if (isPaused) {
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (extended.isDark) 0.62f else 0.72f)
+        } else {
+            MaterialTheme.colorScheme.surface.copy(alpha = if (extended.isDark) 0.48f else 0.60f)
+        },
+        animationSpec = tween(220, easing = FlightMotion.StandardEasing),
+        label = "pause_btn_bg"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (isPaused) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+        animationSpec = tween(220),
+        label = "pause_btn_text"
+    )
+
+    LiquidGlassButton(
+        onClick = {
+            view.performTapHaptic()
+            onTogglePause()
+        },
+        interactionSource = interactionSource,
+        modifier = modifier
+            .height(50.dp)
+            .testTag("stopwatch_pause_button")
+            .semantics { contentDescription = labelText },
+        shape = RoundedCornerShape(18.dp),
+        tier = LiquidGlassTier.BUTTON,
+        tint = bgTint,
+        borderColor = accentColor.copy(alpha = if (isPaused) 0.72f else 0.48f),
+        pressedScale = 0.96f
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        ) {
+            AnimatedContent(
+                targetState = isPaused,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + scaleIn(tween(200), initialScale = 0.72f)) togetherWith
+                        (fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.72f))
+                },
+                label = "pause_icon_morph"
+            ) { paused ->
+                Icon(
+                    painter = painterResource(
+                        if (paused) R.drawable.ic_widget_play else R.drawable.ic_widget_pause
+                    ),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = accentColor
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = labelText,
+                style = MaterialTheme.typography.labelLarge,
+                color = labelColor,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
 private fun StopwatchActionButton(
     stopwatchStartMillis: Long?,
     onStart: () -> Unit,
@@ -442,10 +534,10 @@ private fun StopwatchActionButton(
         Color.White.copy(alpha = 0.52f)
     }
     val bgColor by animateColorAsState(
-        targetValue = if (timerRunning) {
-            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (extended.isDark) 0.72f else 0.78f)
-        } else {
-            swIdleTint
+        targetValue = when {
+            timerRunning && isStopwatchPaused -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (extended.isDark) 0.50f else 0.58f)
+            timerRunning -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (extended.isDark) 0.72f else 0.78f)
+            else -> swIdleTint
         },
         animationSpec = tween(240, easing = FlightMotion.StandardEasing),
         label = "stopwatch_bg"
@@ -456,6 +548,9 @@ private fun StopwatchActionButton(
         animationSpec = tween(220),
         label = "stopwatch_tint"
     )
+    val stopContentDesc = stringResource(
+        if (timerRunning) R.string.counter_timer_stop else R.string.counter_timer_start
+    )
 
     LiquidGlassButton(
         onClick = {
@@ -465,11 +560,16 @@ private fun StopwatchActionButton(
         interactionSource = interactionSource,
         modifier = modifier
             .height(50.dp)
-            .testTag("stopwatch_button"),
+            .testTag("stopwatch_button")
+            .semantics { contentDescription = stopContentDesc },
         shape = RoundedCornerShape(18.dp),
         tier = LiquidGlassTier.BUTTON,
         tint = bgColor,
-        borderColor = if (timerRunning) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.80f) else Color.Unspecified,
+        borderColor = when {
+            timerRunning && isStopwatchPaused -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.52f)
+            timerRunning -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.80f)
+            else -> Color.Unspecified
+        },
         pressedScale = 0.96f
     ) {
         Row(

@@ -718,20 +718,117 @@ fun PinPadContent(
     var digits by remember(resetKey) { mutableStateOf("") }
     var isErrorFlashing by remember(resetKey) { mutableStateOf(false) }
 
-    // Shared optical light-source ripple state for neighboring Liquid Glass keys
+    // Shared optical light-source state for sustained press-and-hold + smooth lingering release glow
     var lastLightRow by remember { mutableIntStateOf(-1) }
     var lastLightCol by remember { mutableIntStateOf(-1) }
+    val activePressedKeys = remember { ArrayDeque<Pair<Int, Int>>() }
     val ambientPulse = remember { Animatable(0f) }
+    val ambientSpread = remember { Animatable(0f) }
+    var lightAnimJob by remember { mutableStateOf<Job?>(null) }
+    var spreadAnimJob by remember { mutableStateOf<Job?>(null) }
 
-    fun emitKeyLight(row: Int, col: Int) {
+    fun startSustainedLight(row: Int, col: Int) {
+        val key = row to col
+        activePressedKeys.remove(key)
+        activePressedKeys.addLast(key)
+        val switchedOrigin = lastLightRow != row || lastLightCol != col
         lastLightRow = row
         lastLightCol = col
-        padScope.launch {
-            ambientPulse.snapTo(1f)
+
+        lightAnimJob?.cancel()
+        lightAnimJob = padScope.launch {
+            val remaining = (1f - ambientPulse.value).coerceIn(0f, 1f)
+            if (remaining > 0.01f) {
+                ambientPulse.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = (110f * remaining).toInt().coerceAtLeast(45),
+                        easing = FlightMotion.EmphasizedDecelerate
+                    )
+                )
+            }
+        }
+        if (switchedOrigin || ambientSpread.value < 0.99f) {
+            spreadAnimJob?.cancel()
+            spreadAnimJob = padScope.launch {
+                if (switchedOrigin && ambientPulse.value < 0.35f) {
+                    ambientSpread.snapTo(0f)
+                }
+                ambientSpread.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 200, easing = FlightMotion.EmphasizedDecelerate)
+                )
+            }
+        }
+    }
+
+    fun releaseSustainedLight(row: Int, col: Int) {
+        val removed = activePressedKeys.remove(row to col)
+        if (!removed) return
+        val nextHeld = activePressedKeys.lastOrNull()
+        if (nextHeld != null) {
+            lastLightRow = nextHeld.first
+            lastLightCol = nextHeld.second
+            return
+        }
+        lightAnimJob?.cancel()
+        lightAnimJob = padScope.launch {
+            // Ensure ultra-short taps still bloom visibly before lingering out smoothly
+            if (ambientPulse.value < 0.92f) {
+                ambientPulse.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 65, easing = FlightMotion.EmphasizedDecelerate)
+                )
+            }
             ambientPulse.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 480, easing = FlightMotion.EmphasizedDecelerate)
+                animationSpec = tween(durationMillis = 620, easing = FlightMotion.EmphasizedDecelerate)
             )
+            ambientSpread.snapTo(0f)
+        }
+    }
+
+    fun emitKeyTapFallback(row: Int, col: Int) {
+        if (activePressedKeys.isNotEmpty()) return
+        val originChanged = lastLightRow != row || lastLightCol != col
+        if (!originChanged && ambientPulse.value >= 0.45f) return
+        lastLightRow = row
+        lastLightCol = col
+        lightAnimJob?.cancel()
+        lightAnimJob = padScope.launch {
+            if (ambientPulse.value < 0.95f) {
+                ambientPulse.snapTo(maxOf(ambientPulse.value, 0.86f))
+                ambientPulse.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 55, easing = FlightMotion.EmphasizedDecelerate)
+                )
+            }
+            ambientPulse.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 620, easing = FlightMotion.EmphasizedDecelerate)
+            )
+            ambientSpread.snapTo(0f)
+        }
+        spreadAnimJob?.cancel()
+        spreadAnimJob = padScope.launch {
+            ambientSpread.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 180, easing = FlightMotion.EmphasizedDecelerate)
+            )
+        }
+    }
+
+    LaunchedEffect(isSuccess, isBusy) {
+        if ((isSuccess || isBusy) && activePressedKeys.isNotEmpty()) {
+            activePressedKeys.clear()
+            lightAnimJob?.cancel()
+            lightAnimJob = padScope.launch {
+                ambientPulse.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 480, easing = FlightMotion.EmphasizedDecelerate)
+                )
+                ambientSpread.snapTo(0f)
+            }
         }
     }
 
@@ -1036,9 +1133,14 @@ fun PinPadContent(
                                     lightRowProvider = { lastLightRow },
                                     lightColProvider = { lastLightCol },
                                     lightPulseProvider = { ambientPulse.value },
+                                    lightSpreadProvider = { ambientSpread.value },
+                                    onPressChanged = { pressed ->
+                                        if (pressed) startSustainedLight(rowIdx, colIdx)
+                                        else releaseSustainedLight(rowIdx, colIdx)
+                                    },
                                     onClick = {
                                         if (!inputEnabled) return@PinActionKey
-                                        emitKeyLight(rowIdx, colIdx)
+                                        emitKeyTapFallback(rowIdx, colIdx)
                                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                         view.playSoundEffect(SoundEffectConstants.CLICK)
                                         isErrorFlashing = false
@@ -1060,9 +1162,14 @@ fun PinPadContent(
                                     lightRowProvider = { lastLightRow },
                                     lightColProvider = { lastLightCol },
                                     lightPulseProvider = { ambientPulse.value },
+                                    lightSpreadProvider = { ambientSpread.value },
+                                    onPressChanged = { pressed ->
+                                        if (pressed) startSustainedLight(rowIdx, colIdx)
+                                        else releaseSustainedLight(rowIdx, colIdx)
+                                    },
                                     onClick = {
                                         if (!inputEnabled) return@PinActionKey
-                                        emitKeyLight(rowIdx, colIdx)
+                                        emitKeyTapFallback(rowIdx, colIdx)
                                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                         view.playSoundEffect(SoundEffectConstants.CLICK)
                                         isErrorFlashing = false
@@ -1084,9 +1191,14 @@ fun PinPadContent(
                                     lightRowProvider = { lastLightRow },
                                     lightColProvider = { lastLightCol },
                                     lightPulseProvider = { ambientPulse.value },
+                                    lightSpreadProvider = { ambientSpread.value },
+                                    onPressChanged = { pressed ->
+                                        if (pressed) startSustainedLight(rowIdx, colIdx)
+                                        else releaseSustainedLight(rowIdx, colIdx)
+                                    },
                                     onClick = {
                                         if (digits.length < pinLength && inputEnabled) {
-                                            emitKeyLight(rowIdx, colIdx)
+                                            emitKeyTapFallback(rowIdx, colIdx)
                                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                             view.playSoundEffect(SoundEffectConstants.CLICK)
                                             isErrorFlashing = false
@@ -1269,43 +1381,37 @@ private fun computeKeyLightFactor(
     colIdx: Int,
     srcRow: Int,
     srcCol: Int,
-    wave: Float
+    lightLevel: Float,
+    spread: Float
 ): Float {
-    if (wave <= 0.005f || srcRow < 0 || srcCol < 0) return 0f
+    if (lightLevel <= 0.005f || srcRow < 0 || srcCol < 0) return 0f
     val dx = (srcCol - colIdx).toFloat()
     val dy = (srcRow - rowIdx).toFloat()
     val dist = hypot(dx, dy)
     if (dist < 0.1f || dist > KEY_LIGHT_MAX_DIST) return 0f
-    // Distance falloff paired with a subtle outward-propagating ripple crest
-    val falloff = ((KEY_LIGHT_MAX_DIST - dist) / (KEY_LIGHT_MAX_DIST - 1f)).coerceIn(0f, 1f).pow(1.6f)
-    val elapsed = 1f - wave
-    val delayOffset = ((dist - 1f) * 0.16f).coerceIn(0f, 0.24f)
-    val localElapsed = ((elapsed - delayOffset) / (1f - delayOffset)).coerceIn(0f, 1f)
-    val envelope = if (elapsed < delayOffset) {
-        (elapsed / delayOffset.coerceAtLeast(0.01f)) * 0.22f
-    } else {
-        val bell = sin(localElapsed.coerceIn(0f, 1f) * PI.toFloat()).pow(0.65f)
-        val tail = (1f - localElapsed).pow(1.15f)
-        maxOf(bell * 0.85f, tail) * (1f - localElapsed * 0.92f).coerceIn(0f, 1f)
-    }
-    return (falloff * envelope).coerceIn(0f, 1f)
+    // Sustained distance falloff that blooms outward smoothly on press and fades cohesively on release
+    val falloff = ((KEY_LIGHT_MAX_DIST - dist) / (KEY_LIGHT_MAX_DIST - 1f)).coerceIn(0f, 1f).pow(1.45f)
+    val threshold = ((dist - 1f) * 0.22f).coerceIn(0f, 0.35f)
+    val spreadFactor = ((spread - threshold) / (1f - threshold)).coerceIn(0f, 1f)
+    return (falloff * spreadFactor * lightLevel).coerceIn(0f, 1f)
 }
 
 /**
  * Renders an understated optical specular rim arc and whisper-soft internal glass caustic
- * on the edge of a Liquid Glass button facing the recently tapped neighbor key.
+ * on the edge of a Liquid Glass button facing the pressed or recently released neighbor key.
  */
 private fun DrawScope.drawNeighborLightRim(
     rowIdx: Int,
     colIdx: Int,
     srcRow: Int,
     srcCol: Int,
-    wave: Float,
+    lightLevel: Float,
+    spread: Float,
     specColor: Color,
     glowColor: Color,
     isDark: Boolean
 ) {
-    val intensity = computeKeyLightFactor(rowIdx, colIdx, srcRow, srcCol, wave)
+    val intensity = computeKeyLightFactor(rowIdx, colIdx, srcRow, srcCol, lightLevel, spread)
     if (intensity <= 0.005f) return
     val dx = (srcCol - colIdx).toFloat()
     val dy = (srcRow - rowIdx).toFloat()
@@ -1315,17 +1421,17 @@ private fun DrawScope.drawNeighborLightRim(
     val uy = dy / dist
     val radius = size.minDimension * 0.5f
     val edgeCenter = Offset(center.x + ux * radius, center.y + uy * radius)
-    val rimAlpha = (if (isDark) 0.68f else 0.78f) * intensity
-    val causticAlpha = (if (isDark) 0.17f else 0.20f) * intensity
-    val rimStrokePx = 1.75.dp.toPx()
+    val rimAlpha = (if (isDark) 0.66f else 0.76f) * intensity
+    val causticAlpha = (if (isDark) 0.16f else 0.19f) * intensity
+    val rimStrokePx = 1.7.dp.toPx()
 
-    // Whisper-soft internal caustic spilling into the curved glass edge facing the tapped digit
+    // Whisper-soft internal caustic spilling into the curved glass edge facing the active digit
     val causticBrush = Brush.radialGradient(
         0.0f to specColor.copy(alpha = causticAlpha),
-        0.58f to glowColor.copy(alpha = causticAlpha * 0.36f),
+        0.58f to glowColor.copy(alpha = causticAlpha * 0.38f),
         1.0f to Color.Transparent,
         center = edgeCenter,
-        radius = radius * 0.88f
+        radius = radius * 0.92f
     )
     drawCircle(brush = causticBrush, radius = radius)
 
@@ -1333,10 +1439,10 @@ private fun DrawScope.drawNeighborLightRim(
     val rimBrush = Brush.radialGradient(
         0.0f to specColor.copy(alpha = rimAlpha),
         0.48f to glowColor.copy(alpha = rimAlpha * 0.44f),
-        0.84f to glowColor.copy(alpha = rimAlpha * 0.09f),
+        0.84f to glowColor.copy(alpha = rimAlpha * 0.10f),
         1.0f to Color.Transparent,
         center = edgeCenter,
-        radius = radius * 1.16f
+        radius = radius * 1.18f
     )
     drawCircle(
         brush = rimBrush,
@@ -1356,16 +1462,70 @@ private fun PinDigitKey(
     lightRowProvider: () -> Int,
     lightColProvider: () -> Int,
     lightPulseProvider: () -> Float,
+    lightSpreadProvider: () -> Float,
+    onPressChanged: (Boolean) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val extended = LocalFlightLogColors.current
     val scope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val tapPulse = remember { Animatable(0f) }
+    val keyGlow = remember { Animatable(0f) }
+    var glowAnimJob by remember { mutableStateOf<Job?>(null) }
 
-    val pressAnim = animateFloatAsState(
+    val latestOnPressChanged by androidx.compose.runtime.rememberUpdatedState(onPressChanged)
+    val latestEnabled by androidx.compose.runtime.rememberUpdatedState(enabled)
+
+    LaunchedEffect(interactionSource) {
+        interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is androidx.compose.foundation.interaction.PressInteraction.Press -> {
+                    if (latestEnabled) {
+                        latestOnPressChanged(true)
+                        glowAnimJob?.cancel()
+                        glowAnimJob = scope.launch {
+                            val remaining = (1f - keyGlow.value).coerceIn(0f, 1f)
+                            if (remaining > 0.01f) {
+                                keyGlow.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = (85f * remaining).toInt().coerceAtLeast(35),
+                                        easing = FlightMotion.EmphasizedDecelerate
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                is androidx.compose.foundation.interaction.PressInteraction.Release,
+                is androidx.compose.foundation.interaction.PressInteraction.Cancel -> {
+                    latestOnPressChanged(false)
+                    glowAnimJob?.cancel()
+                    glowAnimJob = scope.launch {
+                        if (keyGlow.value < 0.90f) {
+                            keyGlow.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 55, easing = FlightMotion.EmphasizedDecelerate)
+                            )
+                        }
+                        keyGlow.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = 480, easing = FlightMotion.EmphasizedDecelerate)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            latestOnPressChanged(false)
+        }
+    }
+
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScaleAnim = animateFloatAsState(
         targetValue = if (isPressed && enabled) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessHigh),
         label = "key_press_$digit"
@@ -1377,7 +1537,7 @@ private fun PinDigitKey(
         Color.White.copy(alpha = 0.42f)
     }
     val pressedTint = MaterialTheme.colorScheme.primaryContainer.copy(
-        alpha = if (extended.isDark) 0.72f else 0.80f
+        alpha = if (extended.isDark) 0.68f else 0.76f
     )
     val pressedBorder = primary.copy(alpha = 0.85f)
     val neighborSpecColor = remember(primary, extended.isDark) {
@@ -1385,17 +1545,19 @@ private fun PinDigitKey(
     }
     val idleTextColor = MaterialTheme.colorScheme.onSurface
     val pressedTextColor = MaterialTheme.colorScheme.onPrimaryContainer
-    val keyRipple = remember(primary) { ripple(bounded = true, color = primary.copy(alpha = 0.24f)) }
+    val keyRipple = remember(primary) { ripple(bounded = true, color = primary.copy(alpha = 0.22f)) }
 
     Box(
         modifier = modifier
             .size(size)
             .graphicsLayer {
-                val strength = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
+                val glow = keyGlow.value.coerceIn(0f, 1f)
+                val press = maxOf(pressScaleAnim.value, glow * 0.42f).coerceIn(0f, 1f)
                 val srcRow = lightRowProvider()
                 val srcCol = lightColProvider()
                 val wave = lightPulseProvider()
-                val neighborIntensity = computeKeyLightFactor(rowIdx, colIdx, srcRow, srcCol, wave)
+                val spread = lightSpreadProvider()
+                val neighborIntensity = computeKeyLightFactor(rowIdx, colIdx, srcRow, srcCol, wave, spread)
                 var tx = 0f
                 var ty = 0f
                 if (neighborIntensity > 0.005f) {
@@ -1403,12 +1565,12 @@ private fun PinDigitKey(
                     val dy = (srcRow - rowIdx).toFloat()
                     val dist = hypot(dx, dy)
                     if (dist >= 0.1f) {
-                        val bumpPx = 1.1.dp.toPx() * neighborIntensity
+                        val bumpPx = 1.0.dp.toPx() * neighborIntensity
                         tx = -(dx / dist) * bumpPx
                         ty = -(dy / dist) * bumpPx
                     }
                 }
-                val s = 1f - 0.12f * strength - 0.015f * neighborIntensity
+                val s = 1f - 0.10f * press - 0.012f * neighborIntensity
                 translationX = tx
                 translationY = ty
                 scaleX = s
@@ -1422,25 +1584,35 @@ private fun PinDigitKey(
             )
             .clip(CircleShape)
             .drawBehind {
-                // Neighboring key directional specular highlight & internal glass caustic
+                // Neighboring key sustained directional specular highlight & internal glass caustic
                 drawNeighborLightRim(
                     rowIdx = rowIdx,
                     colIdx = colIdx,
                     srcRow = lightRowProvider(),
                     srcCol = lightColProvider(),
-                    wave = lightPulseProvider(),
+                    lightLevel = lightPulseProvider(),
+                    spread = lightSpreadProvider(),
                     specColor = neighborSpecColor,
                     glowColor = primary,
                     isDark = extended.isDark
                 )
-                // Direct pressed/tap pulse overlay
-                val strength = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
-                if (strength > 0.005f) {
+                // Direct sustained key illumination (luminous core + frosted tint + specular rim)
+                val glow = keyGlow.value.coerceIn(0f, 1f)
+                if (glow > 0.005f) {
                     val strokePx = 1.8.dp.toPx()
-                    drawCircle(color = pressedTint.copy(alpha = pressedTint.alpha * strength))
+                    val radius = this.size.minDimension * 0.5f
+                    drawCircle(color = pressedTint.copy(alpha = pressedTint.alpha * glow))
+                    val coreBrush = Brush.radialGradient(
+                        0.0f to neighborSpecColor.copy(alpha = (if (extended.isDark) 0.24f else 0.30f) * glow),
+                        0.68f to primary.copy(alpha = (if (extended.isDark) 0.10f else 0.12f) * glow),
+                        1.0f to Color.Transparent,
+                        center = center,
+                        radius = radius
+                    )
+                    drawCircle(brush = coreBrush, radius = radius)
                     drawCircle(
-                        color = pressedBorder.copy(alpha = pressedBorder.alpha * strength),
-                        radius = (this.size.minDimension - strokePx) * 0.5f,
+                        color = pressedBorder.copy(alpha = pressedBorder.alpha * glow),
+                        radius = radius - strokePx * 0.5f,
                         style = Stroke(width = strokePx)
                     )
                 }
@@ -1450,12 +1622,19 @@ private fun PinDigitKey(
                 interactionSource = interactionSource,
                 indication = keyRipple,
                 onClick = {
-                    scope.launch {
-                        tapPulse.snapTo(1f)
-                        tapPulse.animateTo(
-                            targetValue = 0f,
-                            animationSpec = tween(durationMillis = 240, easing = FlightMotion.EmphasizedDecelerate)
-                        )
+                    if (keyGlow.value < 0.6f) {
+                        glowAnimJob?.cancel()
+                        glowAnimJob = scope.launch {
+                            keyGlow.snapTo(maxOf(keyGlow.value, 0.85f))
+                            keyGlow.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 45, easing = FlightMotion.EmphasizedDecelerate)
+                            )
+                            keyGlow.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 480, easing = FlightMotion.EmphasizedDecelerate)
+                            )
+                        }
                     }
                     onClick()
                 }
@@ -1470,8 +1649,7 @@ private fun PinDigitKey(
             ),
             color = idleTextColor,
             modifier = Modifier.graphicsLayer {
-                val strength = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
-                alpha = 1f - strength * 0.85f
+                alpha = 1f - keyGlow.value.coerceIn(0f, 1f) * 0.85f
             }
         )
         Text(
@@ -1482,7 +1660,7 @@ private fun PinDigitKey(
             ),
             color = pressedTextColor,
             modifier = Modifier.graphicsLayer {
-                alpha = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
+                alpha = keyGlow.value.coerceIn(0f, 1f)
             }
         )
     }
@@ -1500,6 +1678,8 @@ private fun PinActionKey(
     lightRowProvider: () -> Int,
     lightColProvider: () -> Int,
     lightPulseProvider: () -> Float,
+    lightSpreadProvider: () -> Float,
+    onPressChanged: (Boolean) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1510,9 +1690,62 @@ private fun PinActionKey(
     )
     val scope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
+    val keyGlow = remember { Animatable(0f) }
+    var glowAnimJob by remember { mutableStateOf<Job?>(null) }
+
+    val latestOnPressChanged by androidx.compose.runtime.rememberUpdatedState(onPressChanged)
+    val latestInteractive by androidx.compose.runtime.rememberUpdatedState(visible && enabled)
+
+    LaunchedEffect(interactionSource) {
+        interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is androidx.compose.foundation.interaction.PressInteraction.Press -> {
+                    if (latestInteractive) {
+                        latestOnPressChanged(true)
+                        glowAnimJob?.cancel()
+                        glowAnimJob = scope.launch {
+                            val remaining = (1f - keyGlow.value).coerceIn(0f, 1f)
+                            if (remaining > 0.01f) {
+                                keyGlow.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = (85f * remaining).toInt().coerceAtLeast(35),
+                                        easing = FlightMotion.EmphasizedDecelerate
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                is androidx.compose.foundation.interaction.PressInteraction.Release,
+                is androidx.compose.foundation.interaction.PressInteraction.Cancel -> {
+                    latestOnPressChanged(false)
+                    glowAnimJob?.cancel()
+                    glowAnimJob = scope.launch {
+                        if (keyGlow.value < 0.90f) {
+                            keyGlow.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 55, easing = FlightMotion.EmphasizedDecelerate)
+                            )
+                        }
+                        keyGlow.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = 480, easing = FlightMotion.EmphasizedDecelerate)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(visible, enabled) {
+        if (!visible || !enabled) {
+            latestOnPressChanged(false)
+        }
+    }
+
     val isPressed by interactionSource.collectIsPressedAsState()
-    val tapPulse = remember { Animatable(0f) }
-    val pressAnim = animateFloatAsState(
+    val pressScaleAnim = animateFloatAsState(
         targetValue = if (isPressed && enabled) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessHigh),
         label = "action_key_press"
@@ -1530,18 +1763,20 @@ private fun PinActionKey(
         lerp(primary, Color.White, if (isDark) 0.74f else 0.66f)
     }
     val idleIconColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val keyRipple = remember(primary) { ripple(bounded = true, color = primary.copy(alpha = 0.24f)) }
+    val keyRipple = remember(primary) { ripple(bounded = true, color = primary.copy(alpha = 0.22f)) }
 
     Box(
         modifier = modifier
             .size(size)
             .graphicsLayer {
                 alpha = alphaState.value
-                val strength = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
+                val glow = keyGlow.value.coerceIn(0f, 1f)
+                val press = maxOf(pressScaleAnim.value, glow * 0.42f).coerceIn(0f, 1f)
                 val srcRow = lightRowProvider()
                 val srcCol = lightColProvider()
                 val wave = lightPulseProvider()
-                val neighborIntensity = computeKeyLightFactor(rowIdx, colIdx, srcRow, srcCol, wave)
+                val spread = lightSpreadProvider()
+                val neighborIntensity = computeKeyLightFactor(rowIdx, colIdx, srcRow, srcCol, wave, spread)
                 var tx = 0f
                 var ty = 0f
                 if (visible && neighborIntensity > 0.005f) {
@@ -1549,12 +1784,12 @@ private fun PinActionKey(
                     val dy = (srcRow - rowIdx).toFloat()
                     val dist = hypot(dx, dy)
                     if (dist >= 0.1f) {
-                        val bumpPx = 1.1.dp.toPx() * neighborIntensity
+                        val bumpPx = 1.0.dp.toPx() * neighborIntensity
                         tx = -(dx / dist) * bumpPx
                         ty = -(dy / dist) * bumpPx
                     }
                 }
-                val s = 1f - 0.12f * strength - 0.015f * (if (visible) neighborIntensity else 0f)
+                val s = 1f - 0.10f * press - 0.012f * (if (visible) neighborIntensity else 0f)
                 translationX = tx
                 translationY = ty
                 scaleX = s
@@ -1579,19 +1814,29 @@ private fun PinActionKey(
                         colIdx = colIdx,
                         srcRow = lightRowProvider(),
                         srcCol = lightColProvider(),
-                        wave = lightPulseProvider(),
+                        lightLevel = lightPulseProvider(),
+                        spread = lightSpreadProvider(),
                         specColor = neighborSpecColor,
                         glowColor = primary,
                         isDark = isDark
                     )
                 }
-                val strength = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
-                if (visible && strength > 0.005f) {
+                val glow = keyGlow.value.coerceIn(0f, 1f)
+                if (visible && glow > 0.005f) {
                     val strokePx = 1.6.dp.toPx()
-                    drawCircle(color = pressedBg.copy(alpha = pressedBg.alpha * strength))
+                    val radius = this.size.minDimension * 0.5f
+                    drawCircle(color = pressedBg.copy(alpha = pressedBg.alpha * glow))
+                    val coreBrush = Brush.radialGradient(
+                        0.0f to neighborSpecColor.copy(alpha = (if (isDark) 0.22f else 0.28f) * glow),
+                        0.68f to primary.copy(alpha = (if (isDark) 0.08f else 0.10f) * glow),
+                        1.0f to Color.Transparent,
+                        center = center,
+                        radius = radius
+                    )
+                    drawCircle(brush = coreBrush, radius = radius)
                     drawCircle(
-                        color = pressedBorder.copy(alpha = pressedBorder.alpha * strength),
-                        radius = (this.size.minDimension - strokePx) * 0.5f,
+                        color = pressedBorder.copy(alpha = pressedBorder.alpha * glow),
+                        radius = radius - strokePx * 0.5f,
                         style = Stroke(width = strokePx)
                     )
                 }
@@ -1601,12 +1846,19 @@ private fun PinActionKey(
                 interactionSource = interactionSource,
                 indication = keyRipple,
                 onClick = {
-                    scope.launch {
-                        tapPulse.snapTo(1f)
-                        tapPulse.animateTo(
-                            targetValue = 0f,
-                            animationSpec = tween(durationMillis = 240, easing = FlightMotion.EmphasizedDecelerate)
-                        )
+                    if (keyGlow.value < 0.6f) {
+                        glowAnimJob?.cancel()
+                        glowAnimJob = scope.launch {
+                            keyGlow.snapTo(maxOf(keyGlow.value, 0.85f))
+                            keyGlow.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 45, easing = FlightMotion.EmphasizedDecelerate)
+                            )
+                            keyGlow.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 480, easing = FlightMotion.EmphasizedDecelerate)
+                            )
+                        }
                     }
                     onClick()
                 }
@@ -1620,8 +1872,7 @@ private fun PinActionKey(
             modifier = Modifier
                 .size(22.dp)
                 .graphicsLayer {
-                    val strength = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
-                    alpha = 1f - strength * 0.85f
+                    alpha = 1f - keyGlow.value.coerceIn(0f, 1f) * 0.85f
                 }
         )
         Icon(
@@ -1631,7 +1882,7 @@ private fun PinActionKey(
             modifier = Modifier
                 .size(22.dp)
                 .graphicsLayer {
-                    alpha = maxOf(pressAnim.value, tapPulse.value).coerceIn(0f, 1f)
+                    alpha = keyGlow.value.coerceIn(0f, 1f)
                 }
         )
     }
