@@ -148,6 +148,7 @@ import com.example.data.PreferencesRepository
 import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
 import com.example.model.ThemeMode
+import com.example.model.UserGender
 import com.example.model.UserPreferences
 import com.example.model.WidgetThemeMode
 import com.example.ui.components.AvionicsCard
@@ -243,6 +244,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onNicknameChange: (String) -> Unit,
     onReferenceGroupChange: (DurationReferenceGroup) -> Unit,
+    onGenderChange: (UserGender) -> Unit = {},
     onThemeChange: (ThemeMode) -> Unit,
     onWeeklyGoalChange: (Int) -> Unit,
     onQuietGoalChange: (Int) -> Unit,
@@ -262,6 +264,7 @@ fun SettingsScreen(
     onSoundEffectsChange: (Boolean) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
+    val isFemale = preferences.gender == UserGender.FEMALE
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -518,22 +521,104 @@ fun SettingsScreen(
                 }
             }
 
-            // Profile nickname & duration reference group
+            // Profile nickname, gender edition & duration reference group
             SettingsSection(title = stringResource(R.string.settings_profile_section)) {
                 AvionicsCard(modifier = Modifier.fillMaxWidth()) {
+                    val isDark = LocalFlightLogColors.current.isDark
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_gender_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (isFemale) R.string.settings_gender_subtitle_female
+                                    else R.string.settings_gender_subtitle_male
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            listOf(
+                                Triple(UserGender.MALE, R.string.gender_male, R.string.gender_male_role),
+                                Triple(UserGender.FEMALE, R.string.gender_female, R.string.gender_female_role)
+                            ).forEach { (option, titleRes, roleRes) ->
+                                val selected = preferences.gender == option
+                                LiquidGlassButton(
+                                    onClick = {
+                                        if (preferences.gender != option) {
+                                            view.performTickHaptic()
+                                            onGenderChange(option)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    tier = LiquidGlassTier.BUTTON,
+                                    tint = if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.56f else 0.72f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.28f else 0.44f)
+                                    },
+                                    borderColor = if (selected) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                                    } else {
+                                        LocalFlightLogColors.current.hairlineBorder
+                                    },
+                                    contentColor = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("settings_gender_${option.name.lowercase()}")
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = stringResource(titleRes),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = stringResource(roleRes),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
                     val nicknameValue = preferences.nickname.trim().ifEmpty {
                         stringResource(R.string.settings_nickname_unset)
                     }
                     ClickableSettingRow(
                         icon = Icons.Rounded.Person,
-                        title = stringResource(R.string.settings_nickname_title),
+                        title = stringResource(if (isFemale) R.string.settings_nickname_title_female else R.string.settings_nickname_title),
                         subtitle = nicknameValue,
                         onClick = { showNicknameDialog = true },
                         modifier = Modifier.testTag("settings_nickname_row")
                     )
                     HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
                     val groupLabel = stringResource(preferences.referenceGroup.labelRes)
-                    val rangeBadge = stringResource(R.string.ref_group_range_badge)
+                    val range = preferences.referenceGroup.rangeFor(preferences.gender)
+                    val rangeBadge = "中位 ${range.medianMinMinutes}–${range.medianMaxMinutes} 分钟"
                     ClickableSettingRow(
                         icon = AppIcons.Public,
                         title = stringResource(R.string.settings_ref_group_title),
@@ -681,13 +766,14 @@ fun SettingsScreen(
                     HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
                     SwitchSettingRow(
                         icon = AppIcons.VolumeUp,
-                        title = stringResource(R.string.settings_sound_effects_title),
-                        subtitle = stringResource(R.string.settings_sound_effects_desc),
+                        title = stringResource(if (isFemale) R.string.settings_sound_effects_title_female else R.string.settings_sound_effects_title),
+                        subtitle = stringResource(if (isFemale) R.string.settings_sound_effects_desc_female else R.string.settings_sound_effects_desc),
                         checked = preferences.soundEffectsEnabled,
                         onCheckedChange = { enabled ->
                             onSoundEffectsChange(enabled)
                             if (enabled) {
-                                FlightSoundEffects.playTakeoff(context)
+                                if (isFemale) FlightSoundEffects.playDig(context)
+                                else FlightSoundEffects.playTakeoff(context)
                             }
                         },
                         testTag = "switch_sound_effects"
@@ -713,29 +799,44 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             TextButton(
-                                onClick = { playPreview { FlightSoundEffects.playTakeoff(context) } },
+                                onClick = {
+                                    playPreview {
+                                        if (isFemale) FlightSoundEffects.playDig(context)
+                                        else FlightSoundEffects.playTakeoff(context)
+                                    }
+                                },
                                 modifier = Modifier.testTag("preview_takeoff_sound")
                             ) {
                                 Text(
-                                    text = stringResource(R.string.settings_sound_preview_takeoff),
+                                    text = stringResource(if (isFemale) R.string.settings_sound_preview_dig else R.string.settings_sound_preview_takeoff),
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
                             TextButton(
-                                onClick = { playPreview { FlightSoundEffects.playLanding(context) } },
+                                onClick = {
+                                    playPreview {
+                                        if (isFemale) FlightSoundEffects.playDigFinish(context)
+                                        else FlightSoundEffects.playLanding(context)
+                                    }
+                                },
                                 modifier = Modifier.testTag("preview_landing_sound")
                             ) {
                                 Text(
-                                    text = stringResource(R.string.settings_sound_preview_landing),
+                                    text = stringResource(if (isFemale) R.string.settings_sound_preview_finish else R.string.settings_sound_preview_landing),
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
                             TextButton(
-                                onClick = { playPreview { FlightSoundEffects.playRocketLaunch(context) } },
+                                onClick = {
+                                    playPreview {
+                                        if (isFemale) FlightSoundEffects.playCrystalGeyser(context)
+                                        else FlightSoundEffects.playRocketLaunch(context)
+                                    }
+                                },
                                 modifier = Modifier.testTag("preview_rocket_sound")
                             ) {
                                 Text(
-                                    text = stringResource(R.string.settings_sound_preview_rocket),
+                                    text = stringResource(if (isFemale) R.string.settings_sound_preview_geyser else R.string.settings_sound_preview_rocket),
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
@@ -1227,15 +1328,25 @@ fun SettingsScreen(
     if (showNicknameDialog) {
         NicknameEditDialog(
             initialNickname = preferences.nickname,
+            gender = preferences.gender,
             onDismiss = { showNicknameDialog = false },
             onSave = { raw ->
                 val clean = PreferencesRepository.sanitizeNickname(raw)
                 onNicknameChange(clean)
                 showNicknameDialog = false
                 if (clean.isNotEmpty()) {
-                    onShowMessage(context.getString(R.string.settings_nickname_saved, clean))
+                    onShowMessage(
+                        context.getString(
+                            if (isFemale) R.string.settings_nickname_saved_female else R.string.settings_nickname_saved,
+                            clean
+                        )
+                    )
                 } else {
-                    onShowMessage(context.getString(R.string.settings_nickname_cleared))
+                    onShowMessage(
+                        context.getString(
+                            if (isFemale) R.string.settings_nickname_cleared_female else R.string.settings_nickname_cleared
+                        )
+                    )
                 }
             }
         )
@@ -1244,6 +1355,7 @@ fun SettingsScreen(
     if (showRefGroupDialog) {
         ReferenceGroupDialog(
             selected = preferences.referenceGroup,
+            gender = preferences.gender,
             onSelect = { group ->
                 onReferenceGroupChange(group)
                 showRefGroupDialog = false
@@ -2137,7 +2249,8 @@ private fun WidgetPinGuideDialog(
 private fun NicknameEditDialog(
     initialNickname: String,
     onDismiss: () -> Unit,
-    onSave: (String) -> Unit
+    onSave: (String) -> Unit,
+    gender: UserGender = UserGender.MALE
 ) {
     val view = LocalView.current
     var draft by remember(initialNickname) { mutableStateOf(initialNickname) }
@@ -2212,7 +2325,10 @@ private fun NicknameEditDialog(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = stringResource(R.string.settings_nickname_dialog_title),
+                        text = stringResource(
+                            if (gender == UserGender.FEMALE) R.string.settings_nickname_dialog_title_female
+                            else R.string.settings_nickname_dialog_title
+                        ),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -2316,7 +2432,8 @@ private fun NicknameEditDialog(
 private fun ReferenceGroupDialog(
     selected: DurationReferenceGroup,
     onSelect: (DurationReferenceGroup) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    gender: UserGender = UserGender.MALE
 ) {
     val view = LocalView.current
     val isDark = LocalFlightLogColors.current.isDark
@@ -2384,6 +2501,7 @@ private fun ReferenceGroupDialog(
                             LiquidGlassReferenceGroupOption(
                                 group = group,
                                 isSelected = isSelected,
+                                gender = gender,
                                 onClick = {
                                     view.performTickHaptic()
                                     onSelect(group)

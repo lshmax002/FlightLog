@@ -130,8 +130,10 @@ fun EntryEditorSheet(
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onSave: (draft: EntryDraft, occurredAtChanged: Boolean) -> Unit,
-    onSaveAnimationComplete: (() -> Unit)? = null
+    onSaveAnimationComplete: (() -> Unit)? = null,
+    gender: com.example.model.UserGender = com.example.model.UserGender.MALE
 ) {
+    val isFemale = gender == com.example.model.UserGender.FEMALE
     val view = LocalView.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -501,6 +503,7 @@ fun EntryEditorSheet(
                     Text(
                         text = stringResource(
                             when {
+                                fromStopwatch && isFemale -> R.string.editor_timed_title_female
                                 fromStopwatch -> R.string.editor_timed_title
                                 isNewEntry -> R.string.editor_new_title
                                 else -> R.string.editor_edit_title
@@ -515,7 +518,10 @@ fun EntryEditorSheet(
                     if (fromStopwatch) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = stringResource(R.string.editor_timed_subtitle),
+                            text = stringResource(
+                                if (isFemale) R.string.editor_timed_subtitle_female
+                                else R.string.editor_timed_subtitle
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -556,7 +562,8 @@ fun EntryEditorSheet(
                     nickname = nickname,
                     seed = debriefSeed,
                     onShuffle = { debriefSeed += 1 },
-                    modifier = Modifier.staggeredEntrance(0, durationMs = 340)
+                    modifier = Modifier.staggeredEntrance(0, durationMs = 340),
+                    gender = gender
                 )
             }
 
@@ -988,7 +995,10 @@ fun EntryEditorSheet(
             // 5. Note
             EditorSectionHeader(
                 icon = Icons.Rounded.Edit,
-                title = stringResource(R.string.editor_note_section_title),
+                title = stringResource(
+                    if (isFemale) R.string.editor_note_section_title_female
+                    else R.string.editor_note_section_title
+                ),
                 accent = MaterialTheme.colorScheme.primary,
                 optional = true,
                 trailing = {
@@ -1176,7 +1186,11 @@ fun EntryEditorSheet(
                 }
             )
             val discardMessage = when {
-                fromStopwatch && isNewEntry -> stringResource(R.string.editor_discard_message_timed, elapsedReadable)
+                fromStopwatch && isNewEntry -> stringResource(
+                    if (isFemale) R.string.editor_discard_message_timed_female
+                    else R.string.editor_discard_message_timed,
+                    elapsedReadable
+                )
                 isNewEntry && hasUnsavedContent -> stringResource(R.string.editor_discard_message_new_dirty)
                 isNewEntry -> stringResource(R.string.editor_discard_message_new)
                 else -> stringResource(R.string.editor_discard_message_edit)

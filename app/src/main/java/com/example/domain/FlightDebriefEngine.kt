@@ -2,6 +2,7 @@ package com.example.domain
 
 import androidx.compose.runtime.Immutable
 import com.example.model.DurationReferenceGroup
+import com.example.model.UserGender
 import kotlin.math.abs
 
 enum class DebriefTone {
@@ -48,27 +49,31 @@ object FlightDebriefEngine {
         elapsedSeconds: Int,
         group: DurationReferenceGroup,
         nickname: String,
-        seed: Int = 0
+        seed: Int = 0,
+        gender: UserGender = UserGender.MALE
     ): FlightDebrief = evaluateInternal(
         elapsedSeconds = elapsedSeconds.coerceAtLeast(0),
         isUnset = false,
         group = group,
         nickname = nickname,
-        seed = seed
+        seed = seed,
+        gender = gender
     )
 
     fun evaluateEntry(
         durationMinutes: Int?,
         group: DurationReferenceGroup,
         nickname: String,
-        seed: Int = 0
+        seed: Int = 0,
+        gender: UserGender = UserGender.MALE
     ): FlightDebrief = if (durationMinutes == null) {
         evaluateInternal(
             elapsedSeconds = 0,
             isUnset = true,
             group = group,
             nickname = nickname,
-            seed = seed
+            seed = seed,
+            gender = gender
         )
     } else {
         evaluateInternal(
@@ -76,7 +81,8 @@ object FlightDebriefEngine {
             isUnset = false,
             group = group,
             nickname = nickname,
-            seed = seed
+            seed = seed,
+            gender = gender
         )
     }
 
@@ -85,14 +91,22 @@ object FlightDebriefEngine {
         isUnset: Boolean,
         group: DurationReferenceGroup,
         nickname: String,
-        seed: Int
+        seed: Int,
+        gender: UserGender
     ): FlightDebrief {
         val safeSeconds = elapsedSeconds.coerceAtLeast(0)
-        val flavor = FlightDebriefCatalog.groupFlavors[group]
-            ?: FlightDebriefCatalog.groupFlavors.getValue(DurationReferenceGroup.GLOBAL)
-        val medianLowSec = group.medianMinMinutes * 60
-        val medianHighExclusiveSec = (group.medianMaxMinutes + 1) * 60
-        val typicalHighExclusiveSec = (group.typicalMaxMinutes + 1) * 60
+        val range = group.rangeFor(gender)
+        val isFemale = gender == UserGender.FEMALE
+        val flavor = if (isFemale) {
+            FemaleFlightDebriefCatalog.groupFlavors[group]
+                ?: FemaleFlightDebriefCatalog.groupFlavors.getValue(DurationReferenceGroup.GLOBAL)
+        } else {
+            FlightDebriefCatalog.groupFlavors[group]
+                ?: FlightDebriefCatalog.groupFlavors.getValue(DurationReferenceGroup.GLOBAL)
+        }
+        val medianLowSec = range.medianMinMinutes * 60
+        val medianHighExclusiveSec = (range.medianMaxMinutes + 1) * 60
+        val typicalHighExclusiveSec = (range.typicalMaxMinutes + 1) * 60
 
         val (bucket, tone) = when {
             isUnset -> DebriefBucket.UNSET to DebriefTone.NEUTRAL
@@ -105,12 +119,16 @@ object FlightDebriefEngine {
             else -> DebriefBucket.ULTRA to DebriefTone.EXTENDED
         }
 
-        val pool = FlightDebriefCatalog.templatesByBucket[bucket].orEmpty()
+        val pool = if (isFemale) {
+            FemaleFlightDebriefCatalog.templatesByBucket[bucket].orEmpty()
+        } else {
+            FlightDebriefCatalog.templatesByBucket[bucket].orEmpty()
+        }
         val tipPool = when (bucket) {
-            DebriefBucket.UNSET -> FlightDebriefCatalog.unsetHealthTips
-            DebriefBucket.SPRINT, DebriefBucket.SHORT -> FlightDebriefCatalog.quickHealthTips
-            DebriefBucket.MEDIAN, DebriefBucket.RELAXED -> FlightDebriefCatalog.balancedHealthTips
-            DebriefBucket.LONG, DebriefBucket.MARATHON, DebriefBucket.ULTRA -> FlightDebriefCatalog.extendedHealthTips
+            DebriefBucket.UNSET -> if (isFemale) FemaleFlightDebriefCatalog.unsetHealthTips else FlightDebriefCatalog.unsetHealthTips
+            DebriefBucket.SPRINT, DebriefBucket.SHORT -> if (isFemale) FemaleFlightDebriefCatalog.quickHealthTips else FlightDebriefCatalog.quickHealthTips
+            DebriefBucket.MEDIAN, DebriefBucket.RELAXED -> if (isFemale) FemaleFlightDebriefCatalog.balancedHealthTips else FlightDebriefCatalog.balancedHealthTips
+            DebriefBucket.LONG, DebriefBucket.MARATHON, DebriefBucket.ULTRA -> if (isFemale) FemaleFlightDebriefCatalog.extendedHealthTips else FlightDebriefCatalog.extendedHealthTips
         }
 
         val normalizedSeed = abs(seed.toLong())
@@ -127,8 +145,8 @@ object FlightDebriefEngine {
         val chosen = pool[templateIdx]
         val formatted = if (isUnset) "未记录" else formatElapsedReadable(safeSeconds)
         val prefix = nickname.trim().takeIf { it.isNotEmpty() }?.let { "${it}，" } ?: ""
-        val medianText = "${group.medianMinMinutes}–${group.medianMaxMinutes} 分钟"
-        val typicalText = "${group.typicalMinMinutes}–${group.typicalMaxMinutes} 分钟"
+        val medianText = "${range.medianMinMinutes}–${range.medianMaxMinutes} 分钟"
+        val typicalText = "${range.typicalMinMinutes}–${range.typicalMaxMinutes} 分钟"
 
         fun render(raw: String): String = raw
             .replace("{nick}", prefix)
@@ -142,12 +160,18 @@ object FlightDebriefEngine {
         val insight = buildGroupInsight(
             bucket = bucket,
             safeSeconds = safeSeconds,
-            group = group,
+            range = range,
             flavor = flavor,
             medianText = medianText,
             typicalText = typicalText,
             render = ::render
         )
+
+        val resolvedStyleLabel = if (isFemale) {
+            FemaleFlightDebriefCatalog.styleLabels[chosen.style] ?: chosen.style.label
+        } else {
+            chosen.style.label
+        }
 
         return FlightDebrief(
             badge = chosen.badge,
@@ -156,7 +180,7 @@ object FlightDebriefEngine {
             healthTip = render(tipPool[tipIdx]),
             tone = tone,
             formattedElapsed = formatted,
-            styleLabel = chosen.style.label,
+            styleLabel = resolvedStyleLabel,
             groupInsight = insight,
             isDurationUnset = isUnset
         )
@@ -165,7 +189,7 @@ object FlightDebriefEngine {
     private fun buildGroupInsight(
         bucket: DebriefBucket,
         safeSeconds: Int,
-        group: DurationReferenceGroup,
+        range: com.example.model.ReferenceRange,
         flavor: GroupFlavor,
         medianText: String,
         typicalText: String,
@@ -178,13 +202,13 @@ object FlightDebriefEngine {
             DebriefBucket.SPRINT ->
                 "${flavor.shortName}中位参考为 $medianText，本次属于 1 分钟内超短距解压"
             DebriefBucket.SHORT -> {
-                val diff = (group.medianMinMinutes - approxMins).coerceAtLeast(1)
-                "${flavor.shortName}中位下限为 ${group.medianMinMinutes} 分钟，本次略快约 $diff 分钟"
+                val diff = (range.medianMinMinutes - approxMins).coerceAtLeast(1)
+                "${flavor.shortName}中位下限为 ${range.medianMinMinutes} 分钟，本次略快约 $diff 分钟"
             }
             DebriefBucket.MEDIAN ->
                 "${flavor.shortName} · ${render(flavor.medianPraise)}"
             DebriefBucket.RELAXED -> {
-                val diff = (approxMins - group.medianMaxMinutes).coerceAtLeast(1)
+                val diff = (approxMins - range.medianMaxMinutes).coerceAtLeast(1)
                 "${flavor.shortName} · 超出中位上限约 $diff 分钟，仍在常见 $typicalText 内"
             }
             DebriefBucket.LONG, DebriefBucket.MARATHON, DebriefBucket.ULTRA ->

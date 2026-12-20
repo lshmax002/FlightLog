@@ -69,7 +69,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -107,7 +106,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -148,16 +146,20 @@ import com.example.domain.FlightStatsCalculator
 import com.example.model.FlightEntry
 import com.example.model.ThemeMode
 import com.example.model.UiState
+import com.example.model.UserGender
 import com.example.model.UserPreferences
 import com.example.ui.components.AppIcons
 import com.example.ui.components.AtmosphericSkyBackground
+import com.example.ui.components.CrystalGeyserOverlay
 import com.example.ui.components.DeleteSuccessEvent
 import com.example.ui.components.DeleteSuccessOverlay
 import com.example.ui.components.DialogActionButton
 import com.example.ui.components.DialogActionColumn
 import com.example.ui.components.DialogActionStyle
 import com.example.ui.components.EntryEditorSheet
+import com.example.ui.components.FlightBadgeEasterEggDialog
 import com.example.ui.components.FlightMotion
+import com.example.ui.components.InteractiveTopBarLogo
 import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.LocalBottomGlassBarInset
 import com.example.ui.components.LocalLiquidBackdrop
@@ -170,6 +172,7 @@ import com.example.ui.components.TactileIconButton
 import com.example.ui.components.rememberRocketEasterEggState
 import com.example.ui.components.liquidGlass
 import com.example.ui.components.topBarForegroundColor
+import com.example.ui.components.performConfirmHaptic
 import com.example.ui.components.performRejectHaptic
 import com.example.ui.components.performTapHaptic
 import com.example.ui.components.performTickHaptic
@@ -292,10 +295,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            FlightLogTheme(themeMode = preferences.themeMode) {
+            var onboardingPreviewGender by remember { mutableStateOf<UserGender?>(null) }
+            val effectiveGender = if (!preferences.hasCompletedOnboarding) {
+                onboardingPreviewGender ?: preferences.gender
+            } else {
+                preferences.gender
+            }
+
+            FlightLogTheme(themeMode = preferences.themeMode, gender = effectiveGender) {
                 AppRoot(
                     preferences = preferences,
-                    settingsViewModel = settingsViewModel
+                    settingsViewModel = settingsViewModel,
+                    onOnboardingGenderPreview = { onboardingPreviewGender = it }
                 )
             }
         }
@@ -336,7 +347,8 @@ private class CreateApkDocumentContract : ActivityResultContract<ApkShareHelper.
 @Composable
 private fun AppRoot(
     preferences: UserPreferences,
-    settingsViewModel: SettingsViewModel
+    settingsViewModel: SettingsViewModel,
+    onOnboardingGenderPreview: (UserGender?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
@@ -451,14 +463,19 @@ private fun AppRoot(
                         )
                     } else {
                         WelcomeOnboardingScreen(
-                            onComplete = { nickname, refGroup, pin ->
-                                settingsViewModel.completeOnboarding(nickname, refGroup, pin)
+                            onComplete = { nickname, refGroup, pin, gender ->
+                                onOnboardingGenderPreview(null)
+                                settingsViewModel.completeOnboarding(nickname, refGroup, pin, gender)
                             },
                             onEncryptPin = { pin ->
                                 settingsViewModel.encryptOnboardingPin(pin)
                             },
-                            onFinalizeOnboarding = { nickname, refGroup ->
-                                settingsViewModel.finalizeOnboarding(nickname, refGroup)
+                            onFinalizeOnboarding = { nickname, refGroup, gender ->
+                                onOnboardingGenderPreview(null)
+                                settingsViewModel.finalizeOnboarding(nickname, refGroup, gender)
+                            },
+                            onGenderPreviewChange = { gender ->
+                                onOnboardingGenderPreview(gender)
                             }
                         )
                     }
@@ -476,6 +493,7 @@ private fun AppRoot(
             if (needsPin) {
                 PinLockScreen(
                     nickname = preferences.nickname,
+                    gender = preferences.gender,
                     onVerify = { settingsViewModel.verifyPin(it) },
                     onVerifyWithResult = { settingsViewModel.verifyPinWithLockout(it) },
                     getLockoutRemainingMs = { settingsViewModel.getPinLockoutRemainingMs() },
@@ -536,6 +554,8 @@ private fun FlightLogShell(
     var isReturnPulse by remember { mutableStateOf(false) }
     var previousRoute by remember { mutableStateOf<String?>(null) }
     var showTimerBlockedDialog by remember { mutableStateOf(false) }
+    var logoOrbitTrigger by remember { mutableIntStateOf(0) }
+    var showFlightBadgeDialog by remember { mutableStateOf(false) }
     var lastSeenWidgetSeq by remember { mutableLongStateOf(FlightWidgetUpdater.getWidgetTakeoffSeq(context)) }
     var activeToast by remember { mutableStateOf<BannerToast?>(null) }
     var renderedToast by remember { mutableStateOf<BannerToast?>(null) }
@@ -544,6 +564,8 @@ private fun FlightLogShell(
     val rocketState = rememberRocketEasterEggState()
     val rocketScope = rememberCoroutineScope()
     val latestSoundEnabled by rememberUpdatedState(preferences.soundEffectsEnabled)
+    val isFemale = preferences.gender == UserGender.FEMALE
+    val latestIsFemale by rememberUpdatedState(isFemale)
 
     DisposableEffect(Unit) {
         onDispose { rocketState.cancelEverythingImmediate(context) }
@@ -883,7 +905,8 @@ private fun FlightLogShell(
                                         showTimerBlockedDialog = true
                                     } else {
                                         if (!isMutating && preferences.soundEffectsEnabled) {
-                                            FlightSoundEffects.playTakeoff(context)
+                                            if (isFemale) FlightSoundEffects.playDig(context)
+                                            else FlightSoundEffects.playTakeoff(context)
                                         }
                                         viewModel.quickAdd()
                                     }
@@ -891,14 +914,16 @@ private fun FlightLogShell(
                                 onOpenDetailedAdd = { openNewEntryEditor() },
                                 onStartStopwatch = {
                                     if (!isTimerRunning && preferences.soundEffectsEnabled) {
-                                        FlightSoundEffects.playTakeoff(context)
+                                        if (isFemale) FlightSoundEffects.playDig(context)
+                                        else FlightSoundEffects.playTakeoff(context)
                                     }
                                     viewModel.startStopwatch()
                                 },
                                 onStopStopwatch = {
                                     val result = viewModel.stopStopwatchAndConsume() ?: return@CounterScreen
                                     if (preferences.soundEffectsEnabled) {
-                                        FlightSoundEffects.playLanding(context)
+                                        if (isFemale) FlightSoundEffects.playDigFinish(context)
+                                        else FlightSoundEffects.playLanding(context)
                                     }
                                     editingEntry = null
                                     prefilledDuration = result.durationMinutes
@@ -920,14 +945,27 @@ private fun FlightLogShell(
                                         appContext = context.applicationContext,
                                         onCountdownStage = { stage ->
                                             if (latestSoundEnabled) {
-                                                FlightSoundEffects.playRocketCountdown(context, stage)
+                                                if (latestIsFemale) {
+                                                    FlightSoundEffects.playGeyserCountdown(context, stage)
+                                                } else {
+                                                    FlightSoundEffects.playRocketCountdown(context, stage)
+                                                }
                                             }
                                         },
                                         onLiftoff = {
                                             if (latestSoundEnabled) {
-                                                FlightSoundEffects.playRocketLaunch(context)
+                                                if (latestIsFemale) {
+                                                    FlightSoundEffects.playCrystalGeyser(context)
+                                                } else {
+                                                    FlightSoundEffects.playRocketLaunch(context)
+                                                }
                                             }
-                                            viewModel.rocketQuickAdd()
+                                            val customNote = if (latestIsFemale) {
+                                                context.getString(R.string.geyser_launch_entry_note)
+                                            } else {
+                                                null
+                                            }
+                                            viewModel.rocketQuickAdd(customNote)
                                         }
                                     )
                                 },
@@ -980,7 +1018,8 @@ private fun FlightLogShell(
                                 isTimerRunning = isTimerRunning,
                                 onBlockedByTimer = { showTimerBlockedDialog = true },
                                 onAddEntryClick = { openNewEntryEditor() },
-                                onRetry = { viewModel.retryLoad() }
+                                onRetry = { viewModel.retryLoad() },
+                                gender = preferences.gender
                             )
                         }
 
@@ -1017,6 +1056,7 @@ private fun FlightLogShell(
                                 intervalMillis = intervalMap[entryId],
                                 isMutating = isMutating,
                                 nickname = preferences.nickname,
+                                gender = preferences.gender,
                                 onBack = { navController.popBackStack() },
                                 onToggleFavorite = { id -> viewModel.toggleFavorite(id) },
                                 onEditClick = { target ->
@@ -1042,6 +1082,7 @@ private fun FlightLogShell(
                                 onBack = { navController.popBackStack() },
                                 onNicknameChange = { settingsViewModel.setNickname(it) },
                                 onReferenceGroupChange = { settingsViewModel.setReferenceGroup(it) },
+                                onGenderChange = { settingsViewModel.setGender(it) },
                                 onKeepStartFixedChange = { settingsViewModel.setKeepStartFixed(it) },
                                 onSoundEffectsChange = { settingsViewModel.setSoundEffectsEnabled(it) },
                                 onThemeChange = { settingsViewModel.setThemeMode(it) },
@@ -1095,6 +1136,22 @@ private fun FlightLogShell(
                     isDark = isDark,
                     backdrop = overlayBackdrop,
                     pulseTrigger = pulseTrigger,
+                    orbitTrigger = logoOrbitTrigger,
+                    gender = preferences.gender,
+                    onTapLogo = {
+                        view.performTickHaptic()
+                        if (latestSoundEnabled) {
+                            FlightSoundEffects.playLogoOrbit(context)
+                        }
+                        logoOrbitTrigger += 1
+                    },
+                    onLongPressLogo = {
+                        view.performConfirmHaptic()
+                        if (latestSoundEnabled) {
+                            FlightSoundEffects.playStarBadge(context)
+                        }
+                        showFlightBadgeDialog = true
+                    },
                     onToggleTheme = {
                         settingsViewModel.setThemeMode(if (isDark) ThemeMode.LIGHT else ThemeMode.DARK)
                     },
@@ -1219,10 +1276,17 @@ private fun FlightLogShell(
         }
 
         if (rocketState.isActive) {
-            RocketLaunchOverlay(
-                state = rocketState,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (isFemale) {
+                CrystalGeyserOverlay(
+                    state = rocketState,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                RocketLaunchOverlay(
+                    state = rocketState,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
 
         activeDeleteFx?.let { fx ->
@@ -1249,6 +1313,7 @@ private fun FlightLogShell(
             nickname = preferences.nickname,
             referenceGroup = preferences.referenceGroup,
             keepStartFixed = preferences.keepStartFixed,
+            gender = preferences.gender,
             isSaving = isMutating,
             onDismiss = {
                 showEditorSheet = false
@@ -1263,7 +1328,8 @@ private fun FlightLogShell(
                     val shouldPlayLanding = !isFromStopwatch && preferences.soundEffectsEnabled
                     viewModel.addDetailed(draft) {
                         if (shouldPlayLanding) {
-                            FlightSoundEffects.playLanding(context)
+                            if (isFemale) FlightSoundEffects.playDigFinish(context)
+                            else FlightSoundEffects.playLanding(context)
                         }
                     }
                 } else {
@@ -1283,6 +1349,15 @@ private fun FlightLogShell(
         )
     }
 
+    if (showFlightBadgeDialog) {
+        FlightBadgeEasterEggDialog(
+            entries = allEntries,
+            nickname = preferences.nickname,
+            gender = preferences.gender,
+            onDismiss = { showFlightBadgeDialog = false }
+        )
+    }
+
     if (showTimerBlockedDialog) {
         AlertDialog(
             onDismissRequest = {
@@ -1293,12 +1368,20 @@ private fun FlightLogShell(
             shape = RoundedCornerShape(26.dp),
             title = {
                 Text(
-                    text = stringResource(R.string.timer_blocked_dialog_title),
+                    text = stringResource(
+                        if (isFemale) R.string.timer_blocked_dialog_title_female
+                        else R.string.timer_blocked_dialog_title
+                    ),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
-                Text(text = stringResource(R.string.timer_blocked_dialog_message))
+                Text(
+                    text = stringResource(
+                        if (isFemale) R.string.timer_blocked_dialog_message_female
+                        else R.string.timer_blocked_dialog_message
+                    )
+                )
             },
             confirmButton = {
                 DialogActionColumn {
@@ -1693,20 +1776,16 @@ private fun MainTopBar(
     isDark: Boolean,
     backdrop: Backdrop?,
     pulseTrigger: Int,
+    orbitTrigger: Int,
+    onTapLogo: () -> Unit,
+    onLongPressLogo: () -> Unit,
     onToggleTheme: () -> Unit,
     onShowShield: () -> Unit,
     onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    gender: UserGender = UserGender.MALE
 ) {
-    val logoPulse = remember { Animatable(0f) }
     val foregroundColor = topBarForegroundColor(isDark)
-    LaunchedEffect(pulseTrigger) {
-        if (pulseTrigger > 0) {
-            logoPulse.snapTo(0f)
-            logoPulse.animateTo(1f, tween(170, easing = FastOutSlowInEasing))
-            logoPulse.animateTo(0f, tween(340, easing = FlightMotion.EmphasizedDecelerate))
-        }
-    }
     ProgressiveBlurTopBar(
         isDark = isDark,
         backdrop = backdrop,
@@ -1715,42 +1794,19 @@ private fun MainTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val logoShape = remember { RoundedCornerShape(11.dp) }
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .graphicsLayer {
-                        val s = 1f + logoPulse.value * 0.12f
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .liquidGlass(
-                        shape = logoShape,
-                        tier = LiquidGlassTier.KEY,
-                        tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.56f else 0.72f),
-                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                        backdropOverride = backdrop
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                    contentDescription = stringResource(R.string.cd_app_logo),
-                    modifier = Modifier
-                        .size(16.dp)
-                        .graphicsLayer {
-                            val shift = logoPulse.value * 3.5.dp.toPx()
-                            translationX = shift
-                            translationY = -shift
-                        }
-                        .rotate(-35f),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
+            InteractiveTopBarLogo(
+                isDark = isDark,
+                backdrop = backdrop,
+                pulseTrigger = pulseTrigger,
+                orbitTrigger = orbitTrigger,
+                onTapLogo = onTapLogo,
+                onLongPressLogo = onLongPressLogo,
+                gender = gender
+            )
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.titleLarge,

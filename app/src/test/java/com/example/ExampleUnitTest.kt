@@ -1,8 +1,14 @@
 package com.example
 
 import com.example.data.ApkShareHelper
+import com.example.domain.FemaleFlightDebriefCatalog
+import com.example.domain.FlightDebriefEngine
+import com.example.model.DurationReferenceGroup
+import com.example.model.FlightEntry
 import com.example.model.MoodTag
+import com.example.model.UserGender
 import com.example.ui.components.WeeklyGoalZone
+import com.example.ui.components.computeFlightBadgeSummary
 import com.example.ui.components.computeInitialEditorWindow
 import com.example.ui.components.hasEntryEditorUnsavedContent
 import com.example.ui.components.resolveWeeklyGoalZone
@@ -278,5 +284,110 @@ class ExampleUnitTest {
     assertEquals(WeeklyGoalZone.REACHED, resolveWeeklyGoalZone(weekCount = 5, weeklyGoal = 5))
     assertEquals(WeeklyGoalZone.OVER, resolveWeeklyGoalZone(weekCount = 6, weeklyGoal = 5))
     assertEquals(WeeklyGoalZone.UNDER, resolveWeeklyGoalZone(weekCount = 3, weeklyGoal = 0))
+  }
+
+  @Test
+  fun computeFlightBadgeSummary_computesTiersAndRealMetricsAccurately() {
+    val dayMs = 86_400_000L
+    val now = 1_750_000_000_000L
+
+    // Empty state -> Level 0, next tier 1
+    val empty = computeFlightBadgeSummary(emptyList(), nowMillis = now)
+    assertEquals(0, empty.tier.level)
+    assertEquals(1, empty.nextTier?.level)
+    assertEquals(0, empty.totalFlights)
+    assertEquals(0, empty.longestCalmDays)
+    assertEquals(0, empty.favoriteCount)
+    assertNull(empty.firstFlightMillis)
+    assertEquals(0f, empty.progressToNext, 0.001f)
+    assertEquals(1, empty.flightsToNext)
+
+    // 1 flight -> Level 1, next tier 2 (needs 10)
+    val oneEntry = listOf(
+      FlightEntry(id = "e1", occurredAtMillis = now - 2 * dayMs, isFavorite = true)
+    )
+    val one = computeFlightBadgeSummary(oneEntry, nowMillis = now)
+    assertEquals(1, one.tier.level)
+    assertEquals(2, one.nextTier?.level)
+    assertEquals(1, one.totalFlights)
+    assertEquals(1, one.favoriteCount)
+    assertEquals(now - 2 * dayMs, one.firstFlightMillis)
+    assertEquals(9, one.flightsToNext)
+    assertEquals(0f, one.progressToNext, 0.001f)
+
+    // 10 flights -> Level 2, earliest timestamp & favorite count accurate
+    val tenEntries = (0 until 10).map { idx ->
+      FlightEntry(
+        id = "t$idx",
+        occurredAtMillis = now - idx * dayMs,
+        isFavorite = idx % 3 == 0
+      )
+    }
+    val ten = computeFlightBadgeSummary(tenEntries, nowMillis = now)
+    assertEquals(2, ten.tier.level)
+    assertEquals(3, ten.nextTier?.level)
+    assertEquals(10, ten.totalFlights)
+    assertEquals(4, ten.favoriteCount)
+    assertEquals(now - 9 * dayMs, ten.firstFlightMillis)
+    assertEquals(20, ten.flightsToNext)
+
+    // 155 flights -> Max level 5, nextTier null, progress clamped to 1f
+    val maxEntries = (0 until 155).map { idx ->
+      FlightEntry(id = "m$idx", occurredAtMillis = now - idx * dayMs)
+    }
+    val max = computeFlightBadgeSummary(maxEntries, nowMillis = now)
+    assertEquals(5, max.tier.level)
+    assertNull(max.nextTier)
+    assertEquals(1f, max.progressToNext, 0.001f)
+    assertEquals(0, max.flightsToNext)
+  }
+
+  @Test
+  fun userGender_defaultsToMaleAndParsesFemale() {
+    assertEquals(UserGender.MALE, UserGender.fromRaw(null))
+    assertEquals(UserGender.MALE, UserGender.fromRaw(""))
+    assertEquals(UserGender.MALE, UserGender.fromRaw("UNKNOWN"))
+    assertEquals(UserGender.MALE, UserGender.fromRaw("MALE"))
+    assertEquals(UserGender.FEMALE, UserGender.fromRaw("FEMALE"))
+    assertEquals(UserGender.FEMALE, UserGender.fromRaw("female"))
+  }
+
+  @Test
+  fun durationReferenceGroups_haveValidDistinctFemaleRanges() {
+    for (group in DurationReferenceGroup.entries) {
+      val male = group.rangeFor(UserGender.MALE)
+      val female = group.rangeFor(UserGender.FEMALE)
+      assertTrue("${group.name} female typicalMin <= medianMin", female.typicalMinMinutes <= female.medianMinMinutes)
+      assertTrue("${group.name} female medianMin <= medianMax", female.medianMinMinutes <= female.medianMaxMinutes)
+      assertTrue("${group.name} female medianMax <= typicalMax", female.medianMaxMinutes <= female.typicalMaxMinutes)
+      assertNotEquals("${group.name} female range should differ from male", male, female)
+      assertNotEquals("${group.name} female noteRes should differ from male", group.noteResFor(UserGender.MALE), group.noteResFor(UserGender.FEMALE))
+    }
+  }
+
+  @Test
+  fun flightDebriefEngine_generatesAll64FemaleMinerTemplatesCleanly() {
+    val sampleSeconds = intArrayOf(30, 120, 300, 480, 720, 1_080, 1_500, 2_400)
+    val allowedStyles = FemaleFlightDebriefCatalog.styleLabels.values.toSet()
+    for (sec in sampleSeconds) {
+      val seenHeadlines = mutableSetOf<String>()
+      for (seed in 0 until 8) {
+        val result = FlightDebriefEngine.evaluate(
+          elapsedSeconds = sec,
+          group = DurationReferenceGroup.GLOBAL,
+          nickname = "星澜",
+          seed = seed,
+          gender = UserGender.FEMALE
+        )
+        assertTrue("Non-blank headline for $sec/$seed", result.headline.isNotBlank())
+        assertTrue("Non-blank encouragement for $sec/$seed", result.encouragement.isNotBlank())
+        assertTrue("Non-blank healthTip for $sec/$seed", result.healthTip.isNotBlank())
+        assertTrue("Style label '${result.styleLabel}' must be female style", result.styleLabel in allowedStyles)
+        assertFalse("Unresolved placeholder in headline: ${result.headline}", result.headline.contains("{"))
+        assertFalse("Unresolved placeholder in encouragement: ${result.encouragement}", result.encouragement.contains("{"))
+        seenHeadlines.add(result.headline)
+      }
+      assertTrue("Expected diverse headlines for $sec sec bucket, got ${seenHeadlines.size}", seenHeadlines.size >= 6)
+    }
   }
 }

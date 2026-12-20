@@ -11,7 +11,7 @@
     <string name="cd_settings">打开设置与隐私</string>
     <string name="cd_toggle_theme">切换浅色或深色模式</string>
     <string name="cd_back">返回</string>
-    <string name="cd_app_logo">航迹徽标</string>
+    <string name="cd_app_logo">航迹徽标，轻点绕飞，长按查看飞行徽章</string>
     <string name="cd_add_entry">补录或添加详细记录</string>
 
     <!-- Widgets -->
@@ -547,4 +547,118 @@
     <string name="settings_apk_share_split_hint">已准备好完整独立安装包 (.apk)</string>
     <string name="settings_apk_save_failed">保存安装包失败，请重试</string>
     <string name="cd_goal_value_input">输入%1$s数值</string>
+
+    <!-- Secret Night Star-Track Flight Badge Easter Egg -->
+    <string name="star_badge_eyebrow">夜间星轨 · 秘密徽章</string>
+    <string name="star_badge_default_captain">夜航机长</string>
+    <string name="star_badge_close">收起徽章</string>
+    <string name="star_badge_cd_emblem">夜间星轨飞行徽章，支持拖动观摩视差光影</string>
+    <string name="star_badge_stat_total">累计航次</string>
+    <string name="star_badge_stat_calm">最长静默</string>
+    <string name="star_badge_stat_favorites">收藏航迹</string>
+    <string name="star_badge_stat_first">首航日期</string>
+    <string name="star_badge_unit_flights">%1$d 次</string>
+    <string name="star_badge_unit_days">%1$d 天</string>
+    <string name="star_badge_first_empty">等待首航</string>
+    <string name="star_badge_progress_fmt">距「%1$s」还差 %2$d 次</string>
+    <string name="star_badge_progress_max">已点亮全部星轨阶位</string>
+    <string name="star_badge_rank_0_title">待航星种</string>
+    <string name="star_badge_rank_0_sub">引擎就绪，随时开启第一次夜航</string>
+    <string name="star_badge_rank_1_title">启航新星</string>
+    <string name="star_badge_rank_1_sub">已划出第一道属于你的星夜航迹</string>
+    <string name="star_badge_rank_2_title">巡航舵手</string>
+    <string name="star_badge_rank_2_sub">稳健穿越云层，掌握自己的节律</string>
+    <string name="star_badge_rank_3_title">夜航领航员</string>
+    <string name="star_badge_rank_3_sub">熟记星图刻度，从容穿行长空</string>
+    <string name="star_badge_rank_4_title">星河机长</string>
+    <string name="star_badge_rank_4_sub">百航星光汇成独一无二的轨迹</string>
+    <string name="star_badge_rank_5_title">传奇观测者</string>
+    <string name="star_badge_rank_5_sub">穹顶繁星皆是你留下的静默坐标</string>
+    <string name="star_badge_motto_1">「风会经过每一朵云，你只需握稳自己的节奏。」</string>
+    <string name="star_badge_motto_2">「塔台静默守候，每一次起降都被星轨妥善收藏。」</string>
+    <string name="star_badge_motto_3">「真正的航线从不写在天上，而在每一次觉察里。」</string>
+    <string name="star_badge_motto_4">「夜色越深，航灯与星辰的呼应越清晰。」</string>
+    <string name="star_badge_motto_5">「离线独行亦是远航，安全与私密始终为你护航。」</string>
+
+    <!-- Gender & Female Miner / Excavation Edition -->
+    <string name="gender_male">男性</string>
+    <string name="gender_female">女性</string>
+    <string name="gender_male_role">机长 · 起飞</string>
+    <string name="gender_female_role">矿工 · 挖掘</string>
+    <string name="settings_gender_title">身份与参考版本</string>
+    <string name="settings_gender_subtitle_male">机长 · 起飞动效与男性参考区间</string>
+    <string name="settings_gender_subtitle_female">矿工 · 挖掘机动画、晶泉彩蛋与女性参考区间</string>
+    <string name="onboarding_gender_label">选择你的探索身份</string>
+    <string name="onboarding_gender_hint">默认男性（机长），也可切换为女性（矿工），日后随时可在设置中更改。</string>
+    <string name="onboarding_step_badge_female">步骤 %1$d / 3 · 矿脉探索向导</string>
+    <string name="onboarding_title_female">欢迎来到矿脉</string>
+    <string name="onboarding_subtitle_female">你的私人离线节律与矿脉日志。所有记录经硬件级双重加密仅存于本机，绝不联网上传。</string>
+    <string name="onboarding_nickname_label_female">矿工，怎么称呼你？</string>
+    <string name="onboarding_nickname_helper_female">用于每次解锁时的专属问候与矿井调度简评，可随时在设置中修改。</string>
+    <string name="onboarding_pin_subtitle_female">首次挖掘必须设置安全密码（不可跳过），保障本地隐私</string>
+    <string name="onboarding_greeting_preview_female">你好，矿工 %1$s！准备好下井挖掘了吗</string>
+
+    <string name="settings_nickname_title_female">矿工呼号</string>
+    <string name="settings_nickname_dialog_title_female">修改矿工呼号</string>
+    <string name="settings_nickname_saved_female">已更新矿工呼号：%1$s</string>
+    <string name="settings_nickname_cleared_female">已清除矿工呼号</string>
+    <string name="settings_ref_group_subtitle_female">用于每次计时挖掘结束后的趣味简评与矿井关怀提醒</string>
+    <string name="settings_sound_effects_title_female">挖掘与晶泉音效</string>
+    <string name="settings_sound_effects_desc_female">挖掘、收工与星光晶泉彩蛋提示音，随媒体音量播放</string>
+    <string name="settings_sound_preview_dig">试听挖掘</string>
+    <string name="settings_sound_preview_finish">试听收工</string>
+    <string name="settings_sound_preview_geyser">试听晶泉</string>
+
+    <string name="ref_group_global_note_female">中位 7–11 分钟 · 典型 4–20 分钟</string>
+    <string name="ref_group_asian_note_female">中位 6–12 分钟 · 典型 3–18 分钟</string>
+    <string name="ref_group_euro_american_note_female">中位 8–14 分钟 · 典型 5–22 分钟</string>
+    <string name="ref_group_african_note_female">中位 8–15 分钟 · 典型 5–24 分钟</string>
+    <string name="ref_group_latin_american_note_female">中位 9–16 分钟 · 典型 6–25 分钟</string>
+    <string name="ref_group_me_sa_note_female">中位 6–11 分钟 · 典型 3–17 分钟</string>
+
+    <string name="counter_launch_action_female">挖掘 +1</string>
+    <string name="counter_no_record_yet_female">尚未挖掘</string>
+    <string name="counter_logged_toast_female">已加密记录一次矿脉</string>
+    <string name="counter_timer_locked_title_female">矿脉挖掘中</string>
+    <string name="counter_timer_locked_sub_female">请先结束当前挖掘</string>
+    <string name="counter_timer_paused_title_female">作业已暂停</string>
+    <string name="counter_timer_pause_female">暂停作业</string>
+    <string name="counter_timer_resume_female">继续挖掘</string>
+    <string name="counter_timer_stop_female">结束挖掘</string>
+    <string name="widget_timer_gauge_sub_female">挖掘计时中</string>
+    <string name="widget_timer_paused_sub_female">已暂停作业</string>
+    <string name="history_empty_subtitle_female">在记录页轻触挖掘，或点击右上角补录以往矿脉记录。</string>
+    <string name="pin_welcome_default_female">欢迎回来，矿工</string>
+    <string name="pin_unlock_title_female">输入下井密码</string>
+    <string name="pin_unlock_granted_female">许可挖掘</string>
+    <string name="timer_blocked_dialog_title_female">暂时无法挖掘</string>
+    <string name="timer_blocked_dialog_message_female">当前正在计时挖掘中，请先点击「结束挖掘」完成并保存本次作业后，再进行新的挖掘或补录操作。</string>
+    <string name="editor_timed_title_female">本次计时挖掘</string>
+    <string name="editor_timed_subtitle_female">请核对或补充本次矿脉作业记录</string>
+    <string name="editor_discard_message_timed_female">刚刚记录的计时挖掘（%1$s）尚未保存，你可以选择保存、继续修改，或直接放弃。</string>
+    <string name="editor_note_section_title_female">作业备注</string>
+    <string name="debrief_card_title_female">矿井调度简评</string>
+    <string name="debrief_detail_duration_fmt_female">本次作业 %1$s</string>
+    <string name="debrief_unset_duration_female">静默作业 · 未记录时长</string>
+    <string name="timeline_hint_unset_female">补充本次作业时长后，将自动在曲线上标定你的位置</string>
+
+    <!-- Dreamy Starlight Crystal Geyser Easter Egg -->
+    <string name="geyser_stage_title_3">3m</string>
+    <string name="geyser_stage_sub_3">岩层探测</string>
+    <string name="geyser_stage_title_2">2m</string>
+    <string name="geyser_stage_sub_2">水脉共振</string>
+    <string name="geyser_stage_title_1">1m</string>
+    <string name="geyser_stage_sub_1">即将涌泉</string>
+    <string name="geyser_launch_title">星光晶泉！涌出！</string>
+    <string name="geyser_launch_badge">深层甘泉 · 5 星 · 已收藏</string>
+    <string name="geyser_launch_cd">挖掘机挖到地下水喷泉彩蛋动画</string>
+    <string name="geyser_launch_entry_note">挖到梦幻星光地下水喷泉！</string>
+
+    <!-- Female Badge Easter Egg Copy -->
+    <string name="star_badge_eyebrow_female">地下星泉 · 秘密徽章</string>
+    <string name="star_badge_default_captain_female">星泉矿工</string>
+    <string name="star_badge_stat_total_female">累计挖掘</string>
+    <string name="star_badge_stat_favorites_female">收藏矿脉</string>
+    <string name="star_badge_stat_first_female">首次作业</string>
+    <string name="star_badge_first_empty_female">等待首掘</string>
 </resources>

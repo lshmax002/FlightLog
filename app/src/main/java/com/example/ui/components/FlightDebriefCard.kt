@@ -54,6 +54,7 @@ import com.example.R
 import com.example.domain.DebriefTone
 import com.example.domain.FlightDebriefEngine
 import com.example.model.DurationReferenceGroup
+import com.example.model.UserGender
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoReadoutStyle
 
@@ -71,26 +72,31 @@ fun FlightDebriefCard(
     seed: Int,
     onShuffle: () -> Unit,
     modifier: Modifier = Modifier,
-    isFromStopwatch: Boolean = true
+    isFromStopwatch: Boolean = true,
+    gender: UserGender = UserGender.MALE
 ) {
+    val isFemale = gender == UserGender.FEMALE
     val isDark = LocalFlightLogColors.current.isDark
     val mutedText = LocalFlightLogColors.current.mutedText
     val scheme = MaterialTheme.colorScheme
+    val range = remember(referenceGroup, gender) { referenceGroup.rangeFor(gender) }
 
-    val debrief = remember(elapsedSeconds, referenceGroup, nickname, seed) {
+    val debrief = remember(elapsedSeconds, referenceGroup, nickname, seed, gender) {
         if (elapsedSeconds == null) {
             FlightDebriefEngine.evaluateEntry(
                 durationMinutes = null,
                 group = referenceGroup,
                 nickname = nickname,
-                seed = seed
+                seed = seed,
+                gender = gender
             )
         } else {
             FlightDebriefEngine.evaluate(
                 elapsedSeconds = elapsedSeconds,
                 group = referenceGroup,
                 nickname = nickname,
-                seed = seed
+                seed = seed,
+                gender = gender
             )
         }
     }
@@ -109,8 +115,10 @@ fun FlightDebriefCard(
     }
     val groupLabel = stringResource(referenceGroup.labelRes)
     val durationSubtitle = when {
+        debrief.isDurationUnset && isFemale -> stringResource(R.string.debrief_unset_duration_female)
         debrief.isDurationUnset -> stringResource(R.string.debrief_unset_duration)
         isFromStopwatch -> stringResource(R.string.debrief_recorded_fmt, debrief.formattedElapsed)
+        isFemale -> stringResource(R.string.debrief_detail_duration_fmt_female, debrief.formattedElapsed)
         else -> stringResource(R.string.debrief_detail_duration_fmt, debrief.formattedElapsed)
     }
 
@@ -176,7 +184,7 @@ fun FlightDebriefCard(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(R.string.debrief_card_title),
+                            text = stringResource(if (isFemale) R.string.debrief_card_title_female else R.string.debrief_card_title),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = scheme.onSurface,
@@ -352,10 +360,10 @@ fun FlightDebriefCard(
                         text = stringResource(
                             R.string.debrief_reference_fmt,
                             groupLabel,
-                            referenceGroup.typicalMinMinutes,
-                            referenceGroup.typicalMaxMinutes,
-                            referenceGroup.medianMinMinutes,
-                            referenceGroup.medianMaxMinutes
+                            range.typicalMinMinutes,
+                            range.typicalMaxMinutes,
+                            range.medianMinMinutes,
+                            range.medianMaxMinutes
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = mutedText

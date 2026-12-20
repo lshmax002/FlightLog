@@ -104,12 +104,15 @@ private fun computeTimelineScale(durationMinutes: Int?, typicalMaxMinutes: Int):
     return TimelineScale(maxMinutes = maxVal, ticks = ticks, showPlusOnLast = showPlus)
 }
 
-private fun classifyTier(durationMinutes: Int?, group: DurationReferenceGroup): TimelineTier = when {
+private fun classifyTier(
+    durationMinutes: Int?,
+    range: com.example.model.ReferenceRange
+): TimelineTier = when {
     durationMinutes == null -> TimelineTier.UNSET
     durationMinutes < 1 -> TimelineTier.SPRINT
-    durationMinutes < group.medianMinMinutes -> TimelineTier.SHORT
-    durationMinutes <= group.medianMaxMinutes -> TimelineTier.MEDIAN
-    durationMinutes <= group.typicalMaxMinutes -> TimelineTier.RELAXED
+    durationMinutes < range.medianMinMinutes -> TimelineTier.SHORT
+    durationMinutes <= range.medianMaxMinutes -> TimelineTier.MEDIAN
+    durationMinutes <= range.typicalMaxMinutes -> TimelineTier.RELAXED
     durationMinutes < 30 -> TimelineTier.LONG
     else -> TimelineTier.MARATHON
 }
@@ -145,14 +148,17 @@ private fun splitNormalDensity(
 fun RhythmTimelineCard(
     durationMinutes: Int?,
     referenceGroup: DurationReferenceGroup,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    gender: com.example.model.UserGender = com.example.model.UserGender.MALE
 ) {
+    val isFemale = gender == com.example.model.UserGender.FEMALE
     val isDark = LocalFlightLogColors.current.isDark
     val mutedText = LocalFlightLogColors.current.mutedText
     val scheme = MaterialTheme.colorScheme
+    val range = remember(referenceGroup, gender) { referenceGroup.rangeFor(gender) }
 
-    val tier = remember(durationMinutes, referenceGroup) {
-        classifyTier(durationMinutes, referenceGroup)
+    val tier = remember(durationMinutes, range) {
+        classifyTier(durationMinutes, range)
     }
     val accent = when (tier) {
         TimelineTier.UNSET -> scheme.onSurfaceVariant
@@ -162,12 +168,12 @@ fun RhythmTimelineCard(
     }
     val medianColor = scheme.secondary
     val groupLabel = stringResource(referenceGroup.labelRes)
-    val scale = remember(durationMinutes, referenceGroup) {
-        computeTimelineScale(durationMinutes, referenceGroup.typicalMaxMinutes)
+    val scale = remember(durationMinutes, range) {
+        computeTimelineScale(durationMinutes, range.typicalMaxMinutes)
     }
-    val insightText = remember(durationMinutes, referenceGroup) {
+    val insightText = remember(durationMinutes, referenceGroup, gender) {
         if (durationMinutes == null) ""
-        else FlightDebriefEngine.evaluateEntry(durationMinutes, referenceGroup, "", 0).groupInsight
+        else FlightDebriefEngine.evaluateEntry(durationMinutes, referenceGroup, "", 0, gender).groupInsight
     }
 
     val infinite = rememberInfiniteTransition(label = "rhythm_timeline_ambient")
@@ -190,8 +196,8 @@ fun RhythmTimelineCard(
         label = "rhythm_status_dot"
     )
 
-    val reveal = remember(referenceGroup) { Animatable(0f) }
-    LaunchedEffect(referenceGroup) {
+    val reveal = remember(referenceGroup, gender) { Animatable(0f) }
+    LaunchedEffect(referenceGroup, gender) {
         reveal.snapTo(0f)
         reveal.animateTo(1f, tween(760, easing = FlightMotion.EmphasizedDecelerate))
     }
@@ -364,7 +370,7 @@ fun RhythmTimelineCard(
                             color = scheme.onSurfaceVariant
                         )
                         Text(
-                            text = stringResource(R.string.timeline_hint_unset),
+                            text = stringResource(if (isFemale) R.string.timeline_hint_unset_female else R.string.timeline_hint_unset),
                             style = MaterialTheme.typography.labelSmall,
                             lineHeight = 16.sp,
                             color = mutedText
@@ -377,7 +383,7 @@ fun RhythmTimelineCard(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     DistributionCurveStage(
                         durationMinutes = durationMinutes,
-                        referenceGroup = referenceGroup,
+                        range = range,
                         scale = scale,
                         accent = accent,
                         medianColor = medianColor,
@@ -407,12 +413,12 @@ fun RhythmTimelineCard(
                 // Bottom 3-tile frosted legend
                 val deltaValue = when {
                     durationMinutes == null -> stringResource(R.string.timeline_delta_unset)
-                    durationMinutes < referenceGroup.medianMinMinutes ->
-                        stringResource(R.string.timeline_delta_fast, referenceGroup.medianMinMinutes - durationMinutes)
-                    durationMinutes <= referenceGroup.medianMaxMinutes ->
+                    durationMinutes < range.medianMinMinutes ->
+                        stringResource(R.string.timeline_delta_fast, range.medianMinMinutes - durationMinutes)
+                    durationMinutes <= range.medianMaxMinutes ->
                         stringResource(R.string.timeline_delta_hit)
                     else ->
-                        stringResource(R.string.timeline_delta_more, durationMinutes - referenceGroup.medianMaxMinutes)
+                        stringResource(R.string.timeline_delta_more, durationMinutes - range.medianMaxMinutes)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -423,8 +429,8 @@ fun RhythmTimelineCard(
                         label = stringResource(R.string.timeline_legend_median),
                         value = stringResource(
                             R.string.timeline_range_fmt,
-                            referenceGroup.medianMinMinutes,
-                            referenceGroup.medianMaxMinutes
+                            range.medianMinMinutes,
+                            range.medianMaxMinutes
                         ),
                         valueColor = scheme.onSurface,
                         isDark = isDark,
@@ -435,8 +441,8 @@ fun RhythmTimelineCard(
                         label = stringResource(R.string.timeline_legend_typical),
                         value = stringResource(
                             R.string.timeline_range_fmt,
-                            referenceGroup.typicalMinMinutes,
-                            referenceGroup.typicalMaxMinutes
+                            range.typicalMinMinutes,
+                            range.typicalMaxMinutes
                         ),
                         valueColor = scheme.onSurface,
                         isDark = isDark,
@@ -459,7 +465,7 @@ fun RhythmTimelineCard(
 @Composable
 private fun DistributionCurveStage(
     durationMinutes: Int?,
-    referenceGroup: DurationReferenceGroup,
+    range: com.example.model.ReferenceRange,
     scale: TimelineScale,
     accent: Color,
     medianColor: Color,
@@ -476,10 +482,10 @@ private fun DistributionCurveStage(
 ) {
     val density = LocalDensity.current
     val maxScaleF = scale.maxMinutes.toFloat()
-    val medianMin = referenceGroup.medianMinMinutes.toFloat()
-    val medianMax = referenceGroup.medianMaxMinutes.toFloat()
-    val typicalMin = referenceGroup.typicalMinMinutes.toFloat()
-    val typicalMax = referenceGroup.typicalMaxMinutes.toFloat()
+    val medianMin = range.medianMinMinutes.toFloat()
+    val medianMax = range.medianMaxMinutes.toFloat()
+    val typicalMin = range.typicalMinMinutes.toFloat()
+    val typicalMax = range.typicalMaxMinutes.toFloat()
     val mean = (medianMin + medianMax) / 2f
     val rawLeftSigma = maxOf((mean - typicalMin) * 0.72f, (medianMax - medianMin) * 0.45f, 1.35f)
     val leftSigma = minOf(rawLeftSigma, maxOf(mean * 0.38f, 1.35f))

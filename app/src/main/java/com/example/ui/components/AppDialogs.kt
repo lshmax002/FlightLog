@@ -183,7 +183,8 @@ fun LiquidGlassReferenceGroupOption(
     group: DurationReferenceGroup,
     isSelected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    gender: com.example.model.UserGender = com.example.model.UserGender.MALE
 ) {
     val isDark = LocalFlightLogColors.current.isDark
     val primary = MaterialTheme.colorScheme.primary
@@ -245,7 +246,7 @@ fun LiquidGlassReferenceGroupOption(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = stringResource(group.noteRes),
+                    text = stringResource(group.noteResFor(gender)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

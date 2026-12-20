@@ -14,6 +14,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.model.ThemeMode
+import com.example.model.UserGender
 
 private val DarkColorScheme = darkColorScheme(
     primary = AviationBlueDark,
@@ -88,6 +89,70 @@ data class FlightLogExtendedColors(
     val isDark: Boolean
 )
 
+private val FemaleDarkColorScheme = darkColorScheme(
+    primary = SakuraPinkDark,
+    onPrimary = SakuraPinkOnPrimary,
+    primaryContainer = SakuraPinkDeep,
+    onPrimaryContainer = SakuraPinkBright,
+    secondary = BlossomPeachDark,
+    onSecondary = Color(0xFF3A0419),
+    secondaryContainer = BlossomPeachDeep,
+    onSecondaryContainer = Color(0xFFFFD6E6),
+    tertiary = ExcavatorYellow,
+    onTertiary = Color(0xFF2B1800),
+    tertiaryContainer = InstrumentAmberDeep,
+    onTertiaryContainer = ExcavatorSoilGold,
+    error = SoftRose,
+    onError = Color(0xFF2B030E),
+    errorContainer = SoftRoseDeep,
+    onErrorContainer = Color(0xFFFECDD3),
+    background = MidnightRoseBg,
+    onBackground = InkPrimaryDark,
+    surface = MidnightRoseSurface,
+    onSurface = InkPrimaryDark,
+    surfaceVariant = MidnightRoseSurfaceVariant,
+    onSurfaceVariant = InkSecondaryDarkPink,
+    surfaceContainerLowest = MidnightRoseBg,
+    surfaceContainerLow = MidnightRoseSurface,
+    surfaceContainer = MidnightRoseSurfaceVariant,
+    surfaceContainerHigh = MidnightRoseSurfaceHigh,
+    surfaceContainerHighest = MidnightRoseSurfaceHighest,
+    outline = MidnightRoseBorder,
+    outlineVariant = MidnightRoseBorderSubtle
+)
+
+private val FemaleLightColorScheme = lightColorScheme(
+    primary = SakuraPinkLight,
+    onPrimary = Color.White,
+    primaryContainer = SakuraPinkContainerLight,
+    onPrimaryContainer = SakuraPinkOnContainerLight,
+    secondary = BlossomPeachLight,
+    onSecondary = Color.White,
+    secondaryContainer = BlossomPeachContainerLight,
+    onSecondaryContainer = Color(0xFF881337),
+    tertiary = InstrumentAmberLight,
+    onTertiary = Color.White,
+    tertiaryContainer = InstrumentAmberContainerLight,
+    onTertiaryContainer = Color(0xFF78350F),
+    error = SoftRoseLight,
+    onError = Color.White,
+    errorContainer = SoftRoseContainerLight,
+    onErrorContainer = Color(0xFF9F1239),
+    background = SakuraMistBg,
+    onBackground = InkPrimaryLightPink,
+    surface = SakuraMistSurface,
+    onSurface = InkPrimaryLightPink,
+    surfaceVariant = SakuraMistSurfaceVariant,
+    onSurfaceVariant = InkSecondaryLightPink,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFFFFBFD),
+    surfaceContainer = SakuraMistSurfaceVariant,
+    surfaceContainerHigh = SakuraMistSurfaceHigh,
+    surfaceContainerHighest = SakuraMistSurfaceHighest,
+    outline = SakuraMistBorder,
+    outlineVariant = SakuraMistBorderSubtle
+)
+
 private val DarkExtendedColors = FlightLogExtendedColors(
     hairlineBorder = MidnightBorder,
     mutedText = InkMutedDark,
@@ -104,6 +169,22 @@ private val LightExtendedColors = FlightLogExtendedColors(
     isDark = false
 )
 
+private val FemaleDarkExtendedColors = FlightLogExtendedColors(
+    hairlineBorder = MidnightRoseBorder,
+    mutedText = InkMutedDarkPink,
+    glowPrimary = SakuraPinkDark.copy(alpha = 0.26f),
+    heatmapLevels = listOf(HeatmapPinkDark0, HeatmapPinkDark1, HeatmapPinkDark2, HeatmapPinkDark3, HeatmapPinkDark4),
+    isDark = true
+)
+
+private val FemaleLightExtendedColors = FlightLogExtendedColors(
+    hairlineBorder = SakuraMistBorder,
+    mutedText = InkMutedLightPink,
+    glowPrimary = SakuraPinkLight.copy(alpha = 0.18f),
+    heatmapLevels = listOf(HeatmapPinkLight0, HeatmapPinkLight1, HeatmapPinkLight2, HeatmapPinkLight3, HeatmapPinkLight4),
+    isDark = false
+)
+
 val LocalFlightLogColors = staticCompositionLocalOf { DarkExtendedColors }
 
 val AppShapes = Shapes(
@@ -117,6 +198,7 @@ val AppShapes = Shapes(
 @Composable
 fun FlightLogTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    gender: UserGender = UserGender.MALE,
     content: @Composable () -> Unit
 ) {
     val useDark = when (themeMode) {
@@ -124,8 +206,19 @@ fun FlightLogTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val colorScheme = if (useDark) DarkColorScheme else LightColorScheme
-    val extended = if (useDark) DarkExtendedColors else LightExtendedColors
+    val isFemale = gender == UserGender.FEMALE
+    val colorScheme = when {
+        isFemale && useDark -> FemaleDarkColorScheme
+        isFemale -> FemaleLightColorScheme
+        useDark -> DarkColorScheme
+        else -> LightColorScheme
+    }
+    val extended = when {
+        isFemale && useDark -> FemaleDarkExtendedColors
+        isFemale -> FemaleLightExtendedColors
+        useDark -> DarkExtendedColors
+        else -> LightExtendedColors
+    }
 
     CompositionLocalProvider(
         LocalFlightLogColors provides extended

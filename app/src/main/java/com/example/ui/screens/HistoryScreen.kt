@@ -174,7 +174,8 @@ fun HistoryScreen(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     isTimerRunning: Boolean = false,
-    onBlockedByTimer: () -> Unit = {}
+    onBlockedByTimer: () -> Unit = {},
+    gender: com.example.model.UserGender = com.example.model.UserGender.MALE
 ) {
     when (entriesState) {
         is UiState.Loading -> LoadingStateBox(modifier)
@@ -680,7 +681,10 @@ fun HistoryScreen(
                                 Spacer(modifier = Modifier.height(16.dp))
                                 EmptyStateCard(
                                     title = stringResource(R.string.history_empty_title),
-                                    subtitle = stringResource(R.string.history_empty_subtitle),
+                                    subtitle = stringResource(
+                                        if (gender == com.example.model.UserGender.FEMALE) R.string.history_empty_subtitle_female
+                                        else R.string.history_empty_subtitle
+                                    ),
                                     actionLabel = stringResource(R.string.counter_detailed_add),
                                     onActionClick = {
                                         if (isTimerRunning) {

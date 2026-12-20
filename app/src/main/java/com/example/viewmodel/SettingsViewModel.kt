@@ -8,6 +8,7 @@ import com.example.data.PreferencesRepository
 import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
 import com.example.model.ThemeMode
+import com.example.model.UserGender
 import com.example.model.UserPreferences
 import com.example.model.WidgetThemeMode
 import kotlinx.coroutines.flow.SharingStarted
@@ -120,30 +121,44 @@ class SettingsViewModel(
         }
     }
 
-    suspend fun finalizeOnboarding(nickname: String, group: DurationReferenceGroup) {
-        preferencesRepository.completeOnboarding(nickname, group)
+    suspend fun finalizeOnboarding(
+        nickname: String,
+        group: DurationReferenceGroup,
+        gender: UserGender = UserGender.MALE
+    ) {
+        preferencesRepository.completeOnboarding(nickname, group, gender)
     }
 
     suspend fun completeOnboardingAndRotate(
         nickname: String,
         group: DurationReferenceGroup,
-        pin: String
+        pin: String,
+        gender: UserGender = UserGender.MALE
     ): Boolean {
         val ok = encryptOnboardingPin(pin)
         if (ok) {
-            finalizeOnboarding(nickname, group)
+            finalizeOnboarding(nickname, group, gender)
         }
         return ok
     }
 
-    fun completeOnboarding(nickname: String, group: DurationReferenceGroup, pin: String) {
+    fun completeOnboarding(
+        nickname: String,
+        group: DurationReferenceGroup,
+        pin: String,
+        gender: UserGender = UserGender.MALE
+    ) {
         viewModelScope.launch {
-            completeOnboardingAndRotate(nickname, group, pin)
+            completeOnboardingAndRotate(nickname, group, pin, gender)
         }
     }
 
     fun setReferenceGroup(group: DurationReferenceGroup) {
         viewModelScope.launch { preferencesRepository.setReferenceGroup(group) }
+    }
+
+    fun setGender(gender: UserGender) {
+        viewModelScope.launch { preferencesRepository.setGender(gender) }
     }
 
     fun setKeepStartFixed(keepStart: Boolean) {

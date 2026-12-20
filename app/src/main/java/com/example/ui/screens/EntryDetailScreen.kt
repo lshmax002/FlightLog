@@ -110,7 +110,8 @@ fun EntryDetailScreen(
     onToggleFavorite: (String) -> Unit,
     onEditClick: (FlightEntry) -> Unit,
     onDeleteConfirm: (String) -> Unit,
-    nickname: String = ""
+    nickname: String = "",
+    gender: com.example.model.UserGender = com.example.model.UserGender.MALE
 ) {
     BackHandler(onBack = onBack)
     val view = LocalView.current
@@ -434,10 +435,11 @@ fun EntryDetailScreen(
             RhythmTimelineCard(
                 durationMinutes = activeEntry.durationMinutes,
                 referenceGroup = referenceGroup,
+                gender = gender,
                 modifier = Modifier.staggeredEntrance(4)
             )
 
-            // Diverse tower debrief tailored to group and duration (hidden for 0-second records)
+            // Diverse tower / mine-dispatch debrief tailored to group and duration (hidden for 0-second records)
             val debriefElapsedSeconds = activeEntry.effectiveDurationMillis?.let { (it / 1_000L).toInt() }
             if (debriefElapsedSeconds != null && debriefElapsedSeconds > 0) {
                 var debriefSeed by remember(activeEntry.id) {
@@ -450,7 +452,8 @@ fun EntryDetailScreen(
                     seed = debriefSeed,
                     onShuffle = { debriefSeed += 1 },
                     modifier = Modifier.staggeredEntrance(5),
-                    isFromStopwatch = false
+                    isFromStopwatch = false,
+                    gender = gender
                 )
             }
 

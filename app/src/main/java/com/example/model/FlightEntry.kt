@@ -112,13 +112,47 @@ enum class WidgetThemeMode {
     }
 }
 
+enum class UserGender(
+    @StringRes val labelRes: Int,
+    @StringRes val roleLabelRes: Int
+) {
+    MALE(
+        labelRes = R.string.gender_male,
+        roleLabelRes = R.string.gender_male_role
+    ),
+    FEMALE(
+        labelRes = R.string.gender_female,
+        roleLabelRes = R.string.gender_female_role
+    );
+
+    companion object {
+        fun fromRaw(raw: String?): UserGender {
+            val normalized = raw?.trim()?.uppercase() ?: return MALE
+            return entries.firstOrNull { it.name == normalized } ?: MALE
+        }
+    }
+}
+
+@Immutable
+data class ReferenceRange(
+    val typicalMinMinutes: Int,
+    val typicalMaxMinutes: Int,
+    val medianMinMinutes: Int,
+    val medianMaxMinutes: Int
+)
+
 enum class DurationReferenceGroup(
     @StringRes val labelRes: Int,
     @StringRes val noteRes: Int,
     val typicalMinMinutes: Int,
     val typicalMaxMinutes: Int,
     val medianMinMinutes: Int,
-    val medianMaxMinutes: Int
+    val medianMaxMinutes: Int,
+    @StringRes val femaleNoteRes: Int,
+    val femaleTypicalMinMinutes: Int,
+    val femaleTypicalMaxMinutes: Int,
+    val femaleMedianMinMinutes: Int,
+    val femaleMedianMaxMinutes: Int
 ) {
     GLOBAL(
         labelRes = R.string.ref_group_global,
@@ -126,7 +160,12 @@ enum class DurationReferenceGroup(
         typicalMinMinutes = 4,
         typicalMaxMinutes = 15,
         medianMinMinutes = 4,
-        medianMaxMinutes = 7
+        medianMaxMinutes = 7,
+        femaleNoteRes = R.string.ref_group_global_note_female,
+        femaleTypicalMinMinutes = 4,
+        femaleTypicalMaxMinutes = 20,
+        femaleMedianMinMinutes = 7,
+        femaleMedianMaxMinutes = 11
     ),
     ASIAN(
         labelRes = R.string.ref_group_asian,
@@ -134,7 +173,12 @@ enum class DurationReferenceGroup(
         typicalMinMinutes = 3,
         typicalMaxMinutes = 12,
         medianMinMinutes = 3,
-        medianMaxMinutes = 11
+        medianMaxMinutes = 11,
+        femaleNoteRes = R.string.ref_group_asian_note_female,
+        femaleTypicalMinMinutes = 3,
+        femaleTypicalMaxMinutes = 18,
+        femaleMedianMinMinutes = 6,
+        femaleMedianMaxMinutes = 12
     ),
     EUROPEAN_AMERICAN(
         labelRes = R.string.ref_group_euro_american,
@@ -142,7 +186,12 @@ enum class DurationReferenceGroup(
         typicalMinMinutes = 4,
         typicalMaxMinutes = 15,
         medianMinMinutes = 5,
-        medianMaxMinutes = 13
+        medianMaxMinutes = 13,
+        femaleNoteRes = R.string.ref_group_euro_american_note_female,
+        femaleTypicalMinMinutes = 5,
+        femaleTypicalMaxMinutes = 22,
+        femaleMedianMinMinutes = 8,
+        femaleMedianMaxMinutes = 14
     ),
     AFRICAN(
         labelRes = R.string.ref_group_african,
@@ -150,7 +199,12 @@ enum class DurationReferenceGroup(
         typicalMinMinutes = 5,
         typicalMaxMinutes = 15,
         medianMinMinutes = 6,
-        medianMaxMinutes = 13
+        medianMaxMinutes = 13,
+        femaleNoteRes = R.string.ref_group_african_note_female,
+        femaleTypicalMinMinutes = 5,
+        femaleTypicalMaxMinutes = 24,
+        femaleMedianMinMinutes = 8,
+        femaleMedianMaxMinutes = 15
     ),
     LATIN_AMERICAN(
         labelRes = R.string.ref_group_latin_american,
@@ -158,7 +212,12 @@ enum class DurationReferenceGroup(
         typicalMinMinutes = 5,
         typicalMaxMinutes = 18,
         medianMinMinutes = 6,
-        medianMaxMinutes = 15
+        medianMaxMinutes = 15,
+        femaleNoteRes = R.string.ref_group_latin_american_note_female,
+        femaleTypicalMinMinutes = 6,
+        femaleTypicalMaxMinutes = 25,
+        femaleMedianMinMinutes = 9,
+        femaleMedianMaxMinutes = 16
     ),
     MIDDLE_EAST_SOUTH_ASIA(
         labelRes = R.string.ref_group_me_sa,
@@ -166,8 +225,34 @@ enum class DurationReferenceGroup(
         typicalMinMinutes = 3,
         typicalMaxMinutes = 12,
         medianMinMinutes = 3,
-        medianMaxMinutes = 10
+        medianMaxMinutes = 10,
+        femaleNoteRes = R.string.ref_group_me_sa_note_female,
+        femaleTypicalMinMinutes = 3,
+        femaleTypicalMaxMinutes = 17,
+        femaleMedianMinMinutes = 6,
+        femaleMedianMaxMinutes = 11
     );
+
+    fun rangeFor(gender: UserGender): ReferenceRange = when (gender) {
+        UserGender.MALE -> ReferenceRange(
+            typicalMinMinutes = typicalMinMinutes,
+            typicalMaxMinutes = typicalMaxMinutes,
+            medianMinMinutes = medianMinMinutes,
+            medianMaxMinutes = medianMaxMinutes
+        )
+        UserGender.FEMALE -> ReferenceRange(
+            typicalMinMinutes = femaleTypicalMinMinutes,
+            typicalMaxMinutes = femaleTypicalMaxMinutes,
+            medianMinMinutes = femaleMedianMinMinutes,
+            medianMaxMinutes = femaleMedianMaxMinutes
+        )
+    }
+
+    @StringRes
+    fun noteResFor(gender: UserGender): Int = when (gender) {
+        UserGender.MALE -> noteRes
+        UserGender.FEMALE -> femaleNoteRes
+    }
 
     companion object {
         fun fromRaw(raw: String?): DurationReferenceGroup =
@@ -191,7 +276,8 @@ data class UserPreferences(
     val hasCompletedOnboarding: Boolean = false,
     val referenceGroup: DurationReferenceGroup = DurationReferenceGroup.GLOBAL,
     val keepStartFixed: Boolean = true,
-    val soundEffectsEnabled: Boolean = true
+    val soundEffectsEnabled: Boolean = true,
+    val gender: UserGender = UserGender.MALE
 )
 
 sealed interface UiState<out T> {

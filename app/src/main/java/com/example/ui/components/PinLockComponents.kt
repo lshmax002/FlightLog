@@ -165,8 +165,10 @@ fun PinLockScreen(
     onVerify: suspend (String) -> Boolean = { false },
     onVerifyWithResult: (suspend (String) -> PinVerifyResult)? = null,
     getLockoutRemainingMs: (suspend () -> Long)? = null,
-    onUnlocked: () -> Unit
+    onUnlocked: () -> Unit,
+    gender: com.example.model.UserGender = com.example.model.UserGender.MALE
 ) {
+    val isFemale = gender == com.example.model.UserGender.FEMALE
     val context = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -221,7 +223,7 @@ fun PinLockScreen(
     val welcomeTitle = if (cleanName.isNotEmpty()) {
         stringResource(R.string.pin_welcome_user, cleanName)
     } else {
-        stringResource(R.string.pin_welcome_default)
+        stringResource(if (isFemale) R.string.pin_welcome_default_female else R.string.pin_welcome_default)
     }
     val wrongLabel = stringResource(R.string.pin_unlock_wrong)
     val lockedBadgeLabel = stringResource(R.string.pin_unlock_locked_badge)
@@ -239,7 +241,7 @@ fun PinLockScreen(
     val grantedLabel = if (cleanName.isNotEmpty()) {
         stringResource(R.string.pin_unlock_granted_user, cleanName)
     } else {
-        stringResource(R.string.pin_unlock_granted)
+        stringResource(if (isFemale) R.string.pin_unlock_granted_female else R.string.pin_unlock_granted)
     }
     val extended = LocalFlightLogColors.current
     val primary = MaterialTheme.colorScheme.primary

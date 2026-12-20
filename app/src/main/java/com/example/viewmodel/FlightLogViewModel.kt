@@ -156,7 +156,7 @@ class FlightLogViewModel(
         }
     }
 
-    fun rocketQuickAdd() {
+    fun rocketQuickAdd(customNote: String? = null) {
         if (_isMutating.value || _stopwatchStartMillis.value != null) return
         viewModelScope.launch {
             _isMutating.value = true
@@ -164,7 +164,7 @@ class FlightLogViewModel(
                 occurredAtMillis = System.currentTimeMillis(),
                 useServerTimestamp = true,
                 intensity = EntryConstraints.MAX_INTENSITY,
-                note = appContext.getString(R.string.rocket_launch_entry_note),
+                note = customNote ?: appContext.getString(R.string.rocket_launch_entry_note),
                 isFavorite = true
             )
             val result = try {

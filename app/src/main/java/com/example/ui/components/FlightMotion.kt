@@ -51,7 +51,13 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.AviationBlueDark
+import com.example.ui.theme.AviationBlueLight
+import com.example.ui.theme.CalmEmerald
+import com.example.ui.theme.CalmEmeraldLight
 import com.example.ui.theme.LocalFlightLogColors
+import com.example.ui.theme.SoftRose
+import com.example.ui.theme.SoftRoseLight
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
@@ -539,9 +545,11 @@ fun resolveWeeklyGoalZone(weekCount: Int, weeklyGoal: Int): WeeklyGoalZone = whe
  * Returns green before reaching [weeklyGoal], blue on exact reach, and red when exceeded.
  */
 @Composable
-fun weeklyGoalProgressColor(weekCount: Int, weeklyGoal: Int): Color =
-    when (resolveWeeklyGoalZone(weekCount, weeklyGoal)) {
-        WeeklyGoalZone.UNDER -> MaterialTheme.colorScheme.secondary
-        WeeklyGoalZone.REACHED -> MaterialTheme.colorScheme.primary
-        WeeklyGoalZone.OVER -> MaterialTheme.colorScheme.error
+fun weeklyGoalProgressColor(weekCount: Int, weeklyGoal: Int): Color {
+    val isDark = LocalFlightLogColors.current.isDark
+    return when (resolveWeeklyGoalZone(weekCount, weeklyGoal)) {
+        WeeklyGoalZone.UNDER -> if (isDark) CalmEmerald else CalmEmeraldLight
+        WeeklyGoalZone.REACHED -> if (isDark) AviationBlueDark else AviationBlueLight
+        WeeklyGoalZone.OVER -> if (isDark) SoftRose else SoftRoseLight
     }
+}

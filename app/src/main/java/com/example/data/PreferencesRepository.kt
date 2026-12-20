@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
 import com.example.model.ThemeMode
+import com.example.model.UserGender
 import com.example.model.UserPreferences
 import com.example.widget.FlightWidgetUpdater
 import java.security.MessageDigest
@@ -208,7 +209,8 @@ class PreferencesRepository(context: Context) {
         val nickname: String = "",
         val referenceGroup: DurationReferenceGroup = DurationReferenceGroup.GLOBAL,
         val keepStartFixed: Boolean = true,
-        val soundEffectsEnabled: Boolean = true
+        val soundEffectsEnabled: Boolean = true,
+        val gender: UserGender = UserGender.MALE
     )
 
     val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
@@ -234,7 +236,8 @@ class PreferencesRepository(context: Context) {
             hasCompletedOnboarding = prefs[Keys.ONBOARDING_DONE] ?: false,
             referenceGroup = payload.referenceGroup,
             keepStartFixed = payload.keepStartFixed,
-            soundEffectsEnabled = payload.soundEffectsEnabled
+            soundEffectsEnabled = payload.soundEffectsEnabled,
+            gender = payload.gender
         )
     }
 
@@ -272,7 +275,11 @@ class PreferencesRepository(context: Context) {
         updateProfile { it.copy(nickname = clean) }
     }
 
-    suspend fun completeOnboarding(rawNickname: String, group: DurationReferenceGroup) {
+    suspend fun completeOnboarding(
+        rawNickname: String,
+        group: DurationReferenceGroup,
+        gender: UserGender = UserGender.MALE
+    ) {
         val clean = sanitizeNickname(rawNickname)
         CryptoKeyVault.rotationMutex.withLock {
             dataStore.edit { prefs ->
@@ -280,7 +287,8 @@ class PreferencesRepository(context: Context) {
                 val current = decodeProfile(prefs)
                 val updated = current.copy(
                     nickname = if (clean.isNotEmpty()) clean else current.nickname,
-                    referenceGroup = group
+                    referenceGroup = group,
+                    gender = gender
                 )
                 writeEncryptedProfile(prefs, updated)
             }
@@ -289,6 +297,10 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setReferenceGroup(group: DurationReferenceGroup) {
         updateProfile { it.copy(referenceGroup = group) }
+    }
+
+    suspend fun setGender(gender: UserGender) {
+        updateProfile { it.copy(gender = gender) }
     }
 
     suspend fun setKeepStartFixed(keepStart: Boolean) {
@@ -542,6 +554,7 @@ class PreferencesRepository(context: Context) {
         put("referenceGroup", p.referenceGroup.name)
         put("keepStartFixed", p.keepStartFixed)
         put("soundEffectsEnabled", p.soundEffectsEnabled)
+        put("gender", p.gender.name)
     }.toString()
 
     private fun parsePayloadJson(raw: String): ProfilePayload = runCatching {
@@ -556,7 +569,8 @@ class PreferencesRepository(context: Context) {
             nickname = json.optString("nickname", ""),
             referenceGroup = DurationReferenceGroup.fromRaw(json.optString("referenceGroup", null)),
             keepStartFixed = json.optBoolean("keepStartFixed", true),
-            soundEffectsEnabled = json.optBoolean("soundEffectsEnabled", true)
+            soundEffectsEnabled = json.optBoolean("soundEffectsEnabled", true),
+            gender = UserGender.fromRaw(json.optString("gender", null))
         )
     }.getOrDefault(ProfilePayload())
 

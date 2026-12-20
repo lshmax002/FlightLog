@@ -195,7 +195,8 @@ fun CounterScreen(
                             rocketState = rocketState,
                             onRocketChargeStart = onRocketChargeStart,
                             onRocketChargeCancel = onRocketChargeCancel,
-                            onDialCenterChanged = onDialCenterChanged
+                            onDialCenterChanged = onDialCenterChanged,
+                            gender = preferences.gender
                         )
                     }
 
@@ -224,6 +225,7 @@ fun CounterScreen(
                                 if (running) {
                                     StopwatchPauseButton(
                                         isPaused = isStopwatchPaused,
+                                        gender = preferences.gender,
                                         onTogglePause = onToggleStopwatchPause,
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -274,6 +276,7 @@ fun CounterScreen(
                             StopwatchActionButton(
                                 stopwatchStartMillis = stopwatchStartMillis,
                                 isStopwatchPaused = isStopwatchPaused,
+                                gender = preferences.gender,
                                 onStart = onStartStopwatch,
                                 onStop = onStopStopwatch,
                                 modifier = Modifier.weight(1f)
@@ -417,7 +420,10 @@ fun CounterScreen(
                     if (recent.isEmpty()) {
                         item(key = "recent_empty") {
                             EmptyStateCard(
-                                title = stringResource(R.string.counter_no_record_yet),
+                                title = stringResource(
+                                    if (preferences.gender == com.example.model.UserGender.FEMALE) R.string.counter_no_record_yet_female
+                                    else R.string.counter_no_record_yet
+                                ),
                                 subtitle = stringResource(R.string.counter_ready_hint),
                                 modifier = Modifier.animateItem()
                             )
@@ -446,13 +452,20 @@ fun CounterScreen(
 private fun StopwatchPauseButton(
     isPaused: Boolean,
     onTogglePause: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    gender: com.example.model.UserGender = com.example.model.UserGender.MALE
 ) {
+    val isFemale = gender == com.example.model.UserGender.FEMALE
     val view = LocalView.current
     val extended = LocalFlightLogColors.current
     val interactionSource = remember { MutableInteractionSource() }
     val labelText = stringResource(
-        if (isPaused) R.string.counter_timer_resume else R.string.counter_timer_pause
+        when {
+            isPaused && isFemale -> R.string.counter_timer_resume_female
+            isPaused -> R.string.counter_timer_resume
+            isFemale -> R.string.counter_timer_pause_female
+            else -> R.string.counter_timer_pause
+        }
     )
     val accentColor by animateColorAsState(
         targetValue = if (isPaused) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
@@ -530,8 +543,10 @@ private fun StopwatchActionButton(
     onStart: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
-    isStopwatchPaused: Boolean = false
+    isStopwatchPaused: Boolean = false,
+    gender: com.example.model.UserGender = com.example.model.UserGender.MALE
 ) {
+    val isFemale = gender == com.example.model.UserGender.FEMALE
     val view = LocalView.current
     val timerRunning = stopwatchStartMillis != null
     val interactionSource = remember { MutableInteractionSource() }
@@ -557,7 +572,11 @@ private fun StopwatchActionButton(
         label = "stopwatch_tint"
     )
     val stopContentDesc = stringResource(
-        if (timerRunning) R.string.counter_timer_stop else R.string.counter_timer_start
+        when {
+            timerRunning && isFemale -> R.string.counter_timer_stop_female
+            timerRunning -> R.string.counter_timer_stop
+            else -> R.string.counter_timer_start
+        }
     )
 
     LiquidGlassButton(
@@ -641,11 +660,15 @@ private fun PulsingRecordingDot(color: Color) {
 @Composable
 private fun ElapsedSinceLastReadout(
     lastMillis: Long?,
-    color: Color
+    color: Color,
+    gender: com.example.model.UserGender = com.example.model.UserGender.MALE
 ) {
     if (lastMillis == null) {
         Text(
-            text = stringResource(R.string.counter_no_record_yet),
+            text = stringResource(
+                if (gender == com.example.model.UserGender.FEMALE) R.string.counter_no_record_yet_female
+                else R.string.counter_no_record_yet
+            ),
             style = MonoHeroTimerStyle,
             color = color,
             textAlign = TextAlign.Center,
@@ -773,8 +796,10 @@ private fun CounterHeroSection(
     rocketState: RocketEasterEggState? = null,
     onRocketChargeStart: () -> Unit = {},
     onRocketChargeCancel: () -> Unit = {},
-    onDialCenterChanged: (Offset) -> Unit = {}
+    onDialCenterChanged: (Offset) -> Unit = {},
+    gender: com.example.model.UserGender = com.example.model.UserGender.MALE
 ) {
+    val isFemale = gender == com.example.model.UserGender.FEMALE
     val isTimerRunning = stopwatchStartMillis != null
     Column(
         modifier = Modifier
@@ -784,7 +809,9 @@ private fun CounterHeroSection(
     ) {
         Text(
             text = when {
+                isTimerRunning && isStopwatchPaused && isFemale -> stringResource(R.string.counter_timer_paused_title_female)
                 isTimerRunning && isStopwatchPaused -> stringResource(R.string.counter_timer_paused_title)
+                isTimerRunning && isFemale -> stringResource(R.string.counter_timer_locked_title_female)
                 isTimerRunning -> stringResource(R.string.counter_timer_locked_title)
                 else -> stringResource(R.string.counter_since_last)
             },
@@ -802,7 +829,12 @@ private fun CounterHeroSection(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = stringResource(
-                    if (isStopwatchPaused) R.string.widget_timer_paused_sub else R.string.widget_timer_gauge_sub
+                    when {
+                        isStopwatchPaused && isFemale -> R.string.widget_timer_paused_sub_female
+                        isStopwatchPaused -> R.string.widget_timer_paused_sub
+                        isFemale -> R.string.widget_timer_gauge_sub_female
+                        else -> R.string.widget_timer_gauge_sub
+                    }
                 ),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
@@ -810,7 +842,11 @@ private fun CounterHeroSection(
             )
         } else {
             val lastMillis = summary.lastEndedAtMillis
-            ElapsedSinceLastReadout(lastMillis = lastMillis, color = MaterialTheme.colorScheme.onBackground)
+            ElapsedSinceLastReadout(
+                lastMillis = lastMillis,
+                color = MaterialTheme.colorScheme.onBackground,
+                gender = gender
+            )
             if (lastMillis != null) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -846,7 +882,8 @@ private fun CounterHeroSection(
             rocketState = rocketState,
             onRocketChargeStart = onRocketChargeStart,
             onRocketChargeCancel = onRocketChargeCancel,
-            onDialCenterChanged = onDialCenterChanged
+            onDialCenterChanged = onDialCenterChanged,
+            gender = gender
         )
     }
 }

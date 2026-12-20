@@ -79,6 +79,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.UserGender
+import com.example.ui.theme.ExcavatorYellow
+import com.example.ui.theme.GeyserPrismPink
+import com.example.ui.theme.GeyserWaterAqua
+import com.example.ui.theme.GeyserWaterCore
+import com.example.ui.theme.GeyserWaterLight
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.RocketAccentGold
@@ -205,8 +211,10 @@ fun OrbitalTakeoffDial(
     rocketState: RocketEasterEggState? = null,
     onRocketChargeStart: () -> Unit = {},
     onRocketChargeCancel: () -> Unit = {},
-    onDialCenterChanged: (Offset) -> Unit = {}
+    onDialCenterChanged: (Offset) -> Unit = {},
+    gender: UserGender = UserGender.MALE
 ) {
+    val isFemale = gender == UserGender.FEMALE
     val haptic = LocalHapticFeedback.current
     val view = LocalView.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -318,7 +326,15 @@ fun OrbitalTakeoffDial(
                         radius = glowRadius
                     )
                     val chargeGlowBrush = Brush.radialGradient(
-                        colors = listOf(RocketFlameGold, RocketFlameAmber.copy(alpha = 0.52f), Color.Transparent),
+                        colors = if (isFemale) {
+                            listOf(
+                                GeyserWaterAqua.copy(alpha = 0.60f),
+                                GeyserPrismPink.copy(alpha = 0.42f),
+                                Color.Transparent
+                            )
+                        } else {
+                            listOf(RocketFlameGold, RocketFlameAmber.copy(alpha = 0.52f), Color.Transparent)
+                        },
                         center = center,
                         radius = (glowRadius * 1.12f).coerceAtLeast(1f)
                     )
@@ -386,7 +402,13 @@ fun OrbitalTakeoffDial(
                             val launchSparkle = if (drawLaunching && drawT < 0.55f) {
                                 1f + sin((drawT / 0.55f) * PI).toFloat() * 0.45f
                             } else 1f
-                            val baseColor = if (extended.isDark) {
+                            val baseColor = if (isFemale) {
+                                when {
+                                    i % 3 == 0 -> GeyserWaterAqua
+                                    star.isEmerald -> secondary
+                                    else -> primary
+                                }
+                            } else if (extended.isDark) {
                                 if (star.isEmerald) secondary else primary
                             } else {
                                 if (star.isEmerald) Color(0xFFE0F2FE) else Color.White
@@ -484,8 +506,12 @@ fun OrbitalTakeoffDial(
                                 if (tickFrac <= charge) {
                                     val lit = ((charge - tickFrac) / 0.14f).coerceIn(0f, 1f)
                                     val headBoost = 1f - lit
-                                    val goldCol = lerp(RocketAccentGold, RocketFlameCore, headBoost * 0.8f + charge * 0.25f)
-                                    tickColor = lerp(tickColor, goldCol, 0.85f)
+                                    val chargeCol = if (isFemale) {
+                                        lerp(GeyserPrismPink, GeyserWaterCore, headBoost * 0.72f + charge * 0.35f)
+                                    } else {
+                                        lerp(RocketAccentGold, RocketFlameCore, headBoost * 0.8f + charge * 0.25f)
+                                    }
+                                    tickColor = lerp(tickColor, chargeCol, 0.88f)
                                     extraLen = maxOf(extraLen, (2.2f + headBoost * 3.6f + charge * 2.0f).dp.toPx())
                                 }
                             }
@@ -550,12 +576,23 @@ fun OrbitalTakeoffDial(
                             }
                         }
 
-                        // Blazing plasma charge-up arc while holding for rocket Easter egg
+                        // Blazing plasma charge-up arc (or dreamy starlight crystal spring arc in Female mode)
                         if (charge > 0.004f) {
                             val sweep = 360f * charge.coerceIn(0f, 1f)
-                            val arcColor = lerp(RocketAccentGold, RocketFlameCore, charge * 0.52f)
+                            val arcColor = if (isFemale) {
+                                lerp(GeyserWaterAqua, GeyserPrismPink, (charge * 1.15f).coerceIn(0f, 1f))
+                            } else {
+                                lerp(RocketAccentGold, RocketFlameCore, charge * 0.52f)
+                            }
+                            val arcGlow = if (isFemale) {
+                                lerp(GeyserWaterLight, GeyserPrismPink, charge * 0.45f)
+                            } else {
+                                RocketFlameAmber
+                            }
+                            val tipOuter = if (isFemale) GeyserWaterAqua else RocketFlameGold
+                            val tipCore = if (isFemale) GeyserWaterCore else RocketFlameCore
                             drawArc(
-                                color = RocketFlameAmber.copy(alpha = 0.42f + charge * 0.34f),
+                                color = arcGlow.copy(alpha = 0.44f + charge * 0.34f),
                                 startAngle = -90f,
                                 sweepAngle = sweep,
                                 useCenter = false,
@@ -577,8 +614,8 @@ fun OrbitalTakeoffDial(
                                 center.x + (cos(endRad) * ringR).toFloat(),
                                 center.y + (sin(endRad) * ringR).toFloat()
                             )
-                            drawCircle(color = RocketFlameGold.copy(alpha = 0.72f), radius = (7.5f + charge * 4f).dp.toPx(), center = tip)
-                            drawCircle(color = RocketFlameCore, radius = 3.2.dp.toPx(), center = tip)
+                            drawCircle(color = tipOuter.copy(alpha = 0.78f), radius = (7.5f + charge * 4f).dp.toPx(), center = tip)
+                            drawCircle(color = tipCore, radius = 3.2.dp.toPx(), center = tip)
                         }
 
                         // Triple staggered sonic shockwave rings on launch
@@ -612,6 +649,8 @@ fun OrbitalTakeoffDial(
             onRocketChargeStart = onRocketChargeStart,
             onRocketChargeCancel = onRocketChargeCancel,
             onDialCenterChanged = onDialCenterChanged,
+            gender = gender,
+            beaconPulseProvider = { (breatheState.value - 0.14f) / 0.16f },
             onClick = {
                 if (isTimerRunning) {
                     view.performRejectHaptic()
@@ -658,26 +697,40 @@ fun OrbitalTakeoffDial(
                             radius = badgeAuraR
                         )
                         onDrawBehind {
-                            drawTakeoffChoreography(
-                                t = launchProgress.value,
-                                primary = primary,
-                                secondary = secondary,
-                                tertiary = tertiary,
-                                bright = bright,
-                                creaseColor = lerp(primary, onBackground, 0.38f),
-                                flashCoreBrush = flashCoreBrush,
-                                flashR = flashR,
-                                planeHaloBrush = planeHaloBrush,
-                                planeHaloR = planeHaloR,
-                                thrusterBrush = thrusterBrush,
-                                thrusterR = thrusterR,
-                                badgeAuraBrush = if (showPlusOneBadge) badgeAuraBrush else null,
-                                badgeAuraR = badgeAuraR,
-                                upperPath = upperPath,
-                                lowerPath = lowerPath,
-                                creasePath = creasePath,
-                                starPath = starPath
-                            )
+                            if (isFemale) {
+                                drawExcavatorDigChoreography(
+                                    t = launchProgress.value,
+                                    primary = primary,
+                                    secondary = secondary,
+                                    bright = bright,
+                                    flashCoreBrush = flashCoreBrush,
+                                    flashR = flashR,
+                                    badgeAuraBrush = if (showPlusOneBadge) badgeAuraBrush else null,
+                                    badgeAuraR = badgeAuraR,
+                                    starPath = starPath
+                                )
+                            } else {
+                                drawTakeoffChoreography(
+                                    t = launchProgress.value,
+                                    primary = primary,
+                                    secondary = secondary,
+                                    tertiary = tertiary,
+                                    bright = bright,
+                                    creaseColor = lerp(primary, onBackground, 0.38f),
+                                    flashCoreBrush = flashCoreBrush,
+                                    flashR = flashR,
+                                    planeHaloBrush = planeHaloBrush,
+                                    planeHaloR = planeHaloR,
+                                    thrusterBrush = thrusterBrush,
+                                    thrusterR = thrusterR,
+                                    badgeAuraBrush = if (showPlusOneBadge) badgeAuraBrush else null,
+                                    badgeAuraR = badgeAuraR,
+                                    upperPath = upperPath,
+                                    lowerPath = lowerPath,
+                                    creasePath = creasePath,
+                                    starPath = starPath
+                                )
+                            }
                         }
                     }
             )
@@ -743,8 +796,11 @@ private fun LaunchDialButton(
     onRocketChargeStart: () -> Unit,
     onRocketChargeCancel: () -> Unit,
     onDialCenterChanged: (Offset) -> Unit,
+    gender: UserGender = UserGender.MALE,
+    beaconPulseProvider: () -> Float = { 0.5f },
     onClick: () -> Unit
 ) {
+    val isFemale = gender == UserGender.FEMALE
     val coroutineScope = rememberCoroutineScope()
     val latestIsMutating by rememberUpdatedState(isMutating)
     val latestIsTimerRunning by rememberUpdatedState(isTimerRunning)
@@ -755,8 +811,14 @@ private fun LaunchDialButton(
     val chargeStage = rocketState?.chargeStage ?: 0
     val isRocketLaunching = rocketState?.isLaunching == true
     val buttonCd = stringResource(
-        if (isTimerRunning) R.string.counter_timer_locked_title else R.string.counter_launch_action
+        when {
+            isTimerRunning && isFemale -> R.string.counter_timer_locked_title_female
+            isTimerRunning -> R.string.counter_timer_locked_title
+            isFemale -> R.string.counter_launch_action_female
+            else -> R.string.counter_launch_action
+        }
     )
+    val excavatorPath = remember { Path() }
 
     Box(
         modifier = Modifier
@@ -799,7 +861,15 @@ private fun LaunchDialButton(
                     radius = r.coerceAtLeast(1f)
                 )
                 val chargeInnerBrush = Brush.radialGradient(
-                    colors = listOf(RocketFlameGold.copy(alpha = 0.56f), RocketFlameAmber.copy(alpha = 0.28f), Color.Transparent),
+                    colors = if (isFemale) {
+                        listOf(
+                            GeyserWaterAqua.copy(alpha = 0.46f),
+                            GeyserPrismPink.copy(alpha = 0.30f),
+                            Color.Transparent
+                        )
+                    } else {
+                        listOf(RocketFlameGold.copy(alpha = 0.56f), RocketFlameAmber.copy(alpha = 0.28f), Color.Transparent)
+                    },
                     center = Offset(r, r * 1.12f),
                     radius = (r * 1.08f).coerceAtLeast(1f)
                 )
@@ -836,10 +906,15 @@ private fun LaunchDialButton(
                         center = center,
                         style = innerRimStroke
                     )
-                    // Outer crisp ring shifting emerald on launch / brightening on press / blazing gold on rocket charge
+                    // Outer crisp ring shifting emerald/aqua on launch or glowing on charge
                     val baseRim = lerp(accent.copy(alpha = 0.65f + press * 0.35f), secondary, flash * 0.9f)
                     val rimColor = if (charge > 0.004f) {
-                        lerp(baseRim, lerp(RocketAccentGold, RocketFlameCore, charge * 0.65f), charge.coerceIn(0f, 1f))
+                        val targetRim = if (isFemale) {
+                            lerp(GeyserWaterAqua, GeyserPrismPink, charge * 0.65f)
+                        } else {
+                            lerp(RocketAccentGold, RocketFlameCore, charge * 0.65f)
+                        }
+                        lerp(baseRim, targetRim, charge.coerceIn(0f, 1f))
                     } else baseRim
                     drawCircle(
                         color = rimColor,
@@ -850,7 +925,12 @@ private fun LaunchDialButton(
                     // Tightening charge-up halo while pressing
                     if (press > 0.02f || charge > 0.004f) {
                         val haloColor = if (charge > 0.004f) {
-                            lerp(RocketAccentGold, RocketFlameCore, charge * 0.5f).copy(alpha = 0.38f + charge * 0.58f)
+                            val hc = if (isFemale) {
+                                lerp(GeyserWaterAqua, GeyserPrismPink, charge * 0.55f)
+                            } else {
+                                lerp(RocketAccentGold, RocketFlameCore, charge * 0.5f)
+                            }
+                            hc.copy(alpha = 0.38f + charge * 0.58f)
                         } else {
                             accent.copy(alpha = press * 0.48f)
                         }
@@ -956,72 +1036,131 @@ private fun LaunchDialButton(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(top = 2.dp)
         ) {
-            Icon(
-                imageVector = if (isTimerRunning) AppIcons.Timer else Icons.AutoMirrored.Rounded.Send,
-                contentDescription = buttonCd,
-                modifier = Modifier
-                    .size(38.dp)
-                    .graphicsLayer {
-                        val t = launchProgress.value
-                        val press = pressProgressState.value
-                        val charge = rocketState?.chargeAnim?.value ?: 0f
-                        val launching = !isTimerRunning && pulseTrigger > 0 && t < 0.999f
-                        val planeAlpha = when {
-                            isRocketLaunching -> 0f
-                            !launching -> 1f
-                            t < 0.035f -> 1f - (t / 0.035f)
-                            t < 0.70f -> 0f
-                            else -> ((t - 0.70f) / 0.30f).coerceIn(0f, 1f)
+            if (isFemale && !isTimerRunning) {
+                Canvas(
+                    modifier = Modifier
+                        .size(width = 62.dp, height = 44.dp)
+                        .graphicsLayer {
+                            val charge = rocketState?.chargeAnim?.value ?: 0f
+                            val press = pressProgressState.value
+                            val t = launchProgress.value
+                            val launching = pulseTrigger > 0 && t < 0.999f
+                            val bounce = if (launching && t < 0.36f) {
+                                sin((t / 0.36f) * PI).toFloat() * 0.14f
+                            } else 0f
+                            val s = (1f - press * 0.06f * (1f - charge) + charge * 0.10f + bounce)
+                            scaleX = s
+                            scaleY = s
+                            alpha = if (isRocketLaunching) 0f else 1f
                         }
-                        val returnU = if (launching && t >= 0.70f) {
-                            val u = ((t - 0.70f) / 0.30f).coerceIn(0f, 1f)
-                            1f - (1f - u).pow(3)
-                        } else 1f
-                        val returnShift = (1f - returnU) * 28.dp.toPx()
-                        val crouch = if (!launching && !isTimerRunning) press * 4.5.dp.toPx() * (1f - charge) else 0f
-                        val chargeLift = if (!isTimerRunning) -charge * 6.dp.toPx() else 0f
-                        alpha = planeAlpha
-                        translationX = -returnShift - crouch
-                        translationY = returnShift + crouch + chargeLift
-                        rotationZ = if (!launching && !isTimerRunning) {
-                            -press * 6f * (1f - charge) - charge * 55f
-                        } else 0f
-                        val s = (0.68f + 0.32f * returnU) *
-                            (1f - (if (!launching) press * 0.06f * (1f - charge) else 0f) + charge * 0.16f)
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .rotate(if (isTimerRunning) 0f else -35f),
-                tint = when {
-                    chargeStage > 0 -> if (isDark) RocketFlameGold else tertiary
-                    isTimerRunning -> tertiary
-                    else -> primary
+                ) {
+                    val t = launchProgress.value
+                    val press = pressProgressState.value
+                    val charge = rocketState?.chargeAnim?.value ?: 0f
+                    val launching = pulseTrigger > 0 && t < 0.999f
+                    val scoopSwing = if (launching) {
+                        sin(t.coerceIn(0f, 1f) * PI).toFloat()
+                    } else 0f
+                    val chargeVib = if (charge > 0.004f) {
+                        sin((rocketState?.phaseSeconds ?: 0f) * 38f) * 9f * charge
+                    } else 0f
+                    val boomDeg = -36f + press * 14f - scoopSwing * 24f + charge * 18f + chargeVib * 0.4f
+                    val stickDeg = 64f - press * 12f + scoopSwing * 32f - charge * 26f + chargeVib * 0.6f
+                    val bucketDeg = 52f + press * 16f - scoopSwing * 46f + charge * 22f
+                    val beaconGlow = (0.38f + beaconPulseProvider().coerceIn(0f, 1f) * 0.62f + charge * 0.5f).coerceIn(0f, 1f)
+                    drawVectorExcavator(
+                        center = Offset(size.width * 0.44f, size.height * 0.54f),
+                        scalePx = 42.dp.toPx(),
+                        boomAngleDeg = boomDeg,
+                        stickAngleDeg = stickDeg,
+                        bucketAngleDeg = bucketDeg,
+                        treadPhase = if (launching) t * 2f else charge * 3f,
+                        beaconGlow = beaconGlow,
+                        path = excavatorPath
+                    )
                 }
-            )
-            Spacer(modifier = Modifier.height(10.dp))
+            } else {
+                Icon(
+                    imageVector = if (isTimerRunning) AppIcons.Timer else Icons.AutoMirrored.Rounded.Send,
+                    contentDescription = buttonCd,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .graphicsLayer {
+                            val t = launchProgress.value
+                            val press = pressProgressState.value
+                            val charge = rocketState?.chargeAnim?.value ?: 0f
+                            val launching = !isTimerRunning && pulseTrigger > 0 && t < 0.999f
+                            val planeAlpha = when {
+                                isRocketLaunching -> 0f
+                                !launching -> 1f
+                                t < 0.035f -> 1f - (t / 0.035f)
+                                t < 0.70f -> 0f
+                                else -> ((t - 0.70f) / 0.30f).coerceIn(0f, 1f)
+                            }
+                            val returnU = if (launching && t >= 0.70f) {
+                                val u = ((t - 0.70f) / 0.30f).coerceIn(0f, 1f)
+                                1f - (1f - u).pow(3)
+                            } else 1f
+                            val returnShift = (1f - returnU) * 28.dp.toPx()
+                            val crouch = if (!launching && !isTimerRunning) press * 4.5.dp.toPx() * (1f - charge) else 0f
+                            val chargeLift = if (!isTimerRunning) -charge * 6.dp.toPx() else 0f
+                            alpha = planeAlpha
+                            translationX = -returnShift - crouch
+                            translationY = returnShift + crouch + chargeLift
+                            rotationZ = if (!launching && !isTimerRunning) {
+                                -press * 6f * (1f - charge) - charge * 55f
+                            } else 0f
+                            val s = (0.68f + 0.32f * returnU) *
+                                (1f - (if (!launching) press * 0.06f * (1f - charge) else 0f) + charge * 0.16f)
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .rotate(if (isTimerRunning) 0f else -35f),
+                    tint = when {
+                        chargeStage > 0 -> if (isDark) RocketFlameGold else tertiary
+                        isTimerRunning -> tertiary
+                        else -> primary
+                    }
+                )
+            }
+            Spacer(modifier = Modifier.height(if (isFemale && !isTimerRunning) 6.dp else 10.dp))
             Text(
                 text = when {
+                    chargeStage == 1 && isFemale -> stringResource(R.string.geyser_stage_title_3)
+                    chargeStage == 2 && isFemale -> stringResource(R.string.geyser_stage_title_2)
+                    chargeStage >= 3 && isFemale -> stringResource(R.string.geyser_stage_title_1)
                     chargeStage == 1 -> stringResource(R.string.rocket_stage_title_3)
                     chargeStage == 2 -> stringResource(R.string.rocket_stage_title_2)
                     chargeStage >= 3 -> stringResource(R.string.rocket_stage_title_1)
+                    isTimerRunning && isFemale -> stringResource(R.string.counter_timer_locked_title_female)
                     isTimerRunning -> stringResource(R.string.counter_timer_locked_title)
+                    isFemale -> stringResource(R.string.counter_launch_action_female)
                     else -> stringResource(R.string.counter_launch_action)
                 },
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = if (chargeStage > 0 && isDark) RocketFlameCore else MaterialTheme.colorScheme.onSurface
+                color = when {
+                    chargeStage > 0 && isFemale -> if (isDark) GeyserWaterCore else primary
+                    chargeStage > 0 && isDark -> RocketFlameCore
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = when {
+                    chargeStage == 1 && isFemale -> stringResource(R.string.geyser_stage_sub_3)
+                    chargeStage == 2 && isFemale -> stringResource(R.string.geyser_stage_sub_2)
+                    chargeStage >= 3 && isFemale -> stringResource(R.string.geyser_stage_sub_1)
                     chargeStage == 1 -> stringResource(R.string.rocket_stage_sub_3)
                     chargeStage == 2 -> stringResource(R.string.rocket_stage_sub_2)
                     chargeStage >= 3 -> stringResource(R.string.rocket_stage_sub_1)
+                    isTimerRunning && isFemale -> stringResource(R.string.counter_timer_locked_sub_female)
                     isTimerRunning -> stringResource(R.string.counter_timer_locked_sub)
                     else -> stringResource(R.string.counter_launch_sub)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = when {
+                    chargeStage > 0 && isFemale -> if (isDark) GeyserWaterAqua else ExcavatorYellow
                     chargeStage > 0 -> if (isDark) RocketFlameGold else tertiary
                     isTimerRunning -> tertiary
                     else -> MaterialTheme.colorScheme.onSurfaceVariant

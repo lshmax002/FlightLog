@@ -50,10 +50,21 @@ object FlightSoundEffects {
     private const val COUNTDOWN_DURATION_MS = 180
     private const val ROCKET_DURATION_MS = 1_550
 
+    private const val LOGO_ORBIT_DURATION_MS = 320
+    private const val STAR_BADGE_DURATION_MS = 680
+    private const val DIG_DURATION_MS = 360
+    private const val DIG_FINISH_DURATION_MS = 400
+    private const val GEYSER_DURATION_MS = 1_650
+
     private const val TARGET_PEAK_TAKEOFF = 0.80
     private const val TARGET_PEAK_LANDING = 0.76
     private const val TARGET_PEAK_COUNTDOWN = 0.58
     private const val TARGET_PEAK_ROCKET = 0.90
+    private const val TARGET_PEAK_LOGO_ORBIT = 0.46
+    private const val TARGET_PEAK_STAR_BADGE = 0.56
+    private const val TARGET_PEAK_DIG = 0.64
+    private const val TARGET_PEAK_DIG_FINISH = 0.62
+    private const val TARGET_PEAK_GEYSER = 0.72
 
     private enum class Cue {
         TAKEOFF,
@@ -61,7 +72,15 @@ object FlightSoundEffects {
         ROCKET,
         COUNTDOWN_1,
         COUNTDOWN_2,
-        COUNTDOWN_3
+        COUNTDOWN_3,
+        LOGO_ORBIT,
+        STAR_BADGE,
+        DIG,
+        DIG_FINISH,
+        GEYSER_COUNTDOWN_1,
+        GEYSER_COUNTDOWN_2,
+        GEYSER_COUNTDOWN_3,
+        CRYSTAL_GEYSER
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -75,6 +94,14 @@ object FlightSoundEffects {
     private val countdown1Pcm: ShortArray by lazy(LazyThreadSafetyMode.PUBLICATION) { synthesizeCountdownTick(587.33) }
     private val countdown2Pcm: ShortArray by lazy(LazyThreadSafetyMode.PUBLICATION) { synthesizeCountdownTick(739.99) }
     private val countdown3Pcm: ShortArray by lazy(LazyThreadSafetyMode.PUBLICATION) { synthesizeCountdownTick(880.00) }
+    private val logoOrbitPcm: ShortArray by lazy(LazyThreadSafetyMode.PUBLICATION) { synthesizeLogoOrbit() }
+    private val starBadgePcm: ShortArray by lazy(LazyThreadSafetyMode.PUBLICATION) { synthesizeStarBadge() }
+    private val digPcm: ShortArray by lazy(LazyThreadSafetyMode.PUBLICATION) { synthesizeDig() }
+    private val digFinishPcm: ShortArray by lazy(LazyThreadSafetyMode.PUBLICATION) { synthesizeDigFinish() }
+    private val geyserCountdown1Pcm: ShortArray by lazy(LazyThreadSafetyMode.PUBLICATION) { synthesizeWaterDrop(659.25) }
+    private val geyserCountdown2Pcm: ShortArray by lazy(LazyThreadSafetyMode.PUBLICATION) { synthesizeWaterDrop(830.61) }
+    private val geyserCountdown3Pcm: ShortArray by lazy(LazyThreadSafetyMode.PUBLICATION) { synthesizeWaterDrop(987.77) }
+    private val crystalGeyserPcm: ShortArray by lazy(LazyThreadSafetyMode.PUBLICATION) { synthesizeCrystalGeyser() }
 
     @Volatile
     private var lastTakeoffElapsedMs: Long = 0L
@@ -84,6 +111,21 @@ object FlightSoundEffects {
 
     @Volatile
     private var lastRocketElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastLogoOrbitElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastStarBadgeElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastDigElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastDigFinishElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastGeyserElapsedMs: Long = 0L
 
     fun isMediaVolumeMuted(context: Context): Boolean = runCatching {
         val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -121,6 +163,50 @@ object FlightSoundEffects {
         enqueueCue(context.applicationContext, Cue.ROCKET)
     }
 
+    fun playLogoOrbit(context: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastLogoOrbitElapsedMs < DEBOUNCE_MS) return
+        lastLogoOrbitElapsedMs = now
+        enqueueCue(context.applicationContext, Cue.LOGO_ORBIT)
+    }
+
+    fun playStarBadge(context: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastStarBadgeElapsedMs < 240L) return
+        lastStarBadgeElapsedMs = now
+        enqueueCue(context.applicationContext, Cue.STAR_BADGE)
+    }
+
+    fun playDig(context: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastDigElapsedMs < DEBOUNCE_MS) return
+        lastDigElapsedMs = now
+        enqueueCue(context.applicationContext, Cue.DIG)
+    }
+
+    fun playDigFinish(context: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastDigFinishElapsedMs < DEBOUNCE_MS) return
+        lastDigFinishElapsedMs = now
+        enqueueCue(context.applicationContext, Cue.DIG_FINISH)
+    }
+
+    fun playGeyserCountdown(context: Context, stage: Int) {
+        val cue = when {
+            stage <= 1 -> Cue.GEYSER_COUNTDOWN_1
+            stage == 2 -> Cue.GEYSER_COUNTDOWN_2
+            else -> Cue.GEYSER_COUNTDOWN_3
+        }
+        enqueueCue(context.applicationContext, cue)
+    }
+
+    fun playCrystalGeyser(context: Context) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastGeyserElapsedMs < ROCKET_DEBOUNCE_MS) return
+        lastGeyserElapsedMs = now
+        enqueueCue(context.applicationContext, Cue.CRYSTAL_GEYSER)
+    }
+
     fun release() {
         activeJob.getAndSet(null)?.cancel()
     }
@@ -132,6 +218,14 @@ object FlightSoundEffects {
         Cue.COUNTDOWN_1 -> countdown1Pcm
         Cue.COUNTDOWN_2 -> countdown2Pcm
         Cue.COUNTDOWN_3 -> countdown3Pcm
+        Cue.LOGO_ORBIT -> logoOrbitPcm
+        Cue.STAR_BADGE -> starBadgePcm
+        Cue.DIG -> digPcm
+        Cue.DIG_FINISH -> digFinishPcm
+        Cue.GEYSER_COUNTDOWN_1 -> geyserCountdown1Pcm
+        Cue.GEYSER_COUNTDOWN_2 -> geyserCountdown2Pcm
+        Cue.GEYSER_COUNTDOWN_3 -> geyserCountdown3Pcm
+        Cue.CRYSTAL_GEYSER -> crystalGeyserPcm
     }
 
     private fun enqueueCue(appContext: Context, cue: Cue) {
@@ -420,6 +514,116 @@ object FlightSoundEffects {
         addGlassyNote(buffer, 0.840, 2_310.0, 2_349.32, 0.012, 0.40, 0.009, 0.300, 0.08, 0.0)
         addGlassyNote(buffer, 0.960, 2_920.0, 2_959.96, 0.012, 0.34, 0.009, 0.320, 0.06, 0.0)
         return finalizeToPcm16(buffer, targetPeak = TARGET_PEAK_ROCKET, fadeOutMs = 85, warmthDrive = 1.28)
+    }
+
+    internal fun synthesizeLogoOrbit(): ShortArray {
+        val totalSamples = (SAMPLE_RATE * LOGO_ORBIT_DURATION_MS) / 1_000
+        val buffer = DoubleArray(totalSamples)
+        // Soft airy loop breeze
+        addAirSweep(
+            buffer = buffer,
+            startSec = 0.000,
+            durationSec = 0.220,
+            startHz = 920.0,
+            endHz = 2_480.0,
+            q = 2.4,
+            amp = 0.14,
+            seed = 0x4E82C119
+        )
+        // Delicate sparkling stardust flip (F#5 -> A5 -> D6)
+        addGlassyNote(buffer, 0.000, 720.0, 739.99, 0.012, 0.44, 0.005, 0.072, 0.12, 0.0)
+        addGlassyNote(buffer, 0.055, 862.0, 880.00, 0.012, 0.56, 0.006, 0.085, 0.10, 0.0)
+        addGlassyNote(buffer, 0.115, 1_158.0, 1_174.66, 0.010, 0.42, 0.006, 0.095, 0.06, 0.0)
+        return finalizeToPcm16(buffer, targetPeak = TARGET_PEAK_LOGO_ORBIT, fadeOutMs = 28, warmthDrive = 1.06)
+    }
+
+    internal fun synthesizeStarBadge(): ShortArray {
+        val totalSamples = (SAMPLE_RATE * STAR_BADGE_DURATION_MS) / 1_000
+        val buffer = DoubleArray(totalSamples)
+        // Ethereal ascending Dmaj9 celestial shimmer chord
+        addGlassyNote(buffer, 0.000, 578.0, 587.33, 0.016, 0.44, 0.014, 0.260, 0.14, 0.02)
+        addGlassyNote(buffer, 0.070, 730.0, 739.99, 0.015, 0.48, 0.012, 0.240, 0.12, 0.02)
+        addGlassyNote(buffer, 0.140, 868.0, 880.00, 0.014, 0.52, 0.010, 0.230, 0.10, 0.0)
+        addGlassyNote(buffer, 0.215, 1_096.0, 1_108.73, 0.014, 0.46, 0.010, 0.220, 0.08, 0.0)
+        addGlassyNote(buffer, 0.290, 1_306.0, 1_318.51, 0.012, 0.36, 0.009, 0.210, 0.06, 0.0)
+        addGlassyNote(buffer, 0.370, 1_742.0, 1_760.00, 0.010, 0.24, 0.008, 0.180, 0.04, 0.0)
+        return finalizeToPcm16(buffer, targetPeak = TARGET_PEAK_STAR_BADGE, fadeOutMs = 64, warmthDrive = 1.08)
+    }
+
+    internal fun synthesizeDig(): ShortArray {
+        val totalSamples = (SAMPLE_RATE * DIG_DURATION_MS) / 1_000
+        val buffer = DoubleArray(totalSamples)
+        // Soft sandy scoop swish followed by a bright crystal-gem ping
+        addAirSweep(
+            buffer = buffer,
+            startSec = 0.000,
+            durationSec = 0.160,
+            startHz = 280.0,
+            endHz = 1_120.0,
+            q = 1.4,
+            amp = 0.34,
+            seed = 0x5B2E9011
+        )
+        addGlassyNote(buffer, 0.075, 523.25, 659.25, 0.018, 0.42, 0.006, 0.090, 0.10, 0.0)
+        addGlassyNote(buffer, 0.130, 783.99, 1_046.50, 0.016, 0.48, 0.006, 0.125, 0.08, 0.0)
+        return finalizeToPcm16(buffer, targetPeak = TARGET_PEAK_DIG, fadeOutMs = 34, warmthDrive = 1.08)
+    }
+
+    internal fun synthesizeDigFinish(): ShortArray {
+        val totalSamples = (SAMPLE_RATE * DIG_FINISH_DURATION_MS) / 1_000
+        val buffer = DoubleArray(totalSamples)
+        // Warm settling water chime chord (G5 -> E5 -> C5)
+        addGlassyNote(buffer, 0.000, 783.99, 783.99, 0.012, 0.40, 0.008, 0.145, 0.10, 0.0)
+        addGlassyNote(buffer, 0.068, 659.25, 659.25, 0.012, 0.44, 0.009, 0.165, 0.12, 0.0)
+        addGlassyNote(buffer, 0.140, 523.25, 523.25, 0.012, 0.48, 0.010, 0.210, 0.14, 0.0)
+        return finalizeToPcm16(buffer, targetPeak = TARGET_PEAK_DIG_FINISH, fadeOutMs = 42, warmthDrive = 1.05)
+    }
+
+    internal fun synthesizeWaterDrop(baseHz: Double): ShortArray {
+        val totalSamples = (SAMPLE_RATE * COUNTDOWN_DURATION_MS) / 1_000
+        val buffer = DoubleArray(totalSamples)
+        // Classic gentle rising water-droplet plink
+        addGlassyNote(buffer, 0.000, baseHz * 0.68, baseHz * 1.18, 0.022, 0.64, 0.004, 0.078, 0.06, 0.0)
+        addGlassyNote(buffer, 0.022, baseHz * 1.50, baseHz * 1.52, 0.012, 0.22, 0.004, 0.070, 0.04, 0.0)
+        return finalizeToPcm16(buffer, targetPeak = TARGET_PEAK_COUNTDOWN * 0.88, fadeOutMs = 24, warmthDrive = 1.04)
+    }
+
+    internal fun synthesizeCrystalGeyser(): ShortArray {
+        val totalSamples = (SAMPLE_RATE * GEYSER_DURATION_MS) / 1_000
+        val buffer = DoubleArray(totalSamples)
+        // Silky rushing groundwater spring plume sweeping gently upward then shimmering into mist
+        addAirSweep(
+            buffer = buffer,
+            startSec = 0.000,
+            durationSec = 1.480,
+            startHz = 420.0,
+            endHz = 2_650.0,
+            q = 0.95,
+            amp = 0.56,
+            seed = 0x2A9C4417
+        )
+        addAirSweep(
+            buffer = buffer,
+            startSec = 0.080,
+            durationSec = 1.380,
+            startHz = 1_150.0,
+            endHz = 4_200.0,
+            q = 1.65,
+            amp = 0.34,
+            seed = 0x6F103D85
+        )
+        // Dreamy cascading harp / water-crystal arpeggio (pentatonic Cmaj9 shimmer)
+        addGlassyNote(buffer, 0.020, 523.25, 523.25, 0.014, 0.38, 0.010, 0.290, 0.14, 0.02)
+        addGlassyNote(buffer, 0.115, 659.25, 659.25, 0.014, 0.42, 0.010, 0.300, 0.12, 0.02)
+        addGlassyNote(buffer, 0.215, 783.99, 783.99, 0.014, 0.46, 0.010, 0.310, 0.10, 0.0)
+        addGlassyNote(buffer, 0.320, 987.77, 987.77, 0.014, 0.44, 0.010, 0.340, 0.08, 0.0)
+        addGlassyNote(buffer, 0.435, 1_174.66, 1_174.66, 0.012, 0.42, 0.010, 0.360, 0.06, 0.0)
+        addGlassyNote(buffer, 0.560, 1_567.98, 1_567.98, 0.012, 0.36, 0.009, 0.380, 0.06, 0.0)
+        // Sparkling falling dewdrop twinkles
+        addGlassyNote(buffer, 0.860, 2_093.00, 2_093.00, 0.010, 0.30, 0.008, 0.260, 0.04, 0.0)
+        addGlassyNote(buffer, 1.020, 2_637.02, 2_637.02, 0.010, 0.26, 0.008, 0.280, 0.04, 0.0)
+        addGlassyNote(buffer, 1.180, 2_349.32, 2_349.32, 0.010, 0.22, 0.008, 0.260, 0.04, 0.0)
+        return finalizeToPcm16(buffer, targetPeak = TARGET_PEAK_GEYSER, fadeOutMs = 110, warmthDrive = 1.08)
     }
 
     private fun addGlassyNote(

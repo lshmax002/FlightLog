@@ -445,7 +445,7 @@ class ExampleRobolectricTest {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             FlightLogTheme(themeMode = ThemeMode.LIGHT) {
-                WelcomeOnboardingScreen(onComplete = { _, _, _ -> })
+                WelcomeOnboardingScreen(onComplete = { _, _, _, _ -> })
             }
         }
         composeRule.mainClock.advanceTimeBy(500)

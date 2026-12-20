@@ -94,12 +94,14 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
+import com.example.model.UserGender
 import com.example.ui.components.AppIcons
 import com.example.ui.components.EncryptionVaultAnimationPanel
 import com.example.ui.components.EncryptionVisualPhase
 import com.example.ui.components.FlightMotion
 import com.example.ui.components.GalaxyWelcomeOverlay
 import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.drawVectorExcavator
 import com.example.ui.components.LiquidGlassReferenceGroupOption
 import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.PinPadContent
@@ -135,9 +137,10 @@ private val WELCOME_BURST_TRIG = FloatArray(24).also { arr ->
  */
 @Composable
 fun WelcomeOnboardingScreen(
-    onComplete: (nickname: String, refGroup: DurationReferenceGroup, pin: String) -> Unit,
+    onComplete: (nickname: String, refGroup: DurationReferenceGroup, pin: String, gender: UserGender) -> Unit,
     onEncryptPin: (suspend (pin: String) -> Boolean)? = null,
-    onFinalizeOnboarding: (suspend (nickname: String, refGroup: DurationReferenceGroup) -> Unit)? = null
+    onFinalizeOnboarding: (suspend (nickname: String, refGroup: DurationReferenceGroup, gender: UserGender) -> Unit)? = null,
+    onGenderPreviewChange: (UserGender) -> Unit = {}
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -149,12 +152,15 @@ fun WelcomeOnboardingScreen(
     val onBackground = MaterialTheme.colorScheme.onBackground
 
     var step by rememberSaveable { mutableIntStateOf(0) }
+    var selectedGender by rememberSaveable { mutableStateOf(UserGender.MALE) }
+    val isFemale = selectedGender == UserGender.FEMALE
     var nickname by rememberSaveable { mutableStateOf("") }
     var selectedGroup by remember { mutableStateOf(DurationReferenceGroup.GLOBAL) }
     var pinDraft by rememberSaveable { mutableStateOf("") }
     var isLaunching by remember { mutableStateOf(false) }
     var encryptPhase by remember { mutableStateOf<EncryptionVisualPhase?>(null) }
     var showGalaxyIntro by rememberSaveable { mutableStateOf(true) }
+    val excavatorPath = remember { Path() }
 
     val emblemScale = remember { Animatable(0.45f) }
     val emblemAlpha = remember { Animatable(0f) }
@@ -248,7 +254,11 @@ fun WelcomeOnboardingScreen(
                 )
             ) {
                 Text(
-                    text = "步骤 ${step + 1} / 3 · 航迹起航向导",
+                    text = if (isFemale) {
+                        stringResource(R.string.onboarding_step_badge_female, step + 1)
+                    } else {
+                        "步骤 ${step + 1} / 3 · 航迹起航向导"
+                    },
                     style = MonoReadoutStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
@@ -314,14 +324,28 @@ fun WelcomeOnboardingScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = null,
-                            tint = primary,
-                            modifier = Modifier
-                                .size(28.dp)
-                                .graphicsLayer { rotationZ = -35f }
-                        )
+                        if (isFemale) {
+                            androidx.compose.foundation.Canvas(modifier = Modifier.size(44.dp)) {
+                                drawVectorExcavator(
+                                    center = Offset(size.width * 0.44f, size.height * 0.56f),
+                                    scalePx = 36.dp.toPx(),
+                                    boomAngleDeg = -36f + bobState.value * 8f,
+                                    stickAngleDeg = 64f - bobState.value * 8f,
+                                    bucketAngleDeg = 52f + bobState.value * 10f,
+                                    beaconGlow = 0.65f + bobState.value * 0.35f,
+                                    path = excavatorPath
+                                )
+                            }
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = null,
+                                tint = primary,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .graphicsLayer { rotationZ = -35f }
+                            )
+                        }
                     }
                 }
             }
@@ -329,7 +353,7 @@ fun WelcomeOnboardingScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
-                text = stringResource(R.string.onboarding_title),
+                text = stringResource(if (isFemale) R.string.onboarding_title_female else R.string.onboarding_title),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = onBackground,
@@ -338,7 +362,7 @@ fun WelcomeOnboardingScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = stringResource(R.string.onboarding_subtitle),
+                text = stringResource(if (isFemale) R.string.onboarding_subtitle_female else R.string.onboarding_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -370,7 +394,81 @@ fun WelcomeOnboardingScreen(
                 ) {
                     when (step) {
                         0 -> {
-                            // Step 0: Nickname (机长呼号)
+                            // Step 0: Gender (主题版本) + Nickname (呼号/昵称)
+                            Text(
+                                text = stringResource(R.string.onboarding_gender_label),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.onboarding_gender_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                listOf(
+                                    Triple(UserGender.MALE, R.string.gender_male, R.string.gender_male_role),
+                                    Triple(UserGender.FEMALE, R.string.gender_female, R.string.gender_female_role)
+                                ).forEach { (genderOption, titleRes, roleRes) ->
+                                    val selected = selectedGender == genderOption
+                                    val optionTint = if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.56f else 0.72f)
+                                    } else if (extended.isDark) {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.52f)
+                                    }
+                                    val optionBorder = if (selected) {
+                                        primary.copy(alpha = 0.72f)
+                                    } else {
+                                        extended.hairlineBorder
+                                    }
+                                    LiquidGlassButton(
+                                        onClick = {
+                                            view.performTickHaptic()
+                                            selectedGender = genderOption
+                                            onGenderPreviewChange(genderOption)
+                                        },
+                                        shape = RoundedCornerShape(16.dp),
+                                        tier = LiquidGlassTier.BUTTON,
+                                        tint = optionTint,
+                                        borderColor = optionBorder,
+                                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(54.dp)
+                                            .testTag("onboarding_gender_${genderOption.name.lowercase()}")
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Text(
+                                                text = stringResource(titleRes),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = stringResource(roleRes),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (selected) primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(18.dp))
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -387,7 +485,10 @@ fun WelcomeOnboardingScreen(
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Text(
-                                        text = stringResource(R.string.onboarding_nickname_label),
+                                        text = stringResource(
+                                            if (isFemale) R.string.onboarding_nickname_label_female
+                                            else R.string.onboarding_nickname_label
+                                        ),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
@@ -400,7 +501,7 @@ fun WelcomeOnboardingScreen(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
 
                             OutlinedTextField(
                                 value = nickname,
@@ -457,7 +558,11 @@ fun WelcomeOnboardingScreen(
                                 Column {
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Text(
-                                        text = stringResource(R.string.onboarding_greeting_preview, trimmed),
+                                        text = stringResource(
+                                            if (isFemale) R.string.onboarding_greeting_preview_female
+                                            else R.string.onboarding_greeting_preview,
+                                            trimmed
+                                        ),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = secondary
@@ -467,7 +572,10 @@ fun WelcomeOnboardingScreen(
 
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = stringResource(R.string.onboarding_nickname_helper),
+                                text = stringResource(
+                                    if (isFemale) R.string.onboarding_nickname_helper_female
+                                    else R.string.onboarding_nickname_helper
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 lineHeight = 16.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -506,7 +614,10 @@ fun WelcomeOnboardingScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = stringResource(R.string.settings_ref_group_subtitle),
+                                text = stringResource(
+                                    if (isFemale) R.string.settings_ref_group_subtitle_female
+                                    else R.string.settings_ref_group_subtitle
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -523,6 +634,7 @@ fun WelcomeOnboardingScreen(
                                     LiquidGlassReferenceGroupOption(
                                         group = group,
                                         isSelected = isSelected,
+                                        gender = selectedGender,
                                         onClick = {
                                             view.performTickHaptic()
                                             selectedGroup = group
@@ -618,7 +730,11 @@ fun WelcomeOnboardingScreen(
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         PinPadContent(
                                             title = "设置 6 位应用锁密码",
-                                            subtitle = "首次起飞必须设置安全密码（不可跳过），保障本地隐私",
+                                            subtitle = if (isFemale) {
+                                                stringResource(R.string.onboarding_pin_subtitle_female)
+                                            } else {
+                                                "首次起飞必须设置安全密码（不可跳过），保障本地隐私"
+                                            },
                                             errorText = null,
                                             pinLength = EntryConstraints.PIN_LENGTH,
                                             compact = true,
@@ -643,9 +759,9 @@ fun WelcomeOnboardingScreen(
                                                             view.performConfirmHaptic()
                                                             delay(880L)
                                                             if (onFinalizeOnboarding != null) {
-                                                                onFinalizeOnboarding(nickname, selectedGroup)
+                                                                onFinalizeOnboarding(nickname, selectedGroup, selectedGender)
                                                             } else {
-                                                                onComplete(nickname, selectedGroup, pinDraft)
+                                                                onComplete(nickname, selectedGroup, pinDraft, selectedGender)
                                                             }
                                                         } else {
                                                             encryptPhase = null
