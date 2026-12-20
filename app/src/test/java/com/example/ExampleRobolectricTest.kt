@@ -4,7 +4,12 @@ import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +27,7 @@ import com.example.model.ThemeMode
 import com.example.model.TrendPeriodMode
 import com.example.model.UiState
 import com.example.model.UserPreferences
+import com.example.model.WidgetThemeMode
 import com.example.ui.components.BatchEditSheet
 import com.example.ui.components.EntryEditorSheet
 import com.example.ui.components.LocalLiquidBackdrop
@@ -35,6 +41,7 @@ import com.example.ui.screens.WelcomeOnboardingScreen
 import com.example.ui.theme.FlightLogTheme
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -112,6 +119,75 @@ class ExampleRobolectricTest {
         composeRule.mainClock.advanceTimeBy(250)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nickname_dialog_input").assertExists()
+    }
+
+    @Test
+    fun settingsScreen_appearanceCard_controlsAppAndWidgetThemesWithFollowAppSwitch() {
+        composeRule.mainClock.autoAdvance = false
+        var prefs by mutableStateOf(
+            samplePrefs(dark = true).copy(widgetThemeMode = WidgetThemeMode.FOLLOW_APP)
+        )
+        composeRule.setContent {
+            FlightLogTheme(themeMode = prefs.themeMode) {
+                val backdrop = rememberLayerBackdrop()
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().layerBackdrop(backdrop))
+                    CompositionLocalProvider(LocalLiquidBackdrop provides backdrop) {
+                        SettingsScreen(
+                            preferences = prefs,
+                            isMutating = false,
+                            onBack = {},
+                            onNicknameChange = {},
+                            onReferenceGroupChange = {},
+                            onThemeChange = { mode -> prefs = prefs.copy(themeMode = mode) },
+                            onWeeklyGoalChange = {},
+                            onQuietGoalChange = {},
+                            onScreenSecureChange = {},
+                            onWidgetHideNumbersChange = {},
+                            onWidgetThemeChange = { mode -> prefs = prefs.copy(widgetThemeMode = mode) },
+                            onKeepStartFixedChange = {},
+                            onVerifyPin = { false },
+                            onSavePin = { true },
+                            onDisablePin = {},
+                            onLockNow = {},
+                            onEnableShieldNow = {},
+                            onClearAllEntries = {},
+                            onShowMessage = {}
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+
+        // Scroll to Appearance section & verify App Theme + disabled Widget Theme slider
+        composeRule.onNodeWithTag("theme_mode_light").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithTag("widget_theme_dark").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithTag("widget_theme_light").assertIsNotEnabled()
+        composeRule.onNodeWithTag("widget_theme_follow_system").assertIsNotEnabled()
+
+        // Turn off "Follow App Theme" switch -> unlocks manual widget theme selection
+        composeRule.onNodeWithTag("switch_widget_follow_app").performScrollTo().performClick()
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.waitForIdle()
+        assertEquals(WidgetThemeMode.FOLLOW_SYSTEM, prefs.widgetThemeMode)
+        composeRule.onNodeWithTag("widget_theme_dark").performScrollTo().assertIsEnabled().performClick()
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.waitForIdle()
+        assertEquals(WidgetThemeMode.DARK, prefs.widgetThemeMode)
+
+        // Toggle Follow-App ON again -> locks slider; turning OFF restores remembered DARK
+        composeRule.onNodeWithTag("switch_widget_follow_app").performScrollTo().performClick()
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.waitForIdle()
+        assertEquals(WidgetThemeMode.FOLLOW_APP, prefs.widgetThemeMode)
+        composeRule.onNodeWithTag("widget_theme_dark").assertIsNotEnabled()
+
+        composeRule.onNodeWithTag("switch_widget_follow_app").performScrollTo().performClick()
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.waitForIdle()
+        assertEquals(WidgetThemeMode.DARK, prefs.widgetThemeMode)
     }
 
     @Test

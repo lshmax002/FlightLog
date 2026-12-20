@@ -297,6 +297,8 @@
     <string name="settings_quiet_goal_title">静默天数目标</string>
     <string name="settings_quiet_goal_value">连续 %1$d 天</string>
     <string name="settings_appearance_section">外观主题</string>
+    <string name="settings_app_theme_title">应用（APP）主题</string>
+    <string name="settings_app_theme_desc">控制 APP 界面色调与桌面应用图标风格</string>
     <string name="settings_theme_dark">夜航深色</string>
     <string name="settings_theme_light">晨雾浅色</string>
     <string name="settings_theme_system">跟随系统</string>
@@ -305,8 +307,11 @@
     <string name="settings_screen_secure_desc">阻止系统截屏、录屏并隐藏最近任务缩略图（默认关闭）</string>
     <string name="widget_hide_numbers_title">小组件隐藏具体数字</string>
     <string name="widget_hide_numbers_desc">在桌面以 •• 遮盖次数与柱状图高度，保护日常隐私</string>
-    <string name="settings_widget_theme_title">小组件主题</string>
-    <string name="settings_widget_theme_desc">独立控制桌面小组件外观，即时同步到全部尺寸</string>
+    <string name="settings_widget_follow_app_title">小组件跟随 APP 主题</string>
+    <string name="settings_widget_follow_app_desc">开启后桌面小组件自动与上方 APP 主题保持一致</string>
+    <string name="settings_widget_theme_title">桌面小组件主题</string>
+    <string name="settings_widget_theme_desc">独立设定全部尺寸桌面小组件的浅色 / 深色外观</string>
+    <string name="settings_widget_theme_locked_desc">已开启跟随 APP 主题，如需单独设定请先关闭上方开关</string>
     <string name="widget_theme_follow_system">跟随系统</string>
     <string name="widget_theme_follow_app">跟随 APP</string>
     <string name="widget_theme_light">浅色</string>
@@ -390,6 +395,9 @@
     <string name="onboarding_skip_button">暂不设置，直接进入</string>
     <string name="onboarding_greeting_preview">你好，%1$s！准备好启航了吗</string>
     <string name="onboarding_screen_secure_hint">隐私提示：防截屏与后台遮罩默认关闭，如需阻止截屏、录屏或隐藏后台预览，可随时在「设置与隐私」中开启。</string>
+    <string name="galaxy_welcome_subtitle">星河汇聚 · 即刻启航</string>
+    <string name="galaxy_welcome_skip">轻触跳过</string>
+    <string name="galaxy_welcome_cd">首次进入星河流淌汇聚欢迎动画</string>
 
     <!-- PIN Lock Welcome -->
     <string name="pin_welcome_user">欢迎回来，%1$s</string>

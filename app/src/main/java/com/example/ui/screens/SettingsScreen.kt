@@ -96,6 +96,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -112,6 +113,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -155,6 +157,8 @@ import com.example.ui.components.EncryptionVaultAnimationPanel
 import com.example.ui.components.EncryptionVisualPhase
 import com.example.ui.components.FlightMotion
 import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassMultiSegmentedSlider
+import com.example.ui.components.LiquidGlassReferenceGroupOption
 import com.example.ui.components.LiquidGlassSegmentedSlider
 import com.example.ui.components.LiquidGlassSwitch
 import com.example.ui.components.LiquidGlassTier
@@ -220,7 +224,6 @@ private val THEME_MODE_OPTIONS = listOf(
 
 private val WIDGET_THEME_OPTIONS = listOf(
     WidgetThemeMode.FOLLOW_SYSTEM to R.string.widget_theme_follow_system,
-    WidgetThemeMode.FOLLOW_APP to R.string.widget_theme_follow_app,
     WidgetThemeMode.LIGHT to R.string.widget_theme_light,
     WidgetThemeMode.DARK to R.string.widget_theme_dark
 )
@@ -291,6 +294,17 @@ fun SettingsScreen(
     var lastPinRequestAtMs by remember { mutableLongStateOf(0L) }
     var pendingOemLabel by remember { mutableStateOf<String?>(null) }
     var pinCheckJob by remember { mutableStateOf<Job?>(null) }
+    var lastManualWidgetTheme by rememberSaveable {
+        mutableStateOf(
+            preferences.widgetThemeMode.takeIf { it != WidgetThemeMode.FOLLOW_APP }
+                ?: WidgetThemeMode.FOLLOW_SYSTEM
+        )
+    }
+    LaunchedEffect(preferences.widgetThemeMode) {
+        if (preferences.widgetThemeMode != WidgetThemeMode.FOLLOW_APP) {
+            lastManualWidgetTheme = preferences.widgetThemeMode
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -640,51 +654,6 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = stringResource(R.string.settings_widget_theme_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.settings_widget_theme_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            WIDGET_THEME_OPTIONS.forEachIndexed { idx, (mode, labelRes) ->
-                                SegmentedButton(
-                                    selected = preferences.widgetThemeMode == mode,
-                                    onClick = {
-                                        view.performTickHaptic()
-                                        onWidgetThemeChange(mode)
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = idx,
-                                        count = WIDGET_THEME_OPTIONS.size
-                                    ),
-                                    icon = {},
-                                    colors = SegmentedButtonDefaults.colors(
-                                        activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        inactiveContainerColor = MaterialTheme.colorScheme.surface
-                                    ),
-                                    modifier = Modifier.testTag("widget_theme_${mode.name.lowercase()}")
-                                ) {
-                                    Text(
-                                        text = stringResource(labelRes),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
@@ -860,25 +829,142 @@ fun SettingsScreen(
                 }
             }
 
-            // Appearance
+            // Appearance (App theme + Widget theme in cohesive liquid-glass card)
             SettingsSection(title = stringResource(R.string.settings_appearance_section)) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    THEME_MODE_OPTIONS.forEachIndexed { idx, (mode, labelRes) ->
-                        SegmentedButton(
-                            selected = preferences.themeMode == mode,
-                            onClick = {
-                                view.performTickHaptic()
-                                onThemeChange(mode)
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = THEME_MODE_OPTIONS.size),
-                            colors = SegmentedButtonDefaults.colors(
-                                activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                inactiveContainerColor = MaterialTheme.colorScheme.surface
-                            )
+                val isFollowingApp = preferences.widgetThemeMode == WidgetThemeMode.FOLLOW_APP
+                val manualWidgetHeaderAlpha by animateFloatAsState(
+                    targetValue = if (isFollowingApp) 0.46f else 1f,
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                    label = "widget_theme_header_alpha"
+                )
+                AvionicsCard(modifier = Modifier.fillMaxWidth()) {
+                    // 1. APP Theme
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(text = stringResource(labelRes), style = MaterialTheme.typography.labelMedium)
+                            Icon(
+                                imageVector = AppIcons.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_app_theme_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.settings_app_theme_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val themeLabels = THEME_MODE_OPTIONS.map { stringResource(it.second) }
+                        val themeTags = THEME_MODE_OPTIONS.map { "theme_mode_${it.first.name.lowercase()}" }
+                        val themeIdx = THEME_MODE_OPTIONS.indexOfFirst { it.first == preferences.themeMode }
+                            .coerceAtLeast(0)
+                        LiquidGlassMultiSegmentedSlider(
+                            options = themeLabels,
+                            selectedIndex = themeIdx,
+                            onSelectIndex = { idx ->
+                                onThemeChange(THEME_MODE_OPTIONS[idx].first)
+                            },
+                            testTags = themeTags,
+                            singleLineLabels = true
+                        )
+                    }
+
+                    HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
+
+                    // 2. Standalone Widget Follow-App Switch
+                    SwitchSettingRow(
+                        icon = AppIcons.Widgets,
+                        title = stringResource(R.string.settings_widget_follow_app_title),
+                        subtitle = stringResource(R.string.settings_widget_follow_app_desc),
+                        checked = isFollowingApp,
+                        onCheckedChange = { followApp ->
+                            val target = if (followApp) {
+                                WidgetThemeMode.FOLLOW_APP
+                            } else {
+                                lastManualWidgetTheme
+                            }
+                            onWidgetThemeChange(target)
+                        },
+                        testTag = "switch_widget_follow_app"
+                    )
+
+                    HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
+
+                    // 3. Manual Widget Theme (dimmed & disabled when following App theme)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.graphicsLayer { alpha = manualWidgetHeaderAlpha }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.DarkMode,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_widget_theme_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(
+                                    if (isFollowingApp) {
+                                        R.string.settings_widget_theme_locked_desc
+                                    } else {
+                                        R.string.settings_widget_theme_desc
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val activeManualMode = if (isFollowingApp) {
+                            lastManualWidgetTheme
+                        } else {
+                            preferences.widgetThemeMode
+                        }
+                        val widgetThemeLabels = WIDGET_THEME_OPTIONS.map { stringResource(it.second) }
+                        val widgetThemeTags = WIDGET_THEME_OPTIONS.map { "widget_theme_${it.first.name.lowercase()}" }
+                        val widgetThemeIdx = WIDGET_THEME_OPTIONS.indexOfFirst { it.first == activeManualMode }
+                            .coerceAtLeast(0)
+                        LiquidGlassMultiSegmentedSlider(
+                            options = widgetThemeLabels,
+                            selectedIndex = widgetThemeIdx,
+                            onSelectIndex = { idx ->
+                                val chosen = WIDGET_THEME_OPTIONS[idx].first
+                                lastManualWidgetTheme = chosen
+                                onWidgetThemeChange(chosen)
+                            },
+                            enabled = !isFollowingApp,
+                            testTags = widgetThemeTags,
+                            singleLineLabels = true
+                        )
                     }
                 }
             }
@@ -1028,30 +1114,42 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder.copy(alpha = 0.55f))
                         Spacer(modifier = Modifier.height(14.dp))
-                        val clearInteraction = remember { MutableInteractionSource() }
-                        OutlinedButton(
+                        val errorColor = MaterialTheme.colorScheme.error
+                        LiquidGlassButton(
                             onClick = {
                                 view.performTapHaptic()
                                 showClearAllDialog = true
                             },
                             enabled = !isMutating,
-                            interactionSource = clearInteraction,
+                            shape = RoundedCornerShape(14.dp),
+                            tier = LiquidGlassTier.BUTTON,
+                            tint = errorColor.copy(alpha = if (isDarkAbout) 0.16f else 0.10f),
+                            contentColor = errorColor,
+                            borderColor = errorColor.copy(alpha = 0.50f),
+                            rippleColor = errorColor,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
-                                .pressScale(clearInteraction, pressedScale = 0.97f)
-                                .testTag("clear_all_entries_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                                .testTag("clear_all_entries_button")
                         ) {
-                            Icon(
-                                imageVector = AppIcons.DeleteForever,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.settings_clear_all_button))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.DeleteForever,
+                                    contentDescription = null,
+                                    tint = errorColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.settings_clear_all_button),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = errorColor
+                                )
+                            }
                         }
                     }
                 }
@@ -1886,15 +1984,25 @@ private fun PinManageDialog(
                             }
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        TextButton(
+                        LiquidGlassButton(
                             onClick = {
                                 view.performTapHaptic()
                                 onDismiss()
                             },
                             enabled = !isSuccess && !isVerifying,
-                            modifier = Modifier.testTag("pin_dialog_cancel_button")
+                            shape = RoundedCornerShape(14.dp),
+                            tier = LiquidGlassTier.BUTTON,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("pin_dialog_cancel_button")
                         ) {
-                            Text(stringResource(R.string.detail_cancel))
+                            Text(
+                                text = stringResource(R.string.detail_cancel),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
@@ -2159,115 +2267,113 @@ private fun ReferenceGroupDialog(
     onDismiss: () -> Unit
 ) {
     val view = LocalView.current
-    AlertDialog(
+    val isDark = LocalFlightLogColors.current.isDark
+    val dialogShape = remember { RoundedCornerShape(30.dp) }
+    Dialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(26.dp),
-        icon = {
-            Icon(
-                imageVector = AppIcons.Public,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-        },
-        title = {
-            Text(
-                text = stringResource(R.string.settings_ref_group_dialog_title),
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        CompositionLocalProvider(LocalLiquidBackdrop provides null) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .widthIn(max = 408.dp)
+                    .padding(horizontal = 20.dp, vertical = 24.dp)
+                    .liquidGlass(
+                        shape = dialogShape,
+                        tier = LiquidGlassTier.BAR
+                    )
+                    .clip(dialogShape)
             ) {
-                DurationReferenceGroup.entries.forEach { group ->
-                    val isSelected = group == selected
-                    Surface(
-                        onClick = {
-                            view.performTickHaptic()
-                            onSelect(group)
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                        } else {
-                            Color.Transparent
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                            else LocalFlightLogColors.current.hairlineBorder
-                        ),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .liquidGlass(
+                                shape = CircleShape,
+                                tier = LiquidGlassTier.CHIP,
+                                tint = MaterialTheme.colorScheme.primaryContainer.copy(
+                                    alpha = if (isDark) 0.44f else 0.62f
+                                ),
+                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Public,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.settings_ref_group_dialog_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("ref_group_option_${group.name.lowercase()}")
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            RadioButton(
-                                selected = isSelected,
+                        DurationReferenceGroup.entries.forEach { group ->
+                            val isSelected = group == selected
+                            LiquidGlassReferenceGroupOption(
+                                group = group,
+                                isSelected = isSelected,
                                 onClick = {
                                     view.performTickHaptic()
                                     onSelect(group)
-                                }
+                                },
+                                modifier = Modifier.testTag("ref_group_option_${group.name.lowercase()}")
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(top = 8.dp, end = 6.dp, bottom = 2.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(group.labelRes),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                                    else MaterialTheme.colorScheme.onSurface
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .liquidGlass(
+                                    shape = RoundedCornerShape(14.dp),
+                                    tier = LiquidGlassTier.CHIP,
+                                    tint = MaterialTheme.colorScheme.surfaceVariant.copy(
+                                        alpha = if (isDark) 0.36f else 0.54f
+                                    ),
+                                    borderColor = LocalFlightLogColors.current.hairlineBorder
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = stringResource(group.noteRes),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_ref_group_disclaimer),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp)
+                            )
                         }
                     }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    DialogActionColumn {
+                        DialogActionButton(
+                            text = stringResource(R.string.detail_cancel),
+                            onClick = {
+                                view.performTapHaptic()
+                                onDismiss()
+                            },
+                            style = DialogActionStyle.OUTLINED,
+                            testTag = "ref_group_dialog_close"
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, LocalFlightLogColors.current.hairlineBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_ref_group_disclaimer),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            DialogActionColumn {
-                DialogActionButton(
-                    text = stringResource(R.string.detail_cancel),
-                    onClick = {
-                        view.performTapHaptic()
-                        onDismiss()
-                    },
-                    style = DialogActionStyle.OUTLINED,
-                    testTag = "ref_group_dialog_close"
-                )
             }
         }
-    )
+    }
 }

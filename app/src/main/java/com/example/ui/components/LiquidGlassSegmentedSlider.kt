@@ -482,3 +482,372 @@ private fun SegmentedSliderLabel(
         )
     }
 }
+
+/**
+ * Multi-option liquid-glass segmented sliding pill (e.g. 3-option app theme bar or 4-option
+ * widget theme bar) matching [LiquidGlassSegmentedSlider] with elastic gliding crystal thumb,
+ * haptic ticks across segments, Fresnel rim lighting, and specular meniscus highlights.
+ */
+@Composable
+fun LiquidGlassMultiSegmentedSlider(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelectIndex: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    testTags: List<String?> = emptyList(),
+    singleLineLabels: Boolean = true
+) {
+    if (options.isEmpty()) return
+    val view = LocalView.current
+    val isDark = LocalFlightLogColors.current.isDark
+    val colorScheme = MaterialTheme.colorScheme
+    val primary = colorScheme.primary
+    val secondary = colorScheme.secondary
+    val primaryContainer = colorScheme.primaryContainer
+    val surfaceVariant = colorScheme.surfaceVariant
+    val onSurface = colorScheme.onSurface
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+
+    val count = options.size
+    val safeSelected = selectedIndex.coerceIn(0, count - 1)
+    val maxIdx = (count - 1).coerceAtLeast(1)
+
+    val currentSelected by rememberUpdatedState(safeSelected)
+    val currentOnSelect by rememberUpdatedState(onSelectIndex)
+    val currentEnabled by rememberUpdatedState(enabled)
+
+    val interactions = remember(count) { List(count) { MutableInteractionSource() } }
+    val pressedStates = interactions.map { it.collectIsPressedAsState().value }
+    val anyPressed = pressedStates.any { it }
+
+    var trackWidthPx by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragIndexFloat by remember { mutableFloatStateOf(safeSelected.toFloat()) }
+    var lastHapticIndex by remember { mutableStateOf(safeSelected) }
+
+    val targetIndexFloat = if (isDragging) dragIndexFloat else safeSelected.toFloat()
+
+    val animatedIndexState = animateFloatAsState(
+        targetValue = targetIndexFloat,
+        animationSpec = if (isDragging) {
+            spring(dampingRatio = 0.92f, stiffness = 1_450f)
+        } else {
+            spring(dampingRatio = 0.70f, stiffness = 360f)
+        },
+        label = "liquid_multi_segmented_pos"
+    )
+
+    val pressState = animateFloatAsState(
+        targetValue = if ((anyPressed || isDragging) && enabled) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.66f, stiffness = 480f),
+        label = "liquid_multi_segmented_press"
+    )
+
+    val visualSelectedIndex = if (isDragging) {
+        dragIndexFloat.toInt().let { base ->
+            val rounded = kotlin.math.round(dragIndexFloat).toInt()
+            rounded.coerceIn(0, count - 1)
+        }
+    } else {
+        safeSelected
+    }
+
+    val baseTrackTint = if (isDark) {
+        surfaceVariant.copy(alpha = 0.44f)
+    } else {
+        onSurface.copy(alpha = 0.065f)
+    }
+    val baseTrackBorder = if (isDark) {
+        Color.White.copy(alpha = 0.16f)
+    } else {
+        Color.White.copy(alpha = 0.80f)
+    }
+    val activeAccent = remember(primary, secondary, isDark) {
+        lerp(primary, secondary, if (isDark) 0.28f else 0.16f)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .onSizeChanged { trackWidthPx = it.width.toFloat() }
+            .graphicsLayer {
+                val p = pressState.value
+                scaleX = 1f + 0.008f * p
+                scaleY = 1f - 0.008f * p
+                alpha = if (enabled) 1f else 0.48f
+            }
+            .liquidGlass(
+                shape = CircleShape,
+                tier = LiquidGlassTier.CHIP,
+                tint = baseTrackTint,
+                borderColor = baseTrackBorder,
+                borderWidth = 1.dp
+            )
+            .clip(CircleShape)
+            .pointerInput(isRtl, count) {
+                if (count <= 1) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        if (!currentEnabled) return@detectHorizontalDragGestures
+                        isDragging = true
+                        dragIndexFloat = currentSelected.toFloat()
+                        lastHapticIndex = currentSelected
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                    },
+                    onDragEnd = {
+                        if (!isDragging) return@detectHorizontalDragGestures
+                        val desired = kotlin.math.round(dragIndexFloat).toInt().coerceIn(0, count - 1)
+                        isDragging = false
+                        if (currentEnabled && desired != currentSelected) {
+                            currentOnSelect(desired)
+                        }
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        if (!isDragging || !currentEnabled) return@detectHorizontalDragGestures
+                        change.consume()
+                        val segWidth = (trackWidthPx / count).coerceAtLeast(1f)
+                        val signedDelta = if (isRtl) -dragAmount else dragAmount
+                        val next = (dragIndexFloat + signedDelta / segWidth).coerceIn(0f, maxIdx.toFloat())
+                        dragIndexFloat = next
+                        val rounded = kotlin.math.round(next).toInt().coerceIn(0, count - 1)
+                        if (rounded != lastHapticIndex) {
+                            lastHapticIndex = rounded
+                            view.performTickHaptic()
+                        }
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            if (w <= 1f || h <= 1f) return@Canvas
+
+            val rawIdx = animatedIndexState.value
+            val pNorm = (rawIdx / maxIdx).coerceIn(0f, 1f)
+            val visualIdx = if (isRtl) (maxIdx - rawIdx) else rawIdx
+            val press = pressState.value.coerceIn(0f, 1f)
+            val trackRadius = h * 0.5f
+            val trackCorner = CornerRadius(trackRadius, trackRadius)
+
+            // Recessed liquid-glass track shading
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    0.0f to Color.Black.copy(alpha = if (isDark) 0.26f else 0.08f),
+                    0.34f to Color.Transparent,
+                    0.76f to Color.Transparent,
+                    1.0f to Color.White.copy(alpha = if (isDark) 0.07f else 0.30f)
+                ),
+                cornerRadius = trackCorner
+            )
+
+            // Elastic gliding crystal thumb across N segments
+            val pad = SegmentedThumbPadding.toPx()
+            val innerW = (w - pad * 2f).coerceAtLeast(2f)
+            val innerH = (h - pad * 2f).coerceAtLeast(2f)
+            val baseThumbW = innerW / count
+            val fractionalMotion = sin((rawIdx % 1f).let { if (it < 0f) it + 1f else it } * PI).toFloat().coerceIn(0f, 1f)
+            val stretchPx = (4.dp.toPx() * press + 7.dp.toPx() * fractionalMotion)
+                .coerceAtMost(baseThumbW * 0.18f)
+            val squashPx = (1.dp.toPx() * fractionalMotion + 0.5.dp.toPx() * press)
+                .coerceAtMost(2.dp.toPx())
+            val thumbW = (baseThumbW + stretchPx).coerceAtMost(innerW)
+            val thumbH = (innerH - squashPx).coerceAtLeast(innerH * 0.88f)
+            val minCenterX = pad + baseThumbW * 0.5f
+            val maxCenterX = (w - pad - baseThumbW * 0.5f).coerceAtLeast(minCenterX)
+            val rawCenterX = minCenterX + (maxCenterX - minCenterX) * (visualIdx / maxIdx)
+            val thumbCenterX = rawCenterX.coerceIn(pad + thumbW * 0.5f - 1.dp.toPx(), w - pad - thumbW * 0.5f + 1.dp.toPx())
+            val thumbCenterY = h * 0.5f
+            val thumbLeft = thumbCenterX - thumbW * 0.5f
+            val thumbTop = thumbCenterY - thumbH * 0.5f
+            val thumbCorner = CornerRadius(thumbH * 0.5f, thumbH * 0.5f)
+
+            // Soft tinted ambient bloom following the gliding thumb
+            val sideTint = lerp(primary, activeAccent, pNorm)
+            val bloomRadius = (thumbW * 0.92f).coerceAtLeast(h)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        sideTint.copy(alpha = if (isDark) 0.28f + 0.10f * press else 0.20f + 0.08f * press),
+                        Color.Transparent
+                    ),
+                    center = Offset(thumbCenterX, thumbCenterY),
+                    radius = bloomRadius
+                ),
+                radius = bloomRadius,
+                center = Offset(thumbCenterX, thumbCenterY)
+            )
+
+            // Outer track Fresnel rim
+            val trackStrokePx = 1.1.dp.toPx()
+            val halfStroke = trackStrokePx * 0.5f
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    0.0f to Color.White.copy(alpha = if (isDark) 0.30f else 0.90f),
+                    0.5f to Color.White.copy(alpha = if (isDark) 0.10f else 0.36f),
+                    1.0f to if (isDark) primary.copy(alpha = 0.28f) else onSurface.copy(alpha = 0.12f),
+                    start = Offset.Zero,
+                    end = Offset(w, h)
+                ),
+                topLeft = Offset(halfStroke, halfStroke),
+                size = Size(w - trackStrokePx, h - trackStrokePx),
+                cornerRadius = CornerRadius(trackRadius - halfStroke, trackRadius - halfStroke),
+                style = Stroke(width = trackStrokePx)
+            )
+
+            // Soft shadow under thumb
+            val shadowOffsetY = 1.5.dp.toPx() + 0.6.dp.toPx() * press
+            drawRoundRect(
+                color = Color.Black.copy(alpha = if (isDark) 0.38f else 0.14f),
+                topLeft = Offset(thumbLeft, thumbTop + shadowOffsetY),
+                size = Size(thumbW, thumbH),
+                cornerRadius = thumbCorner
+            )
+
+            // Crystal liquid-glass thumb body
+            val clarity = (press * 0.34f + fractionalMotion * 0.26f).coerceIn(0f, 0.45f)
+            if (isDark) {
+                val topGlass = lerp(primaryContainer, sideTint, 0.34f)
+                    .copy(alpha = (0.94f - 0.24f * clarity).coerceIn(0.66f, 0.96f))
+                val bottomGlass = lerp(primaryContainer, Color.Black, 0.14f)
+                    .copy(alpha = (0.92f - 0.26f * clarity).coerceIn(0.62f, 0.94f))
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to topGlass,
+                        1.0f to bottomGlass,
+                        startY = thumbTop,
+                        endY = thumbTop + thumbH
+                    ),
+                    topLeft = Offset(thumbLeft, thumbTop),
+                    size = Size(thumbW, thumbH),
+                    cornerRadius = thumbCorner
+                )
+            } else {
+                val topAlpha = (0.97f - 0.22f * clarity).coerceIn(0.70f, 0.98f)
+                val bottomAlpha = (0.90f - 0.26f * clarity).coerceIn(0.60f, 0.92f)
+                val bottomTint = lerp(Color.White, sideTint, 0.10f + 0.08f * clarity)
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.White.copy(alpha = topAlpha),
+                        0.68f to Color.White.copy(alpha = (topAlpha + bottomAlpha) * 0.5f),
+                        1.0f to bottomTint.copy(alpha = bottomAlpha),
+                        startY = thumbTop,
+                        endY = thumbTop + thumbH
+                    ),
+                    topLeft = Offset(thumbLeft, thumbTop),
+                    size = Size(thumbW, thumbH),
+                    cornerRadius = thumbCorner
+                )
+            }
+
+            // Specular highlight band
+            val specInsetX = thumbH * 0.32f
+            val specInsetY = thumbH * 0.10f
+            val specW = (thumbW - specInsetX * 2f).coerceAtLeast(4f)
+            val specH = (thumbH * 0.28f).coerceAtLeast(2f)
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    0.0f to Color.White.copy(alpha = if (isDark) 0.34f else 0.88f),
+                    1.0f to Color.White.copy(alpha = 0.02f),
+                    startY = thumbTop + specInsetY,
+                    endY = thumbTop + specInsetY + specH
+                ),
+                topLeft = Offset(thumbLeft + specInsetX, thumbTop + specInsetY),
+                size = Size(specW, specH),
+                cornerRadius = CornerRadius(specH * 0.5f, specH * 0.5f)
+            )
+
+            // Fresnel rim around gliding crystal thumb
+            val rimPx = 1.1.dp.toPx()
+            val halfRim = rimPx * 0.5f
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    0.0f to Color.White.copy(alpha = if (isDark) 0.62f else 0.96f),
+                    0.48f to Color.White.copy(alpha = if (isDark) 0.22f else 0.44f),
+                    1.0f to sideTint.copy(alpha = if (isDark) 0.64f else 0.34f),
+                    start = Offset(thumbLeft, thumbTop),
+                    end = Offset(thumbLeft + thumbW, thumbTop + thumbH)
+                ),
+                topLeft = Offset(thumbLeft + halfRim, thumbTop + halfRim),
+                size = Size(thumbW - rimPx, thumbH - rimPx),
+                cornerRadius = CornerRadius(thumbH * 0.5f - halfRim, thumbH * 0.5f - halfRim),
+                style = Stroke(width = rimPx)
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .padding(SegmentedThumbPadding)
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEachIndexed { idx, label ->
+                val isSelected = idx == visualSelectedIndex
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        if (isDark) colorScheme.onPrimaryContainer else colorScheme.primary
+                    } else {
+                        colorScheme.onSurfaceVariant
+                    },
+                    animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                    label = "liquid_multi_seg_color_$idx"
+                )
+                val scaleState = animateFloatAsState(
+                    targetValue = if (isSelected) 1f else 0.96f,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                    label = "liquid_multi_seg_scale_$idx"
+                )
+                val tag = testTags.getOrNull(idx)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .heightIn(min = 42.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = interactions[idx],
+                            indication = null,
+                            enabled = enabled,
+                            role = Role.RadioButton,
+                            onClick = {
+                                if (!isDragging && idx != safeSelected) {
+                                    view.performTickHaptic()
+                                    onSelectIndex(idx)
+                                }
+                            }
+                        )
+                        .semantics {
+                            this.selected = isSelected
+                            this.role = Role.RadioButton
+                        }
+                        .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = textColor,
+                        textAlign = TextAlign.Center,
+                        maxLines = if (singleLineLabels) 1 else 2,
+                        softWrap = !singleLineLabels,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.graphicsLayer {
+                            val s = scaleState.value
+                            scaleX = s
+                            scaleY = s
+                        }
+                    )
+                }
+            }
+        }
+    }
+}

@@ -527,9 +527,14 @@ fun EntryEditorSheet(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)),
+                            .size(36.dp)
+                            .liquidGlass(
+                                shape = CircleShape,
+                                tier = LiquidGlassTier.CHIP,
+                                tint = MaterialTheme.colorScheme.surfaceVariant.copy(
+                                    alpha = if (extended.isDark) 0.42f else 0.62f
+                                )
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -799,31 +804,32 @@ fun EntryEditorSheet(
                                     animationSpec = tween(160),
                                     label = "duration_preset_border_$preset"
                                 )
-                                Surface(
+                                LiquidGlassButton(
                                     onClick = {
                                         view.performTickHaptic()
                                         updateDuration(if (selected) "" else preset.toString())
                                     },
                                     shape = RoundedCornerShape(14.dp),
-                                    color = containerColor,
+                                    tier = LiquidGlassTier.CHIP,
+                                    tint = containerColor,
                                     contentColor = contentColor,
-                                    border = BorderStroke(if (selected) 1.2.dp else 1.dp, borderColor),
+                                    borderColor = borderColor,
+                                    pressedScale = 0.94f,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(48.dp)
                                         .testTag("editor_duration_preset_$preset")
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "${preset}分",
-                                            style = MonoReadoutStyle.copy(
-                                                fontSize = 14.sp,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                            ),
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
+                                    Text(
+                                        text = "${preset}分",
+                                        style = MonoReadoutStyle.copy(
+                                            fontSize = 14.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = contentColor,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
                         }
@@ -1089,16 +1095,21 @@ fun EntryEditorSheet(
             Spacer(modifier = Modifier.height(26.dp))
 
             val saveInteraction = remember { MutableInteractionSource() }
-            Button(
+            val primaryColor = MaterialTheme.colorScheme.primary
+            LiquidGlassButton(
                 onClick = { attemptSave() },
                 enabled = !isSaving,
+                shape = RoundedCornerShape(16.dp),
+                tier = LiquidGlassTier.BUTTON,
+                tint = primaryColor.copy(alpha = if (extended.isDark) 0.80f else 0.88f),
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                borderColor = primaryColor.copy(alpha = 0.72f),
+                rippleColor = Color.White,
                 interactionSource = saveInteraction,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
-                    .pressScale(saveInteraction, 0.97f)
-                    .testTag("editor_save_button"),
-                shape = RoundedCornerShape(16.dp)
+                    .testTag("editor_save_button")
             ) {
                 AnimatedContent(
                     targetState = isSaving,
@@ -1116,18 +1127,20 @@ fun EntryEditorSheet(
                             Text(
                                 text = stringResource(R.string.editor_saving),
                                 style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                         } else {
                             Text(
                                 text = stringResource(R.string.editor_save),
                                 style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                     }
                 }
-                }
+            }
                 }
             }
 

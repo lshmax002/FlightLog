@@ -3,36 +3,42 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.model.DurationReferenceGroup
 import com.example.model.MoodTag
 import com.example.ui.theme.LocalFlightLogColors
 
@@ -77,16 +83,75 @@ fun DialogActionButton(
     isLoading: Boolean = false,
     testTag: String? = null
 ) {
+    val isDark = LocalFlightLogColors.current.isDark
+    val primary = MaterialTheme.colorScheme.primary
+    val errorColor = MaterialTheme.colorScheme.error
     val interactionSource = remember { MutableInteractionSource() }
     val baseModifier = modifier
         .fillMaxWidth()
         .heightIn(min = 48.dp)
-        .pressScale(interactionSource, pressedScale = if (enabled && !isLoading) 0.98f else 1f)
         .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
 
     val isBold = style == DialogActionStyle.PRIMARY || style == DialogActionStyle.DESTRUCTIVE
-    val buttonContent: @Composable () -> Unit = {
+    val buttonTint: Color
+    val buttonBorder: Color
+    val buttonContentColor: Color
+    val buttonRipple: Color
+
+    when (style) {
+        DialogActionStyle.PRIMARY -> {
+            buttonTint = primary.copy(alpha = if (isDark) 0.78f else 0.86f)
+            buttonBorder = primary.copy(alpha = if (isDark) 0.72f else 0.68f)
+            buttonContentColor = MaterialTheme.colorScheme.onPrimary
+            buttonRipple = Color.White
+        }
+        DialogActionStyle.DESTRUCTIVE -> {
+            buttonTint = errorColor.copy(alpha = if (isDark) 0.80f else 0.88f)
+            buttonBorder = errorColor.copy(alpha = 0.74f)
+            buttonContentColor = MaterialTheme.colorScheme.onError
+            buttonRipple = Color.White
+        }
+        DialogActionStyle.DESTRUCTIVE_OUTLINED -> {
+            buttonTint = errorColor.copy(alpha = if (isDark) 0.16f else 0.10f)
+            buttonBorder = errorColor.copy(alpha = if (enabled && !isLoading) 0.56f else 0.22f)
+            buttonContentColor = errorColor
+            buttonRipple = errorColor
+        }
+        DialogActionStyle.TONAL -> {
+            buttonTint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.42f else 0.58f)
+            buttonBorder = primary.copy(alpha = if (isDark) 0.36f else 0.28f)
+            buttonContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            buttonRipple = primary
+        }
+        DialogActionStyle.OUTLINED -> {
+            buttonTint = if (isDark) {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f)
+            } else {
+                Color.White.copy(alpha = 0.56f)
+            }
+            buttonBorder = LocalFlightLogColors.current.hairlineBorder
+            buttonContentColor = MaterialTheme.colorScheme.onSurface
+            buttonRipple = primary
+        }
+    }
+
+    LiquidGlassButton(
+        onClick = onClick,
+        enabled = enabled && !isLoading,
+        shape = DialogButtonShape,
+        tier = LiquidGlassTier.BUTTON,
+        tint = buttonTint,
+        contentColor = buttonContentColor,
+        borderColor = buttonBorder,
+        rippleColor = buttonRipple,
+        pressedScale = if (enabled && !isLoading) 0.97f else 1f,
+        interactionSource = interactionSource,
+        modifier = baseModifier
+    ) {
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(DialogButtonPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -94,107 +159,96 @@ fun DialogActionButton(
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
-                    color = when (style) {
-                        DialogActionStyle.PRIMARY -> MaterialTheme.colorScheme.onPrimary
-                        DialogActionStyle.DESTRUCTIVE -> MaterialTheme.colorScheme.onError
-                        DialogActionStyle.DESTRUCTIVE_OUTLINED -> MaterialTheme.colorScheme.error
-                        DialogActionStyle.TONAL, DialogActionStyle.OUTLINED -> MaterialTheme.colorScheme.onSurface
-                    }
+                    color = buttonContentColor
                 )
                 Spacer(modifier = Modifier.width(8.dp))
             }
             Text(
                 text = text,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (enabled && !isLoading) buttonContentColor else buttonContentColor.copy(alpha = 0.48f),
                 fontWeight = if (isBold) FontWeight.Bold else FontWeight.SemiBold,
                 textAlign = TextAlign.Center
             )
         }
     }
+}
 
-    when (style) {
-        DialogActionStyle.PRIMARY -> {
-            Button(
+/**
+ * Reusable liquid-glass radio option card for selecting [DurationReferenceGroup]
+ * consistently across Settings and First-Launch Onboarding.
+ */
+@Composable
+fun LiquidGlassReferenceGroupOption(
+    group: DurationReferenceGroup,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = LocalFlightLogColors.current.isDark
+    val primary = MaterialTheme.colorScheme.primary
+    val optionShape = remember { RoundedCornerShape(16.dp) }
+    val optionContentColor = if (isSelected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val optionTint = if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.48f else 0.62f)
+    } else if (isDark) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
+    } else {
+        Color.White.copy(alpha = 0.54f)
+    }
+    val optionBorder = if (isSelected) {
+        primary.copy(alpha = if (isDark) 0.62f else 0.52f)
+    } else {
+        LocalFlightLogColors.current.hairlineBorder
+    }
+
+    LiquidGlassButton(
+        onClick = onClick,
+        shape = optionShape,
+        tier = LiquidGlassTier.BUTTON,
+        tint = optionTint,
+        contentColor = optionContentColor,
+        borderColor = optionBorder,
+        pressedScale = 0.98f,
+        contentAlignment = Alignment.CenterStart,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            RadioButton(
+                selected = isSelected,
                 onClick = onClick,
-                enabled = enabled && !isLoading,
-                shape = DialogButtonShape,
-                contentPadding = DialogButtonPadding,
-                interactionSource = interactionSource,
-                modifier = baseModifier
+                colors = RadioButtonDefaults.colors(
+                    selectedColor = primary,
+                    unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(top = 8.dp, end = 6.dp, bottom = 2.dp)
             ) {
-                buttonContent()
-            }
-        }
-        DialogActionStyle.DESTRUCTIVE -> {
-            Button(
-                onClick = onClick,
-                enabled = enabled && !isLoading,
-                shape = DialogButtonShape,
-                contentPadding = DialogButtonPadding,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
-                ),
-                interactionSource = interactionSource,
-                modifier = baseModifier
-            ) {
-                buttonContent()
-            }
-        }
-        DialogActionStyle.DESTRUCTIVE_OUTLINED -> {
-            val errorColor = MaterialTheme.colorScheme.error
-            OutlinedButton(
-                onClick = onClick,
-                enabled = enabled && !isLoading,
-                shape = DialogButtonShape,
-                contentPadding = DialogButtonPadding,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (enabled && !isLoading) errorColor.copy(alpha = 0.52f)
-                    else errorColor.copy(alpha = 0.22f)
-                ),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = errorColor
-                ),
-                interactionSource = interactionSource,
-                modifier = baseModifier
-            ) {
-                buttonContent()
-            }
-        }
-        DialogActionStyle.TONAL -> {
-            FilledTonalButton(
-                onClick = onClick,
-                enabled = enabled && !isLoading,
-                shape = DialogButtonShape,
-                contentPadding = DialogButtonPadding,
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                ),
-                interactionSource = interactionSource,
-                modifier = baseModifier
-            ) {
-                buttonContent()
-            }
-        }
-        DialogActionStyle.OUTLINED -> {
-            val borderColor = LocalFlightLogColors.current.hairlineBorder
-            OutlinedButton(
-                onClick = onClick,
-                enabled = enabled && !isLoading,
-                shape = DialogButtonShape,
-                contentPadding = DialogButtonPadding,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (enabled && !isLoading) borderColor else borderColor.copy(alpha = 0.4f)
-                ),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                ),
-                interactionSource = interactionSource,
-                modifier = baseModifier
-            ) {
-                buttonContent()
+                Text(
+                    text = stringResource(group.labelRes),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = optionContentColor
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = stringResource(group.noteRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -203,8 +257,8 @@ fun DialogActionButton(
 /**
  * Secondary confirmation dialog shown before closing an editor surface.
  *
- * When [hasUnsavedContent] is true and [onSave] is provided, displays three vertically stacked
- * options (Save, Continue Editing, Discard). Otherwise displays two (Continue Editing, Discard).
+ * Rendered inside a luminous frosted liquid-glass dialog container with vertically stacked
+ * liquid-glass action buttons (Save, Continue Editing, Discard).
  */
 @Composable
 fun UnsavedChangesDialog(
@@ -222,64 +276,86 @@ fun UnsavedChangesDialog(
 ) {
     val view = LocalView.current
     val showSaveOption = hasUnsavedContent && onSave != null
-    CompositionLocalProvider(LocalLiquidBackdrop provides null) {
-    AlertDialog(
+    val dialogShape = remember { RoundedCornerShape(30.dp) }
+    Dialog(
         onDismissRequest = {
             if (!isSaving) {
                 view.performTapHaptic()
                 onContinueEditing()
             }
         },
-        modifier = if (dialogTestTag != null) Modifier.testTag(dialogTestTag) else Modifier,
-        shape = RoundedCornerShape(26.dp),
-        title = {
-            Text(
-                text = title,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Text(text = message)
-        },
-        confirmButton = {
-            DialogActionColumn {
-                if (showSaveOption) {
-                    DialogActionButton(
-                        text = stringResource(R.string.editor_discard_save),
-                        onClick = { onSave.invoke() },
-                        style = DialogActionStyle.PRIMARY,
-                        enabled = !isSaving,
-                        isLoading = isSaving,
-                        testTag = saveButtonTestTag
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        CompositionLocalProvider(LocalLiquidBackdrop provides null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 392.dp)
+                    .padding(horizontal = 24.dp, vertical = 24.dp)
+                    .liquidGlass(
+                        shape = dialogShape,
+                        tier = LiquidGlassTier.BAR
                     )
+                    .clip(dialogShape)
+                    .then(if (dialogTestTag != null) Modifier.testTag(dialogTestTag) else Modifier)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 22.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(20.dp))
+                    DialogActionColumn {
+                        if (showSaveOption) {
+                            DialogActionButton(
+                                text = stringResource(R.string.editor_discard_save),
+                                onClick = { onSave.invoke() },
+                                style = DialogActionStyle.PRIMARY,
+                                enabled = !isSaving,
+                                isLoading = isSaving,
+                                testTag = saveButtonTestTag
+                            )
+                        }
+                        DialogActionButton(
+                            text = stringResource(R.string.editor_discard_keep),
+                            onClick = {
+                                view.performTapHaptic()
+                                onContinueEditing()
+                            },
+                            style = DialogActionStyle.TONAL,
+                            enabled = !isSaving,
+                            testTag = keepButtonTestTag
+                        )
+                        DialogActionButton(
+                            text = stringResource(R.string.editor_discard_confirm),
+                            onClick = {
+                                view.performTapHaptic()
+                                onDiscard()
+                            },
+                            style = if (showSaveOption) {
+                                DialogActionStyle.DESTRUCTIVE_OUTLINED
+                            } else {
+                                DialogActionStyle.DESTRUCTIVE
+                            },
+                            enabled = !isSaving,
+                            testTag = discardButtonTestTag
+                        )
+                    }
                 }
-                DialogActionButton(
-                    text = stringResource(R.string.editor_discard_keep),
-                    onClick = {
-                        view.performTapHaptic()
-                        onContinueEditing()
-                    },
-                    style = DialogActionStyle.TONAL,
-                    enabled = !isSaving,
-                    testTag = keepButtonTestTag
-                )
-                DialogActionButton(
-                    text = stringResource(R.string.editor_discard_confirm),
-                    onClick = {
-                        view.performTapHaptic()
-                        onDiscard()
-                    },
-                    style = if (showSaveOption) {
-                        DialogActionStyle.DESTRUCTIVE_OUTLINED
-                    } else {
-                        DialogActionStyle.DESTRUCTIVE
-                    },
-                    enabled = !isSaving,
-                    testTag = discardButtonTestTag
-                )
             }
         }
-    )
     }
 }
 

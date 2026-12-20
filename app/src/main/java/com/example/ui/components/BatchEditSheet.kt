@@ -356,15 +356,21 @@ fun BatchEditSheet(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
+                val isDarkBatch = LocalFlightLogColors.current.isDark
                 TactileIconButton(
                     onClick = { requestClose() },
                     modifier = Modifier.testTag("batch_edit_close_button")
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)),
+                            .size(36.dp)
+                            .liquidGlass(
+                                shape = CircleShape,
+                                tier = LiquidGlassTier.CHIP,
+                                tint = MaterialTheme.colorScheme.surfaceVariant.copy(
+                                    alpha = if (isDarkBatch) 0.42f else 0.62f
+                                )
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -580,16 +586,35 @@ fun BatchEditSheet(
             Spacer(modifier = Modifier.height(22.dp))
 
             val applyInteraction = remember { MutableInteractionSource() }
-            Button(
+            val applyEnabled = !isSaving && draftUpdate.hasAnyChange && selectedCount > 0
+            val primaryColor = MaterialTheme.colorScheme.primary
+            val isDarkApply = LocalFlightLogColors.current.isDark
+            LiquidGlassButton(
                 onClick = { applyChanges() },
-                enabled = !isSaving && draftUpdate.hasAnyChange && selectedCount > 0,
+                enabled = applyEnabled,
+                shape = RoundedCornerShape(16.dp),
+                tier = LiquidGlassTier.BUTTON,
+                tint = if (applyEnabled) {
+                    primaryColor.copy(alpha = if (isDarkApply) 0.80f else 0.88f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f)
+                },
+                contentColor = if (applyEnabled) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                borderColor = if (applyEnabled) {
+                    primaryColor.copy(alpha = 0.72f)
+                } else {
+                    LocalFlightLogColors.current.hairlineBorder
+                },
+                rippleColor = if (applyEnabled) Color.White else primaryColor,
                 interactionSource = applyInteraction,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
-                    .pressScale(applyInteraction, 0.97f)
-                    .testTag("batch_edit_apply_button"),
-                shape = RoundedCornerShape(16.dp)
+                    .testTag("batch_edit_apply_button")
             ) {
                 AnimatedContent(
                     targetState = isSaving,
@@ -604,17 +629,25 @@ fun BatchEditSheet(
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text(stringResource(R.string.editor_saving))
+                            Text(
+                                text = stringResource(R.string.editor_saving),
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
                         } else {
                             Text(
                                 text = stringResource(R.string.batch_edit_apply, selectedCount),
                                 style = MaterialTheme.typography.labelLarge,
+                                color = if (applyEnabled) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                },
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
                 }
-                }
+            }
             }
         }
             when (exitMode) {

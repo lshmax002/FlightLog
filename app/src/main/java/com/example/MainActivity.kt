@@ -1055,14 +1055,11 @@ private fun FlightLogShell(
                                     val wasEnabled = preferences.pinEnabled
                                     val rotationResult = settingsViewModel.savePinAndRotate(pin)
                                     rotationResult.fold(
-                                        onSuccess = { rotatedCount ->
+                                        onSuccess = {
                                             onPinConfigured()
-                                            val msg = if (wasEnabled) {
-                                                context.getString(R.string.settings_pin_rotated_fmt, rotatedCount)
-                                            } else {
-                                                context.getString(R.string.settings_pin_saved)
+                                            if (!wasEnabled) {
+                                                showToast(context.getString(R.string.settings_pin_saved))
                                             }
-                                            showToast(msg)
                                             true
                                         },
                                         onFailure = {
@@ -1073,7 +1070,6 @@ private fun FlightLogShell(
                                 },
                                 onDisablePin = {
                                     settingsViewModel.disablePin()
-                                    showToast(context.getString(R.string.settings_pin_disabled))
                                 },
                                 onLockNow = {
                                     navController.popBackStack(ROUTE_COUNTER, inclusive = false)

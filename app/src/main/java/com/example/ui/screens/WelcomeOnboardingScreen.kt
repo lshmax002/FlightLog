@@ -98,7 +98,9 @@ import com.example.ui.components.AppIcons
 import com.example.ui.components.EncryptionVaultAnimationPanel
 import com.example.ui.components.EncryptionVisualPhase
 import com.example.ui.components.FlightMotion
+import com.example.ui.components.GalaxyWelcomeOverlay
 import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassReferenceGroupOption
 import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.PinPadContent
 import com.example.ui.components.TactileIconButton
@@ -152,6 +154,7 @@ fun WelcomeOnboardingScreen(
     var pinDraft by rememberSaveable { mutableStateOf("") }
     var isLaunching by remember { mutableStateOf(false) }
     var encryptPhase by remember { mutableStateOf<EncryptionVisualPhase?>(null) }
+    var showGalaxyIntro by rememberSaveable { mutableStateOf(true) }
 
     val emblemScale = remember { Animatable(0.45f) }
     val emblemAlpha = remember { Animatable(0f) }
@@ -159,20 +162,22 @@ fun WelcomeOnboardingScreen(
     val textAlpha = remember { Animatable(0f) }
     val cardAlpha = remember { Animatable(0f) }
 
-    LaunchedEffect(Unit) {
-        launch { emblemAlpha.animateTo(1f, tween(420, easing = FlightMotion.EmphasizedDecelerate)) }
-        launch { emblemScale.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessLow)) }
-        launch {
-            delay(140L)
-            burstAnim.animateTo(1f, tween(760, easing = LinearEasing))
-        }
-        launch {
-            delay(220L)
-            textAlpha.animateTo(1f, tween(460, easing = FlightMotion.EmphasizedDecelerate))
-        }
-        launch {
-            delay(400L)
-            cardAlpha.animateTo(1f, tween(480, easing = FlightMotion.EmphasizedDecelerate))
+    LaunchedEffect(showGalaxyIntro) {
+        if (!showGalaxyIntro) {
+            launch { emblemAlpha.animateTo(1f, tween(420, easing = FlightMotion.EmphasizedDecelerate)) }
+            launch { emblemScale.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessLow)) }
+            launch {
+                delay(120L)
+                burstAnim.animateTo(1f, tween(760, easing = LinearEasing))
+            }
+            launch {
+                delay(180L)
+                textAlpha.animateTo(1f, tween(460, easing = FlightMotion.EmphasizedDecelerate))
+            }
+            launch {
+                delay(320L)
+                cardAlpha.animateTo(1f, tween(480, easing = FlightMotion.EmphasizedDecelerate))
+            }
         }
     }
 
@@ -515,79 +520,37 @@ fun WelcomeOnboardingScreen(
                             ) {
                                 DurationReferenceGroup.entries.forEach { group ->
                                     val isSelected = group == selectedGroup
-                                    val optionContentColor = when {
-                                        isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
-                                        else -> MaterialTheme.colorScheme.onSurface
-                                    }
-                                    Surface(
+                                    LiquidGlassReferenceGroupOption(
+                                        group = group,
+                                        isSelected = isSelected,
                                         onClick = {
                                             view.performTickHaptic()
                                             selectedGroup = group
                                         },
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                                        },
-                                        contentColor = optionContentColor,
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (isSelected) primary.copy(alpha = 0.5f)
-                                            else extended.hairlineBorder
-                                        ),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            RadioButton(
-                                                selected = isSelected,
-                                                onClick = {
-                                                    view.performTickHaptic()
-                                                    selectedGroup = group
-                                                },
-                                                colors = RadioButtonDefaults.colors(
-                                                    selectedColor = primary,
-                                                    unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = stringResource(group.labelRes),
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                                    color = optionContentColor
-                                                )
-                                                Text(
-                                                    text = stringResource(group.noteRes),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
+                                        modifier = Modifier.testTag("onboarding_ref_group_${group.name.lowercase()}")
+                                    )
                                 }
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                border = BorderStroke(1.dp, extended.hairlineBorder),
-                                modifier = Modifier.fillMaxWidth()
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .liquidGlass(
+                                        shape = RoundedCornerShape(14.dp),
+                                        tier = LiquidGlassTier.CHIP,
+                                        tint = MaterialTheme.colorScheme.surfaceVariant.copy(
+                                            alpha = if (extended.isDark) 0.34f else 0.52f
+                                        ),
+                                        borderColor = extended.hairlineBorder
+                                    )
                             ) {
                                 Text(
                                     text = stringResource(R.string.settings_ref_group_disclaimer),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(10.dp)
+                                    modifier = Modifier.padding(12.dp)
                                 )
                             }
 
@@ -695,14 +658,23 @@ fun WelcomeOnboardingScreen(
 
                                         Spacer(modifier = Modifier.height(12.dp))
 
-                                        TextButton(
+                                        LiquidGlassButton(
                                             onClick = {
                                                 view.performTapHaptic()
                                                 step = 1
                                             },
-                                            enabled = !isLaunching
+                                            enabled = !isLaunching,
+                                            shape = RoundedCornerShape(14.dp),
+                                            tier = LiquidGlassTier.BUTTON,
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
                                         ) {
-                                            Text("返回上一步")
+                                            Text(
+                                                text = "返回上一步",
+                                                style = MaterialTheme.typography.labelLarge
+                                            )
                                         }
                                     }
                                 }
@@ -756,6 +728,13 @@ fun WelcomeOnboardingScreen(
             }
 
             Spacer(modifier = Modifier.height(24.dp))
+        }
+
+        if (showGalaxyIntro) {
+            GalaxyWelcomeOverlay(
+                onFinished = { showGalaxyIntro = false },
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 }
