@@ -2,8 +2,10 @@ package com.example
 
 import com.example.data.ApkShareHelper
 import com.example.model.MoodTag
+import com.example.ui.components.WeeklyGoalZone
 import com.example.ui.components.computeInitialEditorWindow
 import com.example.ui.components.hasEntryEditorUnsavedContent
+import com.example.ui.components.resolveWeeklyGoalZone
 import com.example.util.OemCompat
 import com.example.util.OemFamily
 import com.example.widget.FlightWidgetUpdater
@@ -267,5 +269,14 @@ class ExampleUnitTest {
     assertEquals(now, manualStart)
     assertEquals(now, manualEnd)
     assertNull(manualDur)
+  }
+
+  @Test
+  fun resolveWeeklyGoalZone_mapsUnderReachedAndOverAccurately() {
+    assertEquals(WeeklyGoalZone.UNDER, resolveWeeklyGoalZone(weekCount = 0, weeklyGoal = 5))
+    assertEquals(WeeklyGoalZone.UNDER, resolveWeeklyGoalZone(weekCount = 4, weeklyGoal = 5))
+    assertEquals(WeeklyGoalZone.REACHED, resolveWeeklyGoalZone(weekCount = 5, weeklyGoal = 5))
+    assertEquals(WeeklyGoalZone.OVER, resolveWeeklyGoalZone(weekCount = 6, weeklyGoal = 5))
+    assertEquals(WeeklyGoalZone.UNDER, resolveWeeklyGoalZone(weekCount = 3, weeklyGoal = 0))
   }
 }

@@ -509,3 +509,29 @@ fun DrawScope.drawFourPointStar(
     path.close()
     drawPath(path, color = color)
 }
+
+/**
+ * Progress threshold zone for the weekly reference goal.
+ */
+enum class WeeklyGoalZone {
+    UNDER,
+    REACHED,
+    OVER
+}
+
+fun resolveWeeklyGoalZone(weekCount: Int, weeklyGoal: Int): WeeklyGoalZone = when {
+    weeklyGoal > 0 && weekCount > weeklyGoal -> WeeklyGoalZone.OVER
+    weeklyGoal > 0 && weekCount == weeklyGoal -> WeeklyGoalZone.REACHED
+    else -> WeeklyGoalZone.UNDER
+}
+
+/**
+ * Returns green before reaching [weeklyGoal], blue on exact reach, and red when exceeded.
+ */
+@Composable
+fun weeklyGoalProgressColor(weekCount: Int, weeklyGoal: Int): Color =
+    when (resolveWeeklyGoalZone(weekCount, weeklyGoal)) {
+        WeeklyGoalZone.UNDER -> MaterialTheme.colorScheme.secondary
+        WeeklyGoalZone.REACHED -> MaterialTheme.colorScheme.primary
+        WeeklyGoalZone.OVER -> MaterialTheme.colorScheme.error
+    }

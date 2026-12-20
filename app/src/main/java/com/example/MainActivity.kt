@@ -1052,14 +1052,10 @@ private fun FlightLogShell(
                                 onWidgetThemeChange = { settingsViewModel.setWidgetThemeMode(it) },
                                 onVerifyPin = { settingsViewModel.verifyPin(it) },
                                 onSavePin = { pin ->
-                                    val wasEnabled = preferences.pinEnabled
                                     val rotationResult = settingsViewModel.savePinAndRotate(pin)
                                     rotationResult.fold(
                                         onSuccess = {
                                             onPinConfigured()
-                                            if (!wasEnabled) {
-                                                showToast(context.getString(R.string.settings_pin_saved))
-                                            }
                                             true
                                         },
                                         onFailure = {

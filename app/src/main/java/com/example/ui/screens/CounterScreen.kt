@@ -95,9 +95,12 @@ import com.example.ui.components.LocalTopGlassBarInset
 import com.example.ui.components.OrbitalTakeoffDial
 import com.example.ui.components.RocketEasterEggState
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.WeeklyGoalZone
 import com.example.ui.components.performRejectHaptic
 import com.example.ui.components.performTapHaptic
 import com.example.ui.components.pressScale
+import com.example.ui.components.resolveWeeklyGoalZone
+import com.example.ui.components.weeklyGoalProgressColor
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoHeroTimerStyle
 import com.example.ui.theme.MonoMetricStyle
@@ -339,8 +342,9 @@ fun CounterScreen(
                                 if (preferences.weeklyGoal > 0) {
                                     Spacer(modifier = Modifier.height(14.dp))
                                     val targetRatio = (summary.weekCount.toFloat() / preferences.weeklyGoal.toFloat()).coerceIn(0f, 1f)
-                                    val isOver = summary.weekCount > preferences.weeklyGoal
-                                    val goalAccent = if (isOver) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+                                    val goalZone = resolveWeeklyGoalZone(summary.weekCount, preferences.weeklyGoal)
+                                    val isOver = goalZone == WeeklyGoalZone.OVER
+                                    val goalAccent = weeklyGoalProgressColor(summary.weekCount, preferences.weeklyGoal)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -350,7 +354,7 @@ fun CounterScreen(
                                             text = if (isOver) stringResource(R.string.counter_weekly_goal_over)
                                             else stringResource(R.string.counter_weekly_goal_label),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = if (isOver) MaterialTheme.colorScheme.tertiary
+                                            color = if (isOver) MaterialTheme.colorScheme.error
                                             else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(

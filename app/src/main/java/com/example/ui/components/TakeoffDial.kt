@@ -274,14 +274,14 @@ fun OrbitalTakeoffDial(
     val borderColor = extended.hairlineBorder
     val onBackground = MaterialTheme.colorScheme.onBackground
     val bright = if (extended.isDark) Color(0xFFF0F9FF) else Color.White
-    val isOverGoal = weeklyGoal > 0 && weekCount > weeklyGoal
-    val goalColor by animateColorAsState(
-        targetValue = if (isOverGoal) tertiary else primary,
+    val goalTargetColor = weeklyGoalProgressColor(weekCount = weekCount, weeklyGoal = weeklyGoal)
+    val goalColorState = animateColorAsState(
+        targetValue = goalTargetColor,
         animationSpec = tween(280),
         label = "goal_arc_color"
     )
-    val goalTipColor by animateColorAsState(
-        targetValue = if (isOverGoal) lerp(tertiary, bright, 0.45f) else secondary,
+    val goalTipColorState = animateColorAsState(
+        targetValue = lerp(goalTargetColor, bright, 0.45f),
         animationSpec = tween(280),
         label = "goal_tip_color"
     )
@@ -503,6 +503,8 @@ fun OrbitalTakeoffDial(
                             style = ringTrackStroke
                         )
                         if (weeklyGoal > 0 && progressRatio > 0.005f) {
+                            val goalColor = goalColorState.value
+                            val goalTipColor = goalTipColorState.value
                             val sweep = 360f * progressRatio
                             drawArc(
                                 color = goalColor.copy(alpha = 0.22f),

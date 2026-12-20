@@ -75,6 +75,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -2156,90 +2157,141 @@ private fun NicknameEditDialog(
         }
     }
 
-    AlertDialog(
+    val isDark = LocalFlightLogColors.current.isDark
+    val dialogShape = remember { RoundedCornerShape(30.dp) }
+    val fieldShape = remember { RoundedCornerShape(16.dp) }
+    val inputContainerColor = if (isDark) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f)
+    } else {
+        Color.White.copy(alpha = 0.62f)
+    }
+
+    Dialog(
         onDismissRequest = requestDismiss,
-        shape = RoundedCornerShape(26.dp),
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.Person,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-        },
-        title = {
-            Text(
-                text = stringResource(R.string.settings_nickname_dialog_title),
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { next ->
-                        draft = next.replace("\n", "").replace("\r", "")
-                            .take(EntryConstraints.MAX_NICKNAME_LENGTH)
-                    },
-                    placeholder = {
-                        Text(
-                            text = stringResource(R.string.settings_nickname_dialog_hint),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    trailingIcon = if (draft.isNotEmpty()) {
-                        {
-                            TactileIconButton(
-                                onClick = { draft = "" },
-                                modifier = Modifier.testTag("nickname_dialog_clear")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.editor_clear)
-                                )
-                            }
-                        }
-                    } else null,
-                    supportingText = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            Text(
-                                text = "${draft.length} / ${EntryConstraints.MAX_NICKNAME_LENGTH}",
-                                style = MonoReadoutStyle
-                            )
-                        }
-                    },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        CompositionLocalProvider(LocalLiquidBackdrop provides null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 396.dp)
+                    .padding(horizontal = 24.dp, vertical = 24.dp)
+                    .liquidGlass(
+                        shape = dialogShape,
+                        tier = LiquidGlassTier.BAR
+                    )
+                    .clip(dialogShape)
+                    .testTag("nickname_edit_dialog")
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("nickname_dialog_input")
-                )
-            }
-        },
-        confirmButton = {
-            DialogActionColumn {
-                DialogActionButton(
-                    text = stringResource(R.string.editor_confirm),
-                    onClick = submit,
-                    style = DialogActionStyle.PRIMARY,
-                    testTag = "nickname_dialog_save"
-                )
-                DialogActionButton(
-                    text = stringResource(R.string.detail_cancel),
-                    onClick = {
-                        view.performTapHaptic()
-                        requestDismiss()
-                    },
-                    style = DialogActionStyle.OUTLINED,
-                    testTag = "nickname_dialog_cancel"
-                )
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 22.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .liquidGlass(
+                                shape = CircleShape,
+                                tier = LiquidGlassTier.CHIP,
+                                tint = MaterialTheme.colorScheme.primaryContainer.copy(
+                                    alpha = if (isDark) 0.44f else 0.62f
+                                ),
+                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.settings_nickname_dialog_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { next ->
+                            draft = next.replace("\n", "").replace("\r", "")
+                                .take(EntryConstraints.MAX_NICKNAME_LENGTH)
+                        },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.settings_nickname_dialog_hint),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        },
+                        singleLine = true,
+                        shape = fieldShape,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = inputContainerColor,
+                            unfocusedContainerColor = inputContainerColor,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                            unfocusedBorderColor = LocalFlightLogColors.current.hairlineBorder
+                        ),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        trailingIcon = if (draft.isNotEmpty()) {
+                            {
+                                TactileIconButton(
+                                    onClick = { draft = "" },
+                                    modifier = Modifier.testTag("nickname_dialog_clear")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.editor_clear)
+                                    )
+                                }
+                            }
+                        } else null,
+                        supportingText = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Text(
+                                    text = "${draft.length} / ${EntryConstraints.MAX_NICKNAME_LENGTH}",
+                                    style = MonoReadoutStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("nickname_dialog_input")
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    DialogActionColumn {
+                        DialogActionButton(
+                            text = stringResource(R.string.editor_confirm),
+                            onClick = submit,
+                            style = DialogActionStyle.PRIMARY,
+                            testTag = "nickname_dialog_save"
+                        )
+                        DialogActionButton(
+                            text = stringResource(R.string.detail_cancel),
+                            onClick = {
+                                view.performTapHaptic()
+                                requestDismiss()
+                            },
+                            style = DialogActionStyle.OUTLINED,
+                            testTag = "nickname_dialog_cancel"
+                        )
+                    }
+                }
             }
         }
-    )
+    }
 
     if (showDiscardDialog) {
         UnsavedChangesDialog(
