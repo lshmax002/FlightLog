@@ -21,6 +21,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,6 +72,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
@@ -461,6 +463,8 @@ fun EntryListItemCard(
                         animationSpec = tween(240),
                         label = "entry_badge_tint"
                     )
+                    val isFemale = LocalFlightLogColors.current.isFemale
+                    val excavatorPath = remember { Path() }
                     Box(
                         modifier = Modifier
                             .size(42.dp)
@@ -468,14 +472,27 @@ fun EntryListItemCard(
                             .background(badgeBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .rotate(-35f),
-                            tint = badgeTint
-                        )
+                        if (isFemale && !entry.isFavorite) {
+                            Canvas(modifier = Modifier.size(32.dp)) {
+                                drawVectorExcavator(
+                                    center = Offset(size.width * 0.44f, size.height * 0.56f),
+                                    scalePx = 22.dp.toPx(),
+                                    boomAngleDeg = -36f,
+                                    stickAngleDeg = 64f,
+                                    bucketAngleDeg = 52f,
+                                    path = excavatorPath
+                                )
+                            }
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .rotate(-35f),
+                                tint = badgeTint
+                            )
+                        }
                     }
                 }
             }

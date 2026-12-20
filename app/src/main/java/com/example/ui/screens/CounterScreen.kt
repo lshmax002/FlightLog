@@ -419,14 +419,19 @@ fun CounterScreen(
 
                     if (recent.isEmpty()) {
                         item(key = "recent_empty") {
-                            EmptyStateCard(
-                                title = stringResource(
-                                    if (preferences.gender == com.example.model.UserGender.FEMALE) R.string.counter_no_record_yet_female
-                                    else R.string.counter_no_record_yet
-                                ),
-                                subtitle = stringResource(R.string.counter_ready_hint),
-                                modifier = Modifier.animateItem()
-                            )
+                            if (preferences.gender == com.example.model.UserGender.FEMALE) {
+                                com.example.ui.components.OreTruckEmptyStateCard(
+                                    title = stringResource(R.string.counter_no_record_yet_female),
+                                    subtitle = stringResource(R.string.ore_truck_subtitle_female),
+                                    modifier = Modifier.animateItem()
+                                )
+                            } else {
+                                EmptyStateCard(
+                                    title = stringResource(R.string.counter_no_record_yet),
+                                    subtitle = stringResource(R.string.counter_ready_hint),
+                                    modifier = Modifier.animateItem()
+                                )
+                            }
                         }
                     } else {
                         items(recent, key = { it.id }) { entry ->

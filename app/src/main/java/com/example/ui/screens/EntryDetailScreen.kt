@@ -9,6 +9,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +58,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
@@ -83,6 +85,7 @@ import com.example.ui.components.LiquidGlassButton
 import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.LocalLiquidBackdrop
 import com.example.ui.components.MoodBadge
+import com.example.ui.components.drawVectorExcavator
 import com.example.ui.components.ProgressiveBlurTopBar
 import com.example.ui.components.RhythmTimelineCard
 import com.example.ui.components.TactileIconButton
@@ -189,7 +192,9 @@ fun EntryDetailScreen(
             }
             
             val heroPrimary = MaterialTheme.colorScheme.primary
-            val heroSecondary = MaterialTheme.colorScheme.secondary
+            val heroSecondary = LocalFlightLogColors.current.glowSecondary
+            val isFemale = LocalFlightLogColors.current.isFemale
+            val excavatorPath = remember { Path() }
             val infinite = rememberInfiniteTransition(label = "detail_hero_bob")
             val bobState = infinite.animateFloat(
                 initialValue = -1f,
@@ -241,17 +246,37 @@ fun EntryDetailScreen(
                                 .background(MaterialTheme.colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .graphicsLayer {
-                                        translationY = bobState.value * 3.dp.toPx()
-                                        rotationZ = -35f
-                                    },
-                                tint = heroPrimary
-                            )
+                            if (isFemale) {
+                                Canvas(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .graphicsLayer {
+                                            translationY = bobState.value * 2.dp.toPx()
+                                        }
+                                ) {
+                                    drawVectorExcavator(
+                                        center = Offset(size.width * 0.44f, size.height * 0.56f),
+                                        scalePx = 28.dp.toPx(),
+                                        boomAngleDeg = -36f + bobState.value * 6f,
+                                        stickAngleDeg = 64f - bobState.value * 6f,
+                                        bucketAngleDeg = 52f + bobState.value * 8f,
+                                        beaconGlow = 0.6f + bobState.value * 0.4f,
+                                        path = excavatorPath
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .graphicsLayer {
+                                            translationY = bobState.value * 3.dp.toPx()
+                                            rotationZ = -35f
+                                        },
+                                    tint = heroPrimary
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {

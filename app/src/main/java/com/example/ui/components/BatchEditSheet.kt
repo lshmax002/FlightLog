@@ -587,7 +587,8 @@ fun BatchEditSheet(
 
             val applyInteraction = remember { MutableInteractionSource() }
             val applyEnabled = !isSaving && draftUpdate.hasAnyChange && selectedCount > 0
-            val primaryColor = MaterialTheme.colorScheme.primary
+            val saveColor = MaterialTheme.colorScheme.secondary
+            val onSaveColor = MaterialTheme.colorScheme.onSecondary
             val isDarkApply = LocalFlightLogColors.current.isDark
             LiquidGlassButton(
                 onClick = { applyChanges() },
@@ -595,21 +596,21 @@ fun BatchEditSheet(
                 shape = RoundedCornerShape(16.dp),
                 tier = LiquidGlassTier.BUTTON,
                 tint = if (applyEnabled) {
-                    primaryColor.copy(alpha = if (isDarkApply) 0.80f else 0.88f)
+                    saveColor.copy(alpha = if (isDarkApply) 0.84f else 0.90f)
                 } else {
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f)
                 },
                 contentColor = if (applyEnabled) {
-                    MaterialTheme.colorScheme.onPrimary
+                    onSaveColor
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 borderColor = if (applyEnabled) {
-                    primaryColor.copy(alpha = 0.72f)
+                    saveColor.copy(alpha = 0.78f)
                 } else {
                     LocalFlightLogColors.current.hairlineBorder
                 },
-                rippleColor = if (applyEnabled) Color.White else primaryColor,
+                rippleColor = if (applyEnabled) Color.White else saveColor,
                 interactionSource = applyInteraction,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -625,24 +626,25 @@ fun BatchEditSheet(
                         if (saving) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = onSaveColor,
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = stringResource(R.string.editor_saving),
-                                color = MaterialTheme.colorScheme.onPrimary
+                                color = onSaveColor,
+                                fontWeight = FontWeight.Bold
                             )
                         } else {
                             Text(
                                 text = stringResource(R.string.batch_edit_apply, selectedCount),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (applyEnabled) {
-                                    MaterialTheme.colorScheme.onPrimary
+                                    onSaveColor
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                 },
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }

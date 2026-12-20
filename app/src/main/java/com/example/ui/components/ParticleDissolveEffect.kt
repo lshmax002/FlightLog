@@ -182,12 +182,33 @@ fun ParticleDissolveOverlay(
     val colors = LocalFlightLogColors.current
     val isDark = colors.isDark
     val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
+    val secondary = colors.glowSecondary
     val tertiary = MaterialTheme.colorScheme.tertiary
 
-    val palette = remember(isDark, primary, secondary, tertiary) {
-        if (isDark) {
-            arrayOf(
+    val isFemale = colors.isFemale
+    val palette = remember(isDark, isFemale, primary, secondary, tertiary) {
+        when {
+            isFemale && isDark -> arrayOf(
+                StarWhite,
+                WarmGold,
+                MoltenAmber,
+                SaveEmeraldGlow,
+                primary,
+                secondary,
+                Color(0xFFF9A8D4),
+                RoseStarlight
+            )
+            isFemale -> arrayOf(
+                LightEmeraldJewel,
+                LightGoldJewel,
+                Color(0xFFDB2777),
+                Color(0xFFF472B6),
+                primary,
+                tertiary,
+                Color(0xFFEC4899),
+                LightRoseJewel
+            )
+            isDark -> arrayOf(
                 StarWhite,
                 WarmGold,
                 MoltenAmber,
@@ -197,8 +218,7 @@ fun ParticleDissolveOverlay(
                 AuroraViolet,
                 RoseStarlight
             )
-        } else {
-            arrayOf(
+            else -> arrayOf(
                 LightEmeraldJewel,
                 LightGoldJewel,
                 LightSapphireJewel,
@@ -312,7 +332,12 @@ fun ParticleDissolveOverlay(
             val h = size.height
             val veilH = 92.dp.toPx()
             val flareH = 110.dp.toPx()
-            val veilMid = if (isDark) AuroraViolet else LightSapphireJewel
+            val veilMid = when {
+                isFemale && isDark -> Color(0xFFF472B6)
+                isFemale -> Color(0xFFDB2777)
+                isDark -> AuroraViolet
+                else -> LightSapphireJewel
+            }
             val veilPeak = if (isDark) SaveEmeraldGlow else LightEmeraldJewel
             val flareCore = if (isDark) StarWhite else LightEmeraldJewel
             val flareMid = if (isDark) WarmGold else LightGoldJewel

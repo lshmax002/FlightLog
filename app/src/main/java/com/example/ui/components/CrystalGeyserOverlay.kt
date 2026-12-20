@@ -45,14 +45,14 @@ import com.example.ui.theme.ExcavatorSoilGold
 import com.example.ui.theme.ExcavatorYellow
 import com.example.ui.theme.GeyserPrismPink
 import com.example.ui.theme.GeyserPrismViolet
-import com.example.ui.theme.GeyserSkyBottom
-import com.example.ui.theme.GeyserSkyMid
 import com.example.ui.theme.GeyserSkyRoseMist
-import com.example.ui.theme.GeyserSkyZenith
 import com.example.ui.theme.GeyserWaterAqua
 import com.example.ui.theme.GeyserWaterBlue
 import com.example.ui.theme.GeyserWaterCore
 import com.example.ui.theme.GeyserWaterLight
+import com.example.ui.theme.SakuraGeyserSkyBottom
+import com.example.ui.theme.SakuraGeyserSkyMid
+import com.example.ui.theme.SakuraGeyserSkyZenith
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
@@ -159,13 +159,13 @@ fun CrystalGeyserOverlay(
                 .fillMaxSize()
                 .drawWithCache {
                     val skyBrush = Brush.verticalGradient(
-                        0.00f to GeyserSkyZenith,
-                        0.38f to GeyserSkyMid,
+                        0.00f to SakuraGeyserSkyZenith,
+                        0.38f to SakuraGeyserSkyMid,
                         0.72f to GeyserSkyRoseMist,
-                        1.00f to GeyserSkyBottom
+                        1.00f to SakuraGeyserSkyBottom
                     )
                     val rockBrush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFF282038), Color(0xFF151223)),
+                        colors = listOf(Color(0xFF2D192B), Color(0xFF190C18)),
                         startY = size.height * 0.78f,
                         endY = size.height
                     )
@@ -200,9 +200,9 @@ fun CrystalGeyserOverlay(
                             drawRect(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        GeyserWaterAqua.copy(alpha = 0.26f * charge),
-                                        GeyserPrismPink.copy(alpha = 0.16f * charge),
-                                        GeyserSkyZenith.copy(alpha = 0.62f * charge)
+                                        GeyserPrismPink.copy(alpha = 0.34f * charge),
+                                        GeyserWaterAqua.copy(alpha = 0.16f * charge),
+                                        SakuraGeyserSkyZenith.copy(alpha = 0.62f * charge)
                                     ),
                                     center = origin,
                                     radius = maxOf(size.width, size.height) * 0.85f
@@ -257,7 +257,7 @@ fun CrystalGeyserOverlay(
                         style = MaterialTheme.typography.headlineMedium.copy(
                             fontWeight = FontWeight.ExtraBold,
                             shadow = Shadow(
-                                color = GeyserWaterAqua.copy(alpha = 0.72f),
+                                color = GeyserPrismPink.copy(alpha = 0.80f),
                                 offset = Offset.Zero,
                                 blurRadius = 22f
                             )

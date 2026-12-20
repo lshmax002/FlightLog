@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Boom arm + stick + bucket -->
+    <path
+        android:fillColor="#FFFACC15"
+        android:pathData="M11.2,11.6L15.6,5.8c0.4,-0.5 1.2,-0.4 1.5,0.2l2.6,6.4l-1.5,0.6l-2.1,-5.1l-3.4,4.7z" />
+    <path
+        android:fillColor="#FFFACC15"
+        android:pathData="M18.3,12.2l1.6,-0.5l2.1,2.6c0.3,0.4 0.1,1.1 -0.4,1.3l-1.9,0.9c-0.6,0.3 -1.3,0 -1.6,-0.6l-0.6,-1.6z" />
+    <!-- Cab & body -->
+    <path
+        android:fillColor="#FFFACC15"
+        android:pathData="M3.2,13.6c0,-0.8 0.6,-1.4 1.4,-1.4h3.2V8.8c0,-0.7 0.5,-1.2 1.2,-1.2h2.4c0.6,0 1.1,0.4 1.3,0.9l1.2,3.7v2.8H3.2z" />
+    <!-- Tracks -->
+    <path
+        android:fillColor="#FFFACC15"
+        android:pathData="M4.2,15.8h10.2c1.2,0 2.2,1 2.2,2.2s-1,2.2 -2.2,2.2H4.2C3,20.2 2,19.2 2,18s1,-2.2 2.2,-2.2z" />
+</vector>

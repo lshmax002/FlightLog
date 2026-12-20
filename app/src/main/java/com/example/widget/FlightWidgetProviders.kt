@@ -29,6 +29,7 @@ import org.json.JSONObject
 import com.example.domain.DateTimeUtils
 import com.example.model.FlightEntry
 import com.example.model.ThemeMode
+import com.example.model.UserGender
 import com.example.model.WidgetThemeMode
 import android.util.Base64
 import com.example.util.OemCompat
@@ -172,6 +173,7 @@ object FlightWidgetUpdater {
     private const val KEY_LAYOUT_VER = "layout_ver"
     private const val KEY_HIDE = "hide"
     private const val KEY_DARK_OVERRIDE = "dark_override"
+    private const val KEY_IS_FEMALE = "is_female"
     private const val KEY_SNAPSHOT_SEALED_V3 = "snapshot_sealed_v3"
     private const val WIDGET_SNAPSHOT_AAD = "widget:snapshot"
     // Legacy plaintext keys (read once for migration, then scrubbed on save)
@@ -215,7 +217,8 @@ object FlightWidgetUpdater {
         val lastOccurredAtMillis: Long?,
         val sevenDayCounts: IntArray,
         val hideNumbers: Boolean,
-        val darkOverride: Boolean? = null
+        val darkOverride: Boolean? = null,
+        val isFemale: Boolean = false
     ) {
         fun withIncrement(nowMillis: Long): WidgetSnapshot {
             if (hideNumbers) return this
@@ -230,7 +233,8 @@ object FlightWidgetUpdater {
                 lastOccurredAtMillis = nowMillis,
                 sevenDayCounts = nextBars,
                 hideNumbers = false,
-                darkOverride = darkOverride
+                darkOverride = darkOverride,
+                isFemale = isFemale
             )
         }
     }
@@ -615,7 +619,8 @@ object FlightWidgetUpdater {
                 val layoutVer = sp.getInt(KEY_LAYOUT_VER, 0)
                 val hide = sp.getBoolean(KEY_HIDE, false)
                 val darkOverride = decodeDarkOverride(sp.getInt(KEY_DARK_OVERRIDE, -1))
-                return decodeSnapshotJson(plain, layoutVer, hide, darkOverride)?.also { memSnapshot = it }
+                val isFemale = sp.getBoolean(KEY_IS_FEMALE, false)
+                return decodeSnapshotJson(plain, layoutVer, hide, darkOverride, isFemale)?.also { memSnapshot = it }
             }
         }
         return loadLegacyPlaintextSnapshot(sp)?.also { memSnapshot = it }
@@ -638,6 +643,11 @@ object FlightWidgetUpdater {
         return decodeDarkOverride(getSnapshotPrefs(appContext).getInt(KEY_DARK_OVERRIDE, -1))
     }
 
+    private fun getCachedIsFemale(appContext: Context): Boolean {
+        memSnapshot?.let { return it.isFemale }
+        return getSnapshotPrefs(appContext).getBoolean(KEY_IS_FEMALE, false)
+    }
+
     private fun loadLegacyPlaintextSnapshot(sp: SharedPreferences): WidgetSnapshot? {
         if (!sp.getBoolean(KEY_VALID, false)) return null
         val layoutVer = sp.getInt(KEY_LAYOUT_VER, 0)
@@ -645,6 +655,7 @@ object FlightWidgetUpdater {
         val weekStart = sp.getLong(KEY_WEEK_START, 0L)
         val hide = sp.getBoolean(KEY_HIDE, false)
         val darkOverride = decodeDarkOverride(sp.getInt(KEY_DARK_OVERRIDE, -1))
+        val isFemale = sp.getBoolean(KEY_IS_FEMALE, false)
         val bars = IntArray(7)
         if (!hide) {
             val rawBars = sp.getString(KEY_BARS, null)
@@ -665,7 +676,8 @@ object FlightWidgetUpdater {
             lastOccurredAtMillis = if (hide || lastRaw < 0L) null else lastRaw,
             sevenDayCounts = bars,
             hideNumbers = hide,
-            darkOverride = darkOverride
+            darkOverride = darkOverride,
+            isFemale = isFemale
         )
     }
 
@@ -689,7 +701,8 @@ object FlightWidgetUpdater {
         raw: String,
         layoutVer: Int,
         hide: Boolean,
-        darkOverride: Boolean? = null
+        darkOverride: Boolean? = null,
+        isFemale: Boolean = false
     ): WidgetSnapshot? =
         runCatching {
             val json = JSONObject(raw)
@@ -714,7 +727,8 @@ object FlightWidgetUpdater {
                 lastOccurredAtMillis = if (hide || lastRaw < 0L) null else lastRaw,
                 sevenDayCounts = bars,
                 hideNumbers = hide,
-                darkOverride = darkOverride
+                darkOverride = darkOverride,
+                isFemale = isFemale
             )
         }.getOrNull()
 
@@ -728,6 +742,7 @@ object FlightWidgetUpdater {
             .putInt(KEY_LAYOUT_VER, snapshot.layoutVersion)
             .putBoolean(KEY_HIDE, snapshot.hideNumbers)
             .putInt(KEY_DARK_OVERRIDE, encodeDarkOverride(snapshot.darkOverride))
+            .putBoolean(KEY_IS_FEMALE, snapshot.isFemale)
             // Always scrub plaintext snapshot fields from disk.
             .remove(KEY_DAY_KEY)
             .remove(KEY_WEEK_START)
@@ -861,16 +876,18 @@ object FlightWidgetUpdater {
                         isPaused,
                         accumulatedMs
                     )
-                    applyRestingButtonVisuals(appContext, partial, size, timerRunning, isPaused, snapshot.darkOverride)
+                    val effectiveDark = WidgetThemeHelper.effectiveDark(appContext, snapshot.darkOverride, snapshot.isFemale)
+                    applyRestingButtonVisuals(appContext, partial, size, timerRunning, isPaused, effectiveDark, snapshot.isFemale)
                     WidgetThemeHelper.applyWidgetTheme(
                         views = partial,
                         size = size,
-                        isDarkOverride = snapshot.darkOverride,
+                        isDarkOverride = effectiveDark,
                         timerRunning = timerRunning,
                         isPaused = isPaused,
                         barViewIds = barViewIds,
                         barValIds = barValIds,
-                        barDayIds = barDayIds
+                        barDayIds = barDayIds,
+                        isFemale = snapshot.isFemale
                     )
                     if (!settleJobs.containsKey(id)) {
                         partial.setViewVisibility(R.id.widget_blocked_overlay, View.GONE)
@@ -1053,7 +1070,8 @@ object FlightWidgetUpdater {
                     }
                 } else {
                     // Cold / midnight-rollover / post-upgrade path
-                    val darkOverride = getCachedDarkOverride(appContext)
+                    val isFemaleCached = getCachedIsFemale(appContext)
+                    val darkOverride = WidgetThemeHelper.effectiveDark(appContext, getCachedDarkOverride(appContext), isFemaleCached)
                     if (isFreshLayout) {
                         val launchViews = RemoteViews(appContext.packageName, size.layoutRes).apply {
                             applyLaunchVisuals(this, size, darkOverride)
@@ -1061,7 +1079,7 @@ object FlightWidgetUpdater {
                         runCatching { manager.partiallyUpdateAppWidget(appWidgetId, launchViews) }
                         settleJob = scheduleSettle(appContext, manager, size, appWidgetId)
                     } else {
-                        pushButtonState(appContext, manager, size, appWidgetId, active = true, isDarkOverride = darkOverride)
+                        pushButtonState(appContext, manager, size, appWidgetId, active = true, isDarkOverride = darkOverride, isFemale = isFemaleCached)
                     }
 
                     writeMutex.withLock {
@@ -1166,9 +1184,10 @@ object FlightWidgetUpdater {
                 val timerRunning = timerStartElapsed != null
                 val isPaused = isTimerPaused(appContext)
                 val accumulatedMs = getTimerAccumulatedElapsed(appContext)
-                val darkOverride = getCachedDarkOverride(appContext)
+                val isFemaleCached = getCachedIsFemale(appContext)
+                val darkOverride = WidgetThemeHelper.effectiveDark(appContext, getCachedDarkOverride(appContext), isFemaleCached)
                 val settle = RemoteViews(appContext.packageName, size.layoutRes).apply {
-                    applyRestingButtonVisuals(appContext, this, size, timerRunning, isPaused, darkOverride)
+                    applyRestingButtonVisuals(appContext, this, size, timerRunning, isPaused, darkOverride, isFemaleCached)
                     bindTimerGauge(this, size, timerRunning, isPaused, timerStartElapsed, accumulatedMs)
                     setViewVisibility(R.id.widget_fx_anim, View.GONE)
                     setViewVisibility(R.id.widget_blocked_overlay, View.GONE)
@@ -1186,6 +1205,7 @@ object FlightWidgetUpdater {
     private suspend fun computeSnapshotFromDb(appContext: Context, nowMillis: Long): WidgetSnapshot {
         val prefs = getPrefsRepo(appContext).getOnce()
         val darkOverride = WidgetThemeHelper.resolveDarkOverride(prefs.widgetThemeMode, prefs.themeMode)
+        val isFemale = prefs.gender == UserGender.FEMALE
         val dayKey = DateTimeUtils.dayKey(nowMillis)
         val weekStart = DateTimeUtils.startOfWeekMonday(nowMillis, 0)
         if (prefs.widgetHideNumbers) {
@@ -1198,11 +1218,12 @@ object FlightWidgetUpdater {
                 lastOccurredAtMillis = null,
                 sevenDayCounts = IntArray(7),
                 hideNumbers = true,
-                darkOverride = darkOverride
+                darkOverride = darkOverride,
+                isFemale = isFemale
             )
         }
         val entries = getEntryRepo(appContext).getAllOnce()
-        return buildSnapshotFromEntries(entries, nowMillis, dayKey, weekStart, darkOverride)
+        return buildSnapshotFromEntries(entries, nowMillis, dayKey, weekStart, darkOverride, isFemale)
     }
 
     private fun buildSnapshotFromEntries(
@@ -1210,7 +1231,8 @@ object FlightWidgetUpdater {
         nowMillis: Long,
         dayKey: String,
         weekStart: Long,
-        darkOverride: Boolean? = null
+        darkOverride: Boolean? = null,
+        isFemale: Boolean = false
     ): WidgetSnapshot {
         val todayStart = DateTimeUtils.startOfDay(nowMillis)
         val firstBarStart = DateTimeUtils.addDays(todayStart, -6)
@@ -1249,7 +1271,8 @@ object FlightWidgetUpdater {
             lastOccurredAtMillis = lastMillis,
             sevenDayCounts = barCounts,
             hideNumbers = false,
-            darkOverride = darkOverride
+            darkOverride = darkOverride,
+            isFemale = isFemale
         )
     }
 
@@ -1423,13 +1446,14 @@ object FlightWidgetUpdater {
         accumulatedMs: Long
     ) {
         val manager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull() ?: return
-        val darkOverride = getCachedDarkOverride(appContext)
+        val isFemaleCached = getCachedIsFemale(appContext)
+        val darkOverride = WidgetThemeHelper.effectiveDark(appContext, getCachedDarkOverride(appContext), isFemaleCached)
         for (size in WidgetSize.entries) {
             val ids = getWidgetIds(appContext, manager, size, forceRefresh = false)
             if (ids.isEmpty()) continue
             val partial = RemoteViews(appContext.packageName, size.layoutRes)
             bindTimerGauge(partial, size, timerRunning, isPaused, timerStartElapsed, accumulatedMs)
-            applyRestingButtonVisuals(appContext, partial, size, timerRunning, isPaused, darkOverride)
+            applyRestingButtonVisuals(appContext, partial, size, timerRunning, isPaused, darkOverride, isFemaleCached)
             for (id in ids) {
                 runCatching { manager.partiallyUpdateAppWidget(id, partial) }
             }
@@ -1523,9 +1547,10 @@ object FlightWidgetUpdater {
         // Normal content is hidden behind the stopwatch panel while a timer is active
         if (cachedTimerRunning) return
         val manager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull() ?: return
+        val isFemaleCached = getCachedIsFemale(appContext)
         val streakValue = formatStreakValue(appContext, lastMillis, nowMillis, hideNumbers = false)
         val quietInline = appContext.getString(R.string.widget_quiet_inline_fmt, streakValue)
-        val elapsedLabel = formatElapsedLabel(appContext, lastMillis, nowMillis, hideNumbers = false)
+        val elapsedLabel = formatElapsedLabel(appContext, lastMillis, nowMillis, hideNumbers = false, isFemale = isFemaleCached)
         for (size in WidgetSize.entries) {
             val ids = getWidgetIds(appContext, manager, size, forceRefresh = false)
             if (ids.isEmpty()) continue
@@ -1556,7 +1581,8 @@ object FlightWidgetUpdater {
         size: WidgetSize,
         hideNumbers: Boolean = false,
         widgetThemeMode: WidgetThemeMode = WidgetThemeMode.FOLLOW_SYSTEM,
-        appThemeMode: ThemeMode = ThemeMode.SYSTEM
+        appThemeMode: ThemeMode = ThemeMode.SYSTEM,
+        gender: UserGender = UserGender.MALE
     ): PinRequestResult {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return PinRequestResult.UNSUPPORTED
         val appContext = context.applicationContext
@@ -1565,11 +1591,27 @@ object FlightWidgetUpdater {
         if (!supported) return PinRequestResult.UNSUPPORTED
 
         val now = System.currentTimeMillis()
-        val darkOverride = WidgetThemeHelper.resolveDarkOverride(widgetThemeMode, appThemeMode)
+        val isFemale = gender == UserGender.FEMALE
+        val darkOverride = WidgetThemeHelper.effectiveDark(
+            appContext,
+            WidgetThemeHelper.resolveDarkOverride(widgetThemeMode, appThemeMode),
+            isFemale
+        )
         val cached = synchronized(snapshotLock) { loadSnapshotLocked(appContext) }
         val effectiveHide = hideNumbers || (cached?.hideNumbers == true)
         val previewSnapshot = if (cached != null && !effectiveHide) {
-            cached
+            WidgetSnapshot(
+                layoutVersion = cached.layoutVersion,
+                dayKey = cached.dayKey,
+                weekStartMillis = cached.weekStartMillis,
+                todayCount = cached.todayCount,
+                weekCount = cached.weekCount,
+                lastOccurredAtMillis = cached.lastOccurredAtMillis,
+                sevenDayCounts = cached.sevenDayCounts,
+                hideNumbers = false,
+                darkOverride = darkOverride,
+                isFemale = isFemale
+            )
         } else {
             WidgetSnapshot(
                 layoutVersion = LAYOUT_VERSION,
@@ -1580,7 +1622,8 @@ object FlightWidgetUpdater {
                 lastOccurredAtMillis = null,
                 sevenDayCounts = IntArray(7),
                 hideNumbers = effectiveHide,
-                darkOverride = darkOverride
+                darkOverride = darkOverride,
+                isFemale = isFemale
             )
         }
 
@@ -1589,7 +1632,7 @@ object FlightWidgetUpdater {
         val isPaused = if (timerRunning) isTimerPaused(appContext) else false
         val previewViews = RemoteViews(appContext.packageName, size.layoutRes).apply {
             bindDataViews(appContext, this, size, previewSnapshot, now, timerRunning, timerStartElapsed, isPaused)
-            applyRestingButtonVisuals(appContext, this, size, timerRunning, isPaused, darkOverride)
+            applyRestingButtonVisuals(appContext, this, size, timerRunning, isPaused, darkOverride, isFemale)
             WidgetThemeHelper.applyWidgetTheme(
                 views = this,
                 size = size,
@@ -1598,7 +1641,8 @@ object FlightWidgetUpdater {
                 isPaused = isPaused,
                 barViewIds = barViewIds,
                 barValIds = barValIds,
-                barDayIds = barDayIds
+                barDayIds = barDayIds,
+                isFemale = isFemale
             )
             setViewVisibility(R.id.widget_fx_anim, View.GONE)
             setViewVisibility(R.id.widget_blocked_overlay, View.GONE)
@@ -1645,7 +1689,12 @@ object FlightWidgetUpdater {
     private fun activeButtonBg(@Suppress("UNUSED_PARAMETER") size: WidgetSize): Int =
         R.drawable.widget_btn_circle_active
 
-    private fun restingButtonLabel(context: Context, size: WidgetSize, timerRunning: Boolean): String {
+    private fun restingButtonLabel(
+        context: Context,
+        size: WidgetSize,
+        timerRunning: Boolean,
+        isFemale: Boolean = false
+    ): String {
         if (timerRunning) {
             return when (size) {
                 WidgetSize.W2X1, WidgetSize.W4X1 -> context.getString(R.string.widget_timer_running_circle_short)
@@ -1654,9 +1703,9 @@ object FlightWidgetUpdater {
         }
         return when (size) {
             WidgetSize.W2X1 -> "+1"
-            WidgetSize.W4X1 -> context.getString(R.string.widget_launch_circle)
-            WidgetSize.W4X2 -> context.getString(R.string.widget_launch_short)
-            WidgetSize.W2X2 -> context.getString(R.string.widget_tap_plus_one)
+            WidgetSize.W4X1 -> context.getString(if (isFemale) R.string.widget_dig_circle else R.string.widget_launch_circle)
+            WidgetSize.W4X2 -> context.getString(if (isFemale) R.string.widget_dig_short else R.string.widget_launch_short)
+            WidgetSize.W2X2 -> context.getString(if (isFemale) R.string.widget_tap_dig_plus_one else R.string.widget_tap_plus_one)
         }
     }
 
@@ -1666,7 +1715,8 @@ object FlightWidgetUpdater {
         size: WidgetSize,
         timerRunning: Boolean,
         isPaused: Boolean = isTimerPaused(context),
-        isDarkOverride: Boolean? = null
+        isDarkOverride: Boolean? = null,
+        isFemale: Boolean = false
     ) {
         if (timerRunning) {
             if (size == WidgetSize.W2X1) {
@@ -1726,17 +1776,20 @@ object FlightWidgetUpdater {
             views.setInt(
                 R.id.widget_btn_plus_one,
                 "setBackgroundResource",
-                WidgetThemeHelper.launchButtonBgRes(isDarkOverride)
+                WidgetThemeHelper.launchButtonBgRes(isDarkOverride, isFemale)
             )
-            views.setImageViewResource(R.id.widget_btn_icon, R.drawable.ic_widget_plane)
+            views.setImageViewResource(
+                R.id.widget_btn_icon,
+                if (isFemale) R.drawable.ic_widget_excavator else R.drawable.ic_widget_plane
+            )
             views.setViewVisibility(R.id.widget_btn_icon, View.VISIBLE)
-            views.setTextViewText(R.id.widget_btn_text, restingButtonLabel(context, size, false))
+            views.setTextViewText(R.id.widget_btn_text, restingButtonLabel(context, size, false, isFemale))
             views.setTextColor(
                 R.id.widget_btn_text,
-                WidgetThemeHelper.launchTextColor(context, size == WidgetSize.W2X2, isDarkOverride)
+                WidgetThemeHelper.launchTextColor(context, size == WidgetSize.W2X2, isDarkOverride, isFemale)
             )
         }
-        WidgetThemeHelper.applyButtonIconTint(views, timerRunning, isPaused, isDarkOverride)
+        WidgetThemeHelper.applyButtonIconTint(views, timerRunning, isPaused, isDarkOverride, isFemale)
     }
 
     private fun applyLaunchVisuals(
@@ -1761,7 +1814,8 @@ object FlightWidgetUpdater {
         size: WidgetSize,
         appWidgetId: Int,
         active: Boolean,
-        isDarkOverride: Boolean? = null
+        isDarkOverride: Boolean? = null,
+        isFemale: Boolean = false
     ) {
         val partial = RemoteViews(context.packageName, size.layoutRes).apply {
             setInt(
@@ -1770,7 +1824,7 @@ object FlightWidgetUpdater {
                 if (active) {
                     WidgetThemeHelper.activeButtonBgRes(isDarkOverride)
                 } else {
-                    WidgetThemeHelper.launchButtonBgRes(isDarkOverride)
+                    WidgetThemeHelper.launchButtonBgRes(isDarkOverride, isFemale)
                 }
             )
             setViewVisibility(R.id.widget_btn_icon, if (active) View.INVISIBLE else View.VISIBLE)
@@ -1842,7 +1896,7 @@ object FlightWidgetUpdater {
         val quietInline = context.getString(R.string.widget_quiet_inline_fmt, streakText)
 
         views.setTextViewText(R.id.widget_today_count, todayText)
-        views.setTextViewText(R.id.widget_btn_text, restingButtonLabel(context, size, timerRunning))
+        views.setTextViewText(R.id.widget_btn_text, restingButtonLabel(context, size, timerRunning, snapshot.isFemale))
         bindTimerGauge(views, size, timerRunning, isPaused, timerStartElapsed, accumulatedMs)
 
         when (size) {
@@ -1858,7 +1912,9 @@ object FlightWidgetUpdater {
                 views.setTextViewText(R.id.widget_week_badge, badge)
                 val footer = when {
                     hideNumbers -> context.getString(R.string.widget_privacy_masked)
-                    lastMillis == null -> context.getString(R.string.counter_no_record_yet)
+                    lastMillis == null -> context.getString(
+                        if (snapshot.isFemale) R.string.counter_no_record_yet_female else R.string.counter_no_record_yet
+                    )
                     else -> quietInline
                 }
                 views.setTextViewText(R.id.widget_footer_text, footer)
@@ -1866,7 +1922,7 @@ object FlightWidgetUpdater {
             WidgetSize.W4X2 -> {
                 views.setTextViewText(R.id.widget_week_count, weekText)
                 views.setTextViewText(R.id.widget_streak_text, streakText)
-                views.setTextViewText(R.id.widget_last_elapsed, formatElapsedLabel(context, lastMillis, nowMillis, hideNumbers))
+                views.setTextViewText(R.id.widget_last_elapsed, formatElapsedLabel(context, lastMillis, nowMillis, hideNumbers, snapshot.isFemale))
                 bindSevenDayBars(views, snapshot.sevenDayCounts, nowMillis, hideNumbers)
             }
         }
@@ -1942,10 +1998,15 @@ object FlightWidgetUpdater {
         context: Context,
         lastMillis: Long?,
         nowMillis: Long,
-        hideNumbers: Boolean
+        hideNumbers: Boolean,
+        isFemale: Boolean = false
     ): String {
         if (hideNumbers) return context.getString(R.string.widget_privacy_masked)
-        if (lastMillis == null) return context.getString(R.string.counter_no_record_yet)
+        if (lastMillis == null) {
+            return context.getString(
+                if (isFemale) R.string.counter_no_record_yet_female else R.string.counter_no_record_yet
+            )
+        }
         val formatted = formatSilentTime(
             elapsedMs = (nowMillis - lastMillis).coerceAtLeast(0L),
             secUnit = context.getString(R.string.widget_unit_sec),
@@ -1968,16 +2029,18 @@ object FlightWidgetUpdater {
     ): RemoteViews {
         val views = RemoteViews(context.packageName, size.layoutRes)
         bindDataViews(context, views, size, snapshot, nowMillis, timerRunning, timerStartElapsed, isPaused, accumulatedMs)
-        applyRestingButtonVisuals(context, views, size, timerRunning, isPaused, snapshot.darkOverride)
+        val effectiveDark = WidgetThemeHelper.effectiveDark(context, snapshot.darkOverride, snapshot.isFemale)
+        applyRestingButtonVisuals(context, views, size, timerRunning, isPaused, effectiveDark, snapshot.isFemale)
         WidgetThemeHelper.applyWidgetTheme(
             views = views,
             size = size,
-            isDarkOverride = snapshot.darkOverride,
+            isDarkOverride = effectiveDark,
             timerRunning = timerRunning,
             isPaused = isPaused,
             barViewIds = barViewIds,
             barValIds = barValIds,
-            barDayIds = barDayIds
+            barDayIds = barDayIds,
+            isFemale = snapshot.isFemale
         )
         views.setViewVisibility(R.id.widget_fx_anim, View.GONE)
         views.setViewVisibility(R.id.widget_blocked_overlay, View.GONE)

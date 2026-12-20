@@ -233,8 +233,26 @@ fun WelcomeOnboardingScreen(
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
-            alpha = if (extended.isDark) 0.26f else 0.38f
+            alpha = when {
+                isFemale && extended.isDark -> 0.14f
+                isFemale -> 0.18f
+                extended.isDark -> 0.26f
+                else -> 0.38f
+            }
         )
+        if (isFemale) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to primary.copy(alpha = if (extended.isDark) 0.22f else 0.16f),
+                            0.45f to extended.glowSecondary.copy(alpha = if (extended.isDark) 0.14f else 0.10f),
+                            1.0f to bg.copy(alpha = if (extended.isDark) 0.85f else 0.78f)
+                        )
+                    )
+            )
+        }
         Box(modifier = Modifier.fillMaxSize().background(scrimBrush))
 
         Column(
@@ -510,7 +528,10 @@ fun WelcomeOnboardingScreen(
                                 },
                                 placeholder = {
                                     Text(
-                                        text = stringResource(R.string.onboarding_nickname_hint),
+                                        text = stringResource(
+                                            if (isFemale) R.string.onboarding_nickname_hint_female
+                                            else R.string.onboarding_nickname_hint
+                                        ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 },

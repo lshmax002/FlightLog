@@ -85,8 +85,10 @@ data class FlightLogExtendedColors(
     val hairlineBorder: Color,
     val mutedText: Color,
     val glowPrimary: Color,
+    val glowSecondary: Color,
     val heatmapLevels: List<Color>,
-    val isDark: Boolean
+    val isDark: Boolean,
+    val isFemale: Boolean = false
 )
 
 private val FemaleDarkColorScheme = darkColorScheme(
@@ -94,10 +96,10 @@ private val FemaleDarkColorScheme = darkColorScheme(
     onPrimary = SakuraPinkOnPrimary,
     primaryContainer = SakuraPinkDeep,
     onPrimaryContainer = SakuraPinkBright,
-    secondary = BlossomPeachDark,
-    onSecondary = Color(0xFF3A0419),
-    secondaryContainer = BlossomPeachDeep,
-    onSecondaryContainer = Color(0xFFFFD6E6),
+    secondary = CalmEmerald,
+    onSecondary = Color(0xFF022C22),
+    secondaryContainer = CalmEmeraldDeep,
+    onSecondaryContainer = Color(0xFFA7F3D0),
     tertiary = ExcavatorYellow,
     onTertiary = Color(0xFF2B1800),
     tertiaryContainer = InstrumentAmberDeep,
@@ -126,10 +128,10 @@ private val FemaleLightColorScheme = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = SakuraPinkContainerLight,
     onPrimaryContainer = SakuraPinkOnContainerLight,
-    secondary = BlossomPeachLight,
+    secondary = CalmEmeraldLight,
     onSecondary = Color.White,
-    secondaryContainer = BlossomPeachContainerLight,
-    onSecondaryContainer = Color(0xFF881337),
+    secondaryContainer = CalmEmeraldContainerLight,
+    onSecondaryContainer = Color(0xFF065F46),
     tertiary = InstrumentAmberLight,
     onTertiary = Color.White,
     tertiaryContainer = InstrumentAmberContainerLight,
@@ -157,6 +159,7 @@ private val DarkExtendedColors = FlightLogExtendedColors(
     hairlineBorder = MidnightBorder,
     mutedText = InkMutedDark,
     glowPrimary = AviationBlueDark.copy(alpha = 0.24f),
+    glowSecondary = CalmEmerald,
     heatmapLevels = listOf(HeatmapDark0, HeatmapDark1, HeatmapDark2, HeatmapDark3, HeatmapDark4),
     isDark = true
 )
@@ -165,6 +168,7 @@ private val LightExtendedColors = FlightLogExtendedColors(
     hairlineBorder = MistBorder,
     mutedText = InkMutedLight,
     glowPrimary = AviationBlueLight.copy(alpha = 0.16f),
+    glowSecondary = CalmEmeraldLight,
     heatmapLevels = listOf(HeatmapLight0, HeatmapLight1, HeatmapLight2, HeatmapLight3, HeatmapLight4),
     isDark = false
 )
@@ -173,16 +177,20 @@ private val FemaleDarkExtendedColors = FlightLogExtendedColors(
     hairlineBorder = MidnightRoseBorder,
     mutedText = InkMutedDarkPink,
     glowPrimary = SakuraPinkDark.copy(alpha = 0.26f),
+    glowSecondary = BlossomPeachDark,
     heatmapLevels = listOf(HeatmapPinkDark0, HeatmapPinkDark1, HeatmapPinkDark2, HeatmapPinkDark3, HeatmapPinkDark4),
-    isDark = true
+    isDark = true,
+    isFemale = true
 )
 
 private val FemaleLightExtendedColors = FlightLogExtendedColors(
     hairlineBorder = SakuraMistBorder,
     mutedText = InkMutedLightPink,
     glowPrimary = SakuraPinkLight.copy(alpha = 0.18f),
+    glowSecondary = BlossomPeachLight,
     heatmapLevels = listOf(HeatmapPinkLight0, HeatmapPinkLight1, HeatmapPinkLight2, HeatmapPinkLight3, HeatmapPinkLight4),
-    isDark = false
+    isDark = false,
+    isFemale = true
 )
 
 val LocalFlightLogColors = staticCompositionLocalOf { DarkExtendedColors }

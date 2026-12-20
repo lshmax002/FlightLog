@@ -99,7 +99,7 @@ fun FlyingPaperPlaneIllustration(
 ) {
     val isDark = LocalFlightLogColors.current.isDark
     val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
+    val secondary = LocalFlightLogColors.current.glowSecondary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
 

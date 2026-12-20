@@ -6,13 +6,25 @@ import com.example.R
 import com.example.domain.FlightStatsCalculator
 import com.example.model.FlightEntry
 
+import com.example.model.UserGender
+
 @Immutable
 data class FlightBadgeTier(
     val level: Int,
     val minFlights: Int,
     @StringRes val titleRes: Int,
-    @StringRes val subtitleRes: Int
-)
+    @StringRes val subtitleRes: Int,
+    @StringRes val femaleTitleRes: Int = titleRes,
+    @StringRes val femaleSubtitleRes: Int = subtitleRes
+) {
+    @StringRes
+    fun titleResFor(gender: UserGender): Int =
+        if (gender == UserGender.FEMALE) femaleTitleRes else titleRes
+
+    @StringRes
+    fun subtitleResFor(gender: UserGender): Int =
+        if (gender == UserGender.FEMALE) femaleSubtitleRes else subtitleRes
+}
 
 @Immutable
 data class FlightBadgeSummary(
@@ -31,37 +43,49 @@ val FLIGHT_BADGE_TIERS: List<FlightBadgeTier> = listOf(
         level = 0,
         minFlights = 0,
         titleRes = R.string.star_badge_rank_0_title,
-        subtitleRes = R.string.star_badge_rank_0_sub
+        subtitleRes = R.string.star_badge_rank_0_sub,
+        femaleTitleRes = R.string.star_badge_rank_0_title_female,
+        femaleSubtitleRes = R.string.star_badge_rank_0_sub_female
     ),
     FlightBadgeTier(
         level = 1,
         minFlights = 1,
         titleRes = R.string.star_badge_rank_1_title,
-        subtitleRes = R.string.star_badge_rank_1_sub
+        subtitleRes = R.string.star_badge_rank_1_sub,
+        femaleTitleRes = R.string.star_badge_rank_1_title_female,
+        femaleSubtitleRes = R.string.star_badge_rank_1_sub_female
     ),
     FlightBadgeTier(
         level = 2,
         minFlights = 10,
         titleRes = R.string.star_badge_rank_2_title,
-        subtitleRes = R.string.star_badge_rank_2_sub
+        subtitleRes = R.string.star_badge_rank_2_sub,
+        femaleTitleRes = R.string.star_badge_rank_2_title_female,
+        femaleSubtitleRes = R.string.star_badge_rank_2_sub_female
     ),
     FlightBadgeTier(
         level = 3,
         minFlights = 30,
         titleRes = R.string.star_badge_rank_3_title,
-        subtitleRes = R.string.star_badge_rank_3_sub
+        subtitleRes = R.string.star_badge_rank_3_sub,
+        femaleTitleRes = R.string.star_badge_rank_3_title_female,
+        femaleSubtitleRes = R.string.star_badge_rank_3_sub_female
     ),
     FlightBadgeTier(
         level = 4,
         minFlights = 75,
         titleRes = R.string.star_badge_rank_4_title,
-        subtitleRes = R.string.star_badge_rank_4_sub
+        subtitleRes = R.string.star_badge_rank_4_sub,
+        femaleTitleRes = R.string.star_badge_rank_4_title_female,
+        femaleSubtitleRes = R.string.star_badge_rank_4_sub_female
     ),
     FlightBadgeTier(
         level = 5,
         minFlights = 150,
         titleRes = R.string.star_badge_rank_5_title,
-        subtitleRes = R.string.star_badge_rank_5_sub
+        subtitleRes = R.string.star_badge_rank_5_sub,
+        femaleTitleRes = R.string.star_badge_rank_5_title_female,
+        femaleSubtitleRes = R.string.star_badge_rank_5_sub_female
     )
 )
 

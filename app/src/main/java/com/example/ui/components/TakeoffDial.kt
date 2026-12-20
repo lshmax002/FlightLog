@@ -275,13 +275,15 @@ fun OrbitalTakeoffDial(
 
     val extended = LocalFlightLogColors.current
     val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
+    val secondary = extended.glowSecondary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
     val surface = MaterialTheme.colorScheme.surface
     val borderColor = extended.hairlineBorder
     val onBackground = MaterialTheme.colorScheme.onBackground
-    val bright = if (extended.isDark) Color(0xFFF0F9FF) else Color.White
+    val bright = if (extended.isDark) {
+        if (isFemale) Color(0xFFFFF0F7) else Color(0xFFF0F9FF)
+    } else Color.White
     val goalZone = resolveWeeklyGoalZone(weekCount = weekCount, weeklyGoal = weeklyGoal)
     val goalTargetColor = weeklyGoalProgressColor(weekCount = weekCount, weeklyGoal = weeklyGoal)
     val goalColorState = animateColorAsState(
@@ -328,8 +330,8 @@ fun OrbitalTakeoffDial(
                     val chargeGlowBrush = Brush.radialGradient(
                         colors = if (isFemale) {
                             listOf(
-                                GeyserWaterAqua.copy(alpha = 0.60f),
-                                GeyserPrismPink.copy(alpha = 0.42f),
+                                GeyserPrismPink.copy(alpha = 0.62f),
+                                GeyserWaterAqua.copy(alpha = 0.34f),
                                 Color.Transparent
                             )
                         } else {
@@ -404,7 +406,7 @@ fun OrbitalTakeoffDial(
                             } else 1f
                             val baseColor = if (isFemale) {
                                 when {
-                                    i % 3 == 0 -> GeyserWaterAqua
+                                    i % 3 == 0 -> Color(0xFFFFF0F7)
                                     star.isEmerald -> secondary
                                     else -> primary
                                 }

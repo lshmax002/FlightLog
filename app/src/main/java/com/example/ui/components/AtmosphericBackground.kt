@@ -5,9 +5,11 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +28,22 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.example.ui.theme.LocalFlightLogColors
+import com.example.ui.theme.SakuraCloudMid
+import com.example.ui.theme.SakuraCloudShadow
+import com.example.ui.theme.SakuraDaySkyBottom
+import com.example.ui.theme.SakuraDaySkyMid
+import com.example.ui.theme.SakuraDaySkyTop
+import com.example.ui.theme.SakuraNebulaBlush
+import com.example.ui.theme.SakuraNebulaPrimary
+import com.example.ui.theme.SakuraNebulaRose
+import com.example.ui.theme.SakuraNightSkyBottom
+import com.example.ui.theme.SakuraNightSkyMid
+import com.example.ui.theme.SakuraNightSkyTop
+import com.example.ui.theme.SakuraStarBlush
+import com.example.ui.theme.SakuraStarPearl
+import com.example.ui.theme.SakuraStarRose
+import com.example.ui.theme.SakuraSunOuter
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
@@ -119,6 +137,7 @@ private val CloudMid = Color(0xFFF1F5F9)
 private val CloudShadow = Color(0xFFE2E8F0)
 
 private val StarPalette = arrayOf(StarWhite, StarWhite, StarIce, StarIce, StarCyan, StarChampagne)
+private val FemaleStarPalette = arrayOf(StarWhite, SakuraStarPearl, SakuraStarBlush, SakuraStarBlush, SakuraStarRose, StarChampagne)
 
 /**
  * Generates a starry sky with a random star count and random coordinates in real pixel space,
@@ -129,7 +148,8 @@ private fun generateNonOverlappingStars(
     widthPx: Float,
     heightPx: Float,
     density: Float,
-    seed: Long
+    seed: Long,
+    isFemale: Boolean = false
 ): List<PlacedSkyStar> {
     if (widthPx <= 16f || heightPx <= 16f || density <= 0f) return emptyList()
     val random = Random(seed)
@@ -226,7 +246,7 @@ private fun generateNonOverlappingStars(
                 twinkleSpeed = speed,
                 twinklePhase = random.nextFloat() * (2f * PI.toFloat()),
                 twinkleDepth = depth,
-                color = StarPalette[random.nextInt(StarPalette.size)],
+                color = (if (isFemale) FemaleStarPalette else StarPalette)[random.nextInt(StarPalette.size)],
                 isDiamond = isDiamond,
                 hasHalo = hasHalo
             )
@@ -293,6 +313,14 @@ private val SkyMeteorSeeds: List<SkyMeteorSeed> = listOf(
     )
 )
 
+private val FemaleSkyMeteorSeeds: List<SkyMeteorSeed> = listOf(
+    SkyMeteorSeed(0.08f, 0.04f, 0.64f, 0.32f, 8.8f, 1.2f, 1.20f, 0.36f, SakuraStarBlush),
+    SkyMeteorSeed(0.42f, 0.02f, 0.52f, 0.28f, 12.4f, 5.1f, 1.10f, 0.30f, SakuraStarPearl),
+    SkyMeteorSeed(0.18f, 0.28f, 0.60f, 0.30f, 15.6f, 9.8f, 1.35f, 0.32f, SakuraStarRose),
+    SkyMeteorSeed(0.62f, 0.12f, 0.55f, 0.27f, 18.2f, 14.3f, 1.15f, 0.28f, StarChampagne),
+    SkyMeteorSeed(0.02f, 0.14f, 0.68f, 0.34f, 22.0f, 4.6f, 1.40f, 0.38f, SakuraStarBlush)
+)
+
 private val SkyCloudSeeds: List<SkyCloudSeed> = listOf(
     // Far slow translucent clouds
     SkyCloudSeed(0.12f, 0.16f, 0.52f, 52f, 0.0052f, 0.52f, 0.28f, 4),
@@ -338,7 +366,8 @@ private fun hasActiveSkyMeteor(elapsedSec: Float): Boolean {
 @Composable
 fun AtmosphericSkyBackground(
     isDark: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isFemale: Boolean = LocalFlightLogColors.current.isFemale
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var elapsedSeconds by remember { mutableFloatStateOf(0f) }
@@ -386,178 +415,208 @@ fun AtmosphericSkyBackground(
         }
     }
 
-    Box(
-        modifier = modifier.drawWithCache {
-            val w = size.width
-            val h = size.height
-            if (w <= 16f || h <= 16f) {
-                return@drawWithCache onDrawBehind {}
-            }
-            val minDim = minOf(w, h)
-            val diag = sqrt(w * w + h * h)
-            val reusablePath = Path()
-            val placedStars = generateNonOverlappingStars(
-                widthPx = w,
-                heightPx = h,
-                density = density,
-                seed = starFieldSeed
-            )
+    Box(modifier = modifier) {
+        key(isFemale) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height
+                        if (w <= 16f || h <= 16f) {
+                            return@drawWithCache onDrawBehind {}
+                        }
+                        val minDim = minOf(w, h)
+                        val diag = sqrt(w * w + h * h)
+                        val reusablePath = Path()
+                        val placedStars = generateNonOverlappingStars(
+                            widthPx = w,
+                            heightPx = h,
+                            density = density,
+                            seed = starFieldSeed,
+                            isFemale = isFemale
+                        )
 
-            // Night sky cached brushes
-            val nightSkyBrush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.00f to NightSkyTop,
-                    0.34f to NightSkyUpper,
-                    0.70f to NightSkyMid,
-                    1.00f to NightSkyBottom
-                ),
-                startY = 0f,
-                endY = h
-            )
-            val nebula1Center = Offset(w * 0.22f, h * 0.24f)
-            val nebula1Radius = diag * 0.42f
-            val nebula1Brush = Brush.radialGradient(
-                colors = listOf(NightNebulaIndigo.copy(alpha = 0.055f), Color.Transparent),
-                center = nebula1Center,
-                radius = nebula1Radius
-            )
-            val nebula2Center = Offset(w * 0.80f, h * 0.56f)
-            val nebula2Radius = diag * 0.46f
-            val nebula2Brush = Brush.radialGradient(
-                colors = listOf(NightNebulaBlue.copy(alpha = 0.05f), Color.Transparent),
-                center = nebula2Center,
-                radius = nebula2Radius
-            )
-            val nebula3Center = Offset(w * 0.45f, h * 0.86f)
-            val nebula3Radius = diag * 0.38f
-            val nebula3Brush = Brush.radialGradient(
-                colors = listOf(NightNebulaCyan.copy(alpha = 0.04f), Color.Transparent),
-                center = nebula3Center,
-                radius = nebula3Radius
-            )
+                        // Night sky cached brushes
+                        val skyTop = if (isFemale) SakuraNightSkyTop else NightSkyTop
+                        val skyUpper = if (isFemale) SakuraNightSkyMid else NightSkyUpper
+                        val skyMid = if (isFemale) SakuraNightSkyBottom else NightSkyMid
+                        val skyBottom = if (isFemale) SakuraNightSkyTop else NightSkyBottom
+                        val neb1 = if (isFemale) SakuraNebulaPrimary else NightNebulaIndigo
+                        val neb2 = if (isFemale) SakuraNebulaBlush else NightNebulaBlue
+                        val neb3 = if (isFemale) SakuraNebulaRose else NightNebulaCyan
 
-            // Day sky cached brushes
-            val daySkyBrush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.00f to DaySkyTop,
-                    0.30f to DaySkyUpper,
-                    0.66f to DaySkyMid,
-                    1.00f to DaySkyBottom
-                ),
-                startY = 0f,
-                endY = h
-            )
-            val sunCenter = Offset(w * 0.84f, h * 0.11f)
-            val sunCoronaOuterR = minDim * 0.62f
-            val sunCoronaMidR = minDim * 0.30f
-            val sunDiscR = minDim * 0.105f
-            val sunCoronaOuterBrush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.00f to SunInner.copy(alpha = 0.24f),
-                    0.36f to SunOuter.copy(alpha = 0.14f),
-                    0.72f to SunOuter.copy(alpha = 0.04f),
-                    1.00f to Color.Transparent
-                ),
-                center = sunCenter,
-                radius = sunCoronaOuterR
-            )
-            val sunCoronaMidBrush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.00f to SunCore.copy(alpha = 0.56f),
-                    0.42f to SunInner.copy(alpha = 0.26f),
-                    0.78f to SunMid.copy(alpha = 0.08f),
-                    1.00f to Color.Transparent
-                ),
-                center = sunCenter,
-                radius = sunCoronaMidR
-            )
-            val sunDiscBrush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.00f to SunCore,
-                    0.68f to SunInner.copy(alpha = 0.55f),
-                    1.00f to SunMid.copy(alpha = 0.18f)
-                ),
-                center = sunCenter,
-                radius = sunDiscR
-            )
-            val sunbeamGradientBrush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.00f to SunInner.copy(alpha = 0.34f),
-                    0.26f to SunOuter.copy(alpha = 0.18f),
-                    0.66f to SunOuter.copy(alpha = 0.05f),
-                    1.00f to Color.Transparent
-                ),
-                center = sunCenter,
-                radius = diag * 0.95f
-            )
+                        val nightSkyBrush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to skyTop,
+                                0.34f to skyUpper,
+                                0.70f to skyMid,
+                                1.00f to skyBottom
+                            ),
+                            startY = 0f,
+                            endY = h
+                        )
+                        val nebula1Center = Offset(w * 0.22f, h * 0.24f)
+                        val nebula1Radius = diag * 0.42f
+                        val nebula1Brush = Brush.radialGradient(
+                            colors = listOf(neb1.copy(alpha = if (isFemale) 0.11f else 0.055f), Color.Transparent),
+                            center = nebula1Center,
+                            radius = nebula1Radius
+                        )
+                        val nebula2Center = Offset(w * 0.80f, h * 0.56f)
+                        val nebula2Radius = diag * 0.46f
+                        val nebula2Brush = Brush.radialGradient(
+                            colors = listOf(neb2.copy(alpha = if (isFemale) 0.095f else 0.05f), Color.Transparent),
+                            center = nebula2Center,
+                            radius = nebula2Radius
+                        )
+                        val nebula3Center = Offset(w * 0.45f, h * 0.86f)
+                        val nebula3Radius = diag * 0.38f
+                        val nebula3Brush = Brush.radialGradient(
+                            colors = listOf(neb3.copy(alpha = if (isFemale) 0.085f else 0.04f), Color.Transparent),
+                            center = nebula3Center,
+                            radius = nebula3Radius
+                        )
 
-            val meteorOuterPx = 3.8.dp.toPx()
-            val meteorMidPx = 2.0.dp.toPx()
-            val meteorCorePx = 1.25.dp.toPx()
-            val meteorHeadGlowPx = 6.5.dp.toPx()
-            val meteorHeadCorePx = 1.8.dp.toPx()
-            val meteorFlarePx = 6.0.dp.toPx()
-            val cloudBobPx = 3.dp.toPx()
-            val cloudHeightsPx = FloatArray(SkyCloudSeeds.size) { i -> SkyCloudSeeds[i].heightDp.dp.toPx() }
+                        // Day sky cached brushes
+                        val dayTop = if (isFemale) SakuraDaySkyTop else DaySkyTop
+                        val dayUpper = if (isFemale) SakuraDaySkyMid else DaySkyUpper
+                        val dayMid = if (isFemale) SakuraDaySkyMid else DaySkyMid
+                        val dayBottom = if (isFemale) SakuraDaySkyBottom else DaySkyBottom
+                        val sunOuterTint = if (isFemale) SakuraSunOuter else SunOuter
+                        val sunInnerTint = if (isFemale) SakuraStarBlush else SunInner
+                        val sunMidTint = if (isFemale) SakuraStarRose else SunMid
+                        val cloudMidTint = if (isFemale) SakuraCloudMid else CloudMid
+                        val cloudShadowTint = if (isFemale) SakuraCloudShadow else CloudShadow
 
-            onDrawBehind {
-                val t = elapsedSeconds
-                val darkMix = darkMixState.value.coerceIn(0f, 1f)
-                val lightMix = 1f - darkMix
+                        val daySkyBrush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to dayTop,
+                                0.30f to dayUpper,
+                                0.66f to dayMid,
+                                1.00f to dayBottom
+                            ),
+                            startY = 0f,
+                            endY = h
+                        )
+                        val sunCenter = Offset(w * 0.84f, h * 0.11f)
+                        val sunCoronaOuterR = minDim * 0.62f
+                        val sunCoronaMidR = minDim * 0.30f
+                        val sunDiscR = minDim * 0.105f
+                        val sunCoronaOuterBrush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.00f to sunInnerTint.copy(alpha = if (isFemale) 0.30f else 0.24f),
+                                0.36f to sunOuterTint.copy(alpha = if (isFemale) 0.22f else 0.14f),
+                                0.72f to sunOuterTint.copy(alpha = if (isFemale) 0.08f else 0.04f),
+                                1.00f to Color.Transparent
+                            ),
+                            center = sunCenter,
+                            radius = sunCoronaOuterR
+                        )
+                        val sunCoronaMidBrush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.00f to SunCore.copy(alpha = 0.56f),
+                                0.42f to sunInnerTint.copy(alpha = 0.28f),
+                                0.78f to sunMidTint.copy(alpha = 0.10f),
+                                1.00f to Color.Transparent
+                            ),
+                            center = sunCenter,
+                            radius = sunCoronaMidR
+                        )
+                        val sunDiscBrush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.00f to SunCore,
+                                0.68f to sunInnerTint.copy(alpha = 0.55f),
+                                1.00f to sunMidTint.copy(alpha = 0.20f)
+                            ),
+                            center = sunCenter,
+                            radius = sunDiscR
+                        )
+                        val sunbeamGradientBrush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.00f to sunInnerTint.copy(alpha = 0.34f),
+                                0.26f to sunOuterTint.copy(alpha = 0.22f),
+                                0.66f to sunOuterTint.copy(alpha = 0.08f),
+                                1.00f to Color.Transparent
+                            ),
+                            center = sunCenter,
+                            radius = diag * 0.95f
+                        )
 
-                if (lightMix > 0.001f) {
-                    drawDaySky(
-                        t = t,
-                        alpha = lightMix,
-                        skyBrush = daySkyBrush,
-                        sunCenter = sunCenter,
-                        sunCoronaOuterBrush = sunCoronaOuterBrush,
-                        sunCoronaOuterR = sunCoronaOuterR,
-                        sunCoronaMidBrush = sunCoronaMidBrush,
-                        sunCoronaMidR = sunCoronaMidR,
-                        sunDiscBrush = sunDiscBrush,
-                        sunDiscR = sunDiscR,
-                        sunbeamBrush = sunbeamGradientBrush,
-                        diag = diag,
-                        cloudHeightsPx = cloudHeightsPx,
-                        cloudBobPx = cloudBobPx,
-                        reusablePath = reusablePath
-                    )
-                }
+                        val meteorOuterPx = 3.8.dp.toPx()
+                        val meteorMidPx = 2.0.dp.toPx()
+                        val meteorCorePx = 1.25.dp.toPx()
+                        val meteorHeadGlowPx = 6.5.dp.toPx()
+                        val meteorHeadCorePx = 1.8.dp.toPx()
+                        val meteorFlarePx = 6.0.dp.toPx()
+                        val cloudBobPx = 3.dp.toPx()
+                        val cloudHeightsPx = FloatArray(SkyCloudSeeds.size) { i -> SkyCloudSeeds[i].heightDp.dp.toPx() }
+                        val activeMeteors = if (isFemale) FemaleSkyMeteorSeeds else SkyMeteorSeeds
 
-                if (darkMix > 0.001f) {
-                    drawNightSky(
-                        t = t,
-                        alpha = darkMix,
-                        stars = placedStars,
-                        skyBrush = nightSkyBrush,
-                        nebula1Brush = nebula1Brush,
-                        nebula1Center = nebula1Center,
-                        nebula1Radius = nebula1Radius,
-                        nebula2Brush = nebula2Brush,
-                        nebula2Center = nebula2Center,
-                        nebula2Radius = nebula2Radius,
-                        nebula3Brush = nebula3Brush,
-                        nebula3Center = nebula3Center,
-                        nebula3Radius = nebula3Radius,
-                        meteorOuterPx = meteorOuterPx,
-                        meteorMidPx = meteorMidPx,
-                        meteorCorePx = meteorCorePx,
-                        meteorHeadGlowPx = meteorHeadGlowPx,
-                        meteorHeadCorePx = meteorHeadCorePx,
-                        meteorFlarePx = meteorFlarePx,
-                        reusablePath = reusablePath
-                    )
-                }
-            }
+                        onDrawBehind {
+                            val t = elapsedSeconds
+                            val darkMix = darkMixState.value.coerceIn(0f, 1f)
+                            val lightMix = 1f - darkMix
+
+                            if (lightMix > 0.001f) {
+                                drawDaySky(
+                                    t = t,
+                                    alpha = lightMix,
+                                    skyBrush = daySkyBrush,
+                                    sunCenter = sunCenter,
+                                    sunCoronaOuterBrush = sunCoronaOuterBrush,
+                                    sunCoronaOuterR = sunCoronaOuterR,
+                                    sunCoronaMidBrush = sunCoronaMidBrush,
+                                    sunCoronaMidR = sunCoronaMidR,
+                                    sunDiscBrush = sunDiscBrush,
+                                    sunDiscR = sunDiscR,
+                                    sunbeamBrush = sunbeamGradientBrush,
+                                    diag = diag,
+                                    cloudHeightsPx = cloudHeightsPx,
+                                    cloudBobPx = cloudBobPx,
+                                    cloudMidTint = cloudMidTint,
+                                    cloudShadowTint = cloudShadowTint,
+                                    reusablePath = reusablePath
+                                )
+                            }
+
+                            if (darkMix > 0.001f) {
+                                drawNightSky(
+                                    t = t,
+                                    alpha = darkMix,
+                                    stars = placedStars,
+                                    meteors = activeMeteors,
+                                    skyBrush = nightSkyBrush,
+                                    nebula1Brush = nebula1Brush,
+                                    nebula1Center = nebula1Center,
+                                    nebula1Radius = nebula1Radius,
+                                    nebula2Brush = nebula2Brush,
+                                    nebula2Center = nebula2Center,
+                                    nebula2Radius = nebula2Radius,
+                                    nebula3Brush = nebula3Brush,
+                                    nebula3Center = nebula3Center,
+                                    nebula3Radius = nebula3Radius,
+                                    meteorOuterPx = meteorOuterPx,
+                                    meteorMidPx = meteorMidPx,
+                                    meteorCorePx = meteorCorePx,
+                                    meteorHeadGlowPx = meteorHeadGlowPx,
+                                    meteorHeadCorePx = meteorHeadCorePx,
+                                    meteorFlarePx = meteorFlarePx,
+                                    reusablePath = reusablePath
+                                )
+                            }
+                        }
+                    }
+            )
         }
-    )
+    }
 }
 
 private fun DrawScope.drawNightSky(
     t: Float,
     alpha: Float,
     stars: List<PlacedSkyStar>,
+    meteors: List<SkyMeteorSeed>,
     skyBrush: Brush,
     nebula1Brush: Brush,
     nebula1Center: Offset,
@@ -628,8 +687,8 @@ private fun DrawScope.drawNightSky(
     }
 
     // Periodic staggered meteors (at most 1 typically active at a time)
-    for (i in SkyMeteorSeeds.indices) {
-        val m = SkyMeteorSeeds[i]
+    for (i in meteors.indices) {
+        val m = meteors[i]
         val local = (t + m.phaseOffsetSec) % m.periodSec
         if (local > m.durationSec) continue
         val p = (local / m.durationSec).coerceIn(0f, 1f)
@@ -714,6 +773,8 @@ private fun DrawScope.drawDaySky(
     diag: Float,
     cloudHeightsPx: FloatArray,
     cloudBobPx: Float,
+    cloudMidTint: Color,
+    cloudShadowTint: Color,
     reusablePath: Path
 ) {
     val w = size.width
@@ -752,7 +813,7 @@ private fun DrawScope.drawDaySky(
 
     // Far layer clouds (behind the brightest sun core glow for airy depth)
     for (i in 0 until 3) {
-        drawDriftingCloud(SkyCloudSeeds[i], t, w, h, cloudHeightsPx[i], cloudBobPx, alpha)
+        drawDriftingCloud(SkyCloudSeeds[i], t, w, h, cloudHeightsPx[i], cloudBobPx, alpha, cloudMidTint, cloudShadowTint)
     }
 
     // Multi-layer breathing sun glow + glowing disc
@@ -778,7 +839,7 @@ private fun DrawScope.drawDaySky(
 
     // Near layer drifting fluffy clouds
     for (i in 3 until SkyCloudSeeds.size) {
-        drawDriftingCloud(SkyCloudSeeds[i], t, w, h, cloudHeightsPx[i], cloudBobPx, alpha)
+        drawDriftingCloud(SkyCloudSeeds[i], t, w, h, cloudHeightsPx[i], cloudBobPx, alpha, cloudMidTint, cloudShadowTint)
     }
 }
 
@@ -789,7 +850,9 @@ private fun DrawScope.drawDriftingCloud(
     h: Float,
     cloudH: Float,
     cloudBobPx: Float,
-    globalAlpha: Float
+    globalAlpha: Float,
+    cloudMidTint: Color,
+    cloudShadowTint: Color
 ) {
     val cloudW = w * cloud.widthFrac
     val wrapSpan = w + cloudW * 1.45f
@@ -802,13 +865,13 @@ private fun DrawScope.drawDriftingCloud(
     val rBase = cloudH * 0.44f
 
     // Soft sky-tinted underside shadow
-    val shadeColor = CloudShadow.copy(alpha = aShade)
+    val shadeColor = cloudShadowTint.copy(alpha = aShade)
     drawCircle(shadeColor, rBase * 0.92f, Offset(cx - cloudW * 0.24f, cy + rBase * 0.30f))
     drawCircle(shadeColor, rBase * 1.12f, Offset(cx, cy + rBase * 0.26f))
     drawCircle(shadeColor, rBase * 0.90f, Offset(cx + cloudW * 0.24f, cy + rBase * 0.30f))
 
     // Main mid-body puffs
-    val midColor = CloudMid.copy(alpha = aMain)
+    val midColor = cloudMidTint.copy(alpha = aMain)
     drawCircle(midColor, rBase * 0.86f, Offset(cx - cloudW * 0.29f, cy + rBase * 0.14f))
     drawCircle(midColor, rBase * 1.18f, Offset(cx - cloudW * 0.10f, cy - rBase * 0.08f))
     drawCircle(midColor, rBase * 1.08f, Offset(cx + cloudW * 0.12f, cy - rBase * 0.02f))

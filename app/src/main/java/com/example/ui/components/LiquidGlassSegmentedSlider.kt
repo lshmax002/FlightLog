@@ -83,7 +83,7 @@ fun LiquidGlassSegmentedSlider(
     val isDark = LocalFlightLogColors.current.isDark
     val colorScheme = MaterialTheme.colorScheme
     val primary = colorScheme.primary
-    val secondary = colorScheme.secondary
+    val secondary = LocalFlightLogColors.current.glowSecondary
     val primaryContainer = colorScheme.primaryContainer
     val surfaceVariant = colorScheme.surfaceVariant
     val onSurface = colorScheme.onSurface
@@ -503,7 +503,7 @@ fun LiquidGlassMultiSegmentedSlider(
     val isDark = LocalFlightLogColors.current.isDark
     val colorScheme = MaterialTheme.colorScheme
     val primary = colorScheme.primary
-    val secondary = colorScheme.secondary
+    val secondary = LocalFlightLogColors.current.glowSecondary
     val primaryContainer = colorScheme.primaryContainer
     val surfaceVariant = colorScheme.surfaceVariant
     val onSurface = colorScheme.onSurface

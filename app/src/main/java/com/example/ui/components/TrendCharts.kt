@@ -655,7 +655,9 @@ fun MonthHeatmapCard(
                                         fontWeight = if (cell.count > 0) FontWeight.Bold else FontWeight.Normal,
                                         color = when {
                                             cell.isFuture -> extended.mutedText.copy(alpha = 0.35f)
-                                            cell.intensityLevel >= 3 && extended.isDark -> Color(0xFF031926)
+                                            cell.intensityLevel >= 3 && extended.isDark -> {
+                                                if (extended.isFemale) Color(0xFF36051E) else Color(0xFF031926)
+                                            }
                                             cell.intensityLevel >= 4 && !extended.isDark -> Color.White
                                             else -> MaterialTheme.colorScheme.onSurface
                                         }

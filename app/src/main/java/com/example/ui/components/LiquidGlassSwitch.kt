@@ -69,7 +69,7 @@ fun LiquidGlassSwitch(
 ) {
     val isDark = LocalFlightLogColors.current.isDark
     val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
+    val secondary = LocalFlightLogColors.current.glowSecondary
     val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
     val onSurface = MaterialTheme.colorScheme.onSurface
     val density = LocalDensity.current

@@ -80,8 +80,15 @@ import com.example.domain.DateTimeUtils
 import com.example.model.FlightEntry
 import com.example.model.UserGender
 import com.example.ui.theme.GeyserPrismPink
-import com.example.ui.theme.GeyserWaterAqua
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.ui.theme.SakuraBadgeDim
+import com.example.ui.theme.SakuraBadgeMuted
+import com.example.ui.theme.SakuraBadgeNightBottom
+import com.example.ui.theme.SakuraBadgeNightMid
+import com.example.ui.theme.SakuraBadgeNightTop
+import com.example.ui.theme.SakuraStarBlush
+import com.example.ui.theme.SakuraStarPearl
+import com.example.ui.theme.SakuraStarRose
 import com.kyant.backdrop.Backdrop
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -170,6 +177,14 @@ private val BADGE_MOTTO_RES = intArrayOf(
     R.string.star_badge_motto_5
 )
 
+private val BADGE_MOTTO_RES_FEMALE = intArrayOf(
+    R.string.star_badge_motto_1_female,
+    R.string.star_badge_motto_2_female,
+    R.string.star_badge_motto_3_female,
+    R.string.star_badge_motto_4_female,
+    R.string.star_badge_motto_5_female
+)
+
 /**
  * Interactive top-bar liquid-glass app logo.
  * - Tap: paper plane bounces out, orbits one tilted luminous loop around the badge with starlight
@@ -193,7 +208,7 @@ fun InteractiveTopBarLogo(
     val secondary = MaterialTheme.colorScheme.secondary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val logoContainerTint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.56f else 0.72f)
-    val logoCd = stringResource(R.string.cd_app_logo)
+    val logoCd = stringResource(if (isFemale) R.string.cd_app_logo_female else R.string.cd_app_logo)
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -233,9 +248,9 @@ fun InteractiveTopBarLogo(
     val sparkPath = remember { Path() }
     val planePath = remember { Path() }
 
-    val wakeCoreColor = if (isDark) StarWhite else Color.White
-    val wakeMidColor = if (isFemale) GeyserWaterAqua else if (isDark) StarCyan else primary
-    val wakeTailColor = if (isFemale) GeyserPrismPink else if (isDark) StarIndigo else secondary
+    val wakeCoreColor = if (isDark) (if (isFemale) SakuraStarPearl else StarWhite) else Color.White
+    val wakeMidColor = if (isFemale) GeyserPrismPink else if (isDark) StarCyan else primary
+    val wakeTailColor = if (isFemale) SakuraStarRose else if (isDark) StarIndigo else secondary
     val sparkGoldColor = if (isDark) StarGold else tertiary
     val excavatorPath = remember { Path() }
 
@@ -290,41 +305,45 @@ fun InteractiveTopBarLogo(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            if (orbitVal <= 0.001f || orbitVal >= 0.999f) {
-                if (isFemale) {
-                    Canvas(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .graphicsLayer {
-                                val hop = logoPulse.value * 2.5.dp.toPx()
-                                translationY = -hop
-                            }
-                    ) {
-                        drawVectorExcavator(
-                            center = Offset(size.width * 0.44f, size.height * 0.54f),
-                            scalePx = 22.dp.toPx(),
-                            boomAngleDeg = -34f - logoPulse.value * 22f,
-                            stickAngleDeg = 66f + logoPulse.value * 18f,
-                            bucketAngleDeg = 52f - logoPulse.value * 28f,
-                            beaconGlow = 0.55f + logoPulse.value * 0.45f,
-                            path = excavatorPath
-                        )
-                    }
-                } else {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .graphicsLayer {
-                                val shift = logoPulse.value * 3.5.dp.toPx()
-                                translationX = shift
-                                translationY = -shift
-                            }
-                            .rotate(-35f),
-                        tint = primary
+            if (isFemale) {
+                // Female mode: excavator stays in the badge and performs a joyful digging scoop while launching a crystal gem
+                val scoopPhase = if (orbitVal in 0.001f..0.999f) sin(orbitVal * TWO_PI_F) else 0f
+                val scoopBounce = if (orbitVal in 0.001f..0.999f) {
+                    (sin(orbitVal * PI.toFloat()) * 2.2f).coerceAtLeast(0f)
+                } else 0f
+                val digPulse = logoPulse.value
+                Canvas(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .graphicsLayer {
+                            translationY = -(digPulse * 2.5.dp.toPx() + scoopBounce.dp.toPx() * 0.45f)
+                            rotationZ = scoopPhase * 4.5f
+                        }
+                ) {
+                    drawVectorExcavator(
+                        center = Offset(size.width * 0.44f, size.height * 0.54f),
+                        scalePx = 22.dp.toPx(),
+                        boomAngleDeg = -34f - digPulse * 20f + scoopPhase * 22f,
+                        stickAngleDeg = 66f + digPulse * 16f - scoopPhase * 26f,
+                        bucketAngleDeg = 52f - digPulse * 26f + scoopPhase * 32f,
+                        beaconGlow = (0.55f + digPulse * 0.45f + kotlin.math.abs(scoopPhase) * 0.45f).coerceAtMost(1f),
+                        path = excavatorPath
                     )
                 }
+            } else if (orbitVal <= 0.001f || orbitVal >= 0.999f) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .graphicsLayer {
+                            val shift = logoPulse.value * 3.5.dp.toPx()
+                            translationX = shift
+                            translationY = -shift
+                        }
+                        .rotate(-35f),
+                    tint = primary
+                )
             }
         }
 
@@ -486,16 +505,30 @@ fun InteractiveTopBarLogo(
                 center = samplePos
             )
 
-            // Crisp vector origami paper plane rotated along flight heading
-            drawOrigamiPlane(
-                path = planePath,
-                center = samplePos,
-                sizePx = 15.5.dp.toPx() * flightScale,
-                angleDeg = planeAngleDeg,
-                topWingColor = if (isDark) StarWhite else primary,
-                bottomWingColor = if (isDark) StarIce else wakeMidColor.copy(alpha = 0.78f),
-                creaseColor = if (isDark) StarCyan else Color.White.copy(alpha = 0.9f)
-            )
+            // Orbiting craft (Male) or sparkling faceted crystal gem unearthed by excavator (Female)
+            if (isFemale) {
+                val gemSpinDeg = -22f + orbitVal * 360f * 1.25f
+                drawCrystalGem(
+                    path = sparkPath,
+                    center = samplePos,
+                    sizePx = 11.5.dp.toPx() * flightScale,
+                    angleDeg = gemSpinDeg,
+                    outerColor = wakeMidColor,
+                    midColor = if (isDark) SakuraStarBlush else primary,
+                    highlightColor = SakuraStarPearl,
+                    accentColor = sparkGoldColor
+                )
+            } else {
+                drawOrigamiPlane(
+                    path = planePath,
+                    center = samplePos,
+                    sizePx = 15.5.dp.toPx() * flightScale,
+                    angleDeg = planeAngleDeg,
+                    topWingColor = if (isDark) StarWhite else primary,
+                    bottomWingColor = if (isDark) StarIce else wakeMidColor.copy(alpha = 0.78f),
+                    creaseColor = if (isDark) StarCyan else Color.White.copy(alpha = 0.9f)
+                )
+            }
         }
     }
 }
@@ -586,6 +619,77 @@ private fun DrawScope.drawOrigamiPlane(
     }
 }
 
+private fun DrawScope.drawCrystalGem(
+    path: Path,
+    center: Offset,
+    sizePx: Float,
+    angleDeg: Float,
+    outerColor: Color,
+    midColor: Color,
+    highlightColor: Color,
+    accentColor: Color
+) {
+    val rx = sizePx * 0.48f
+    val ry = sizePx * 0.62f
+    withTransform({
+        translate(left = center.x, top = center.y)
+        rotate(degrees = angleDeg, pivot = Offset.Zero)
+    }) {
+        // Outer crystal diamond silhouette
+        path.rewind()
+        path.moveTo(0f, -ry)
+        path.lineTo(rx, -ry * 0.16f)
+        path.lineTo(rx * 0.68f, ry * 0.44f)
+        path.lineTo(0f, ry)
+        path.lineTo(-rx * 0.68f, ry * 0.44f)
+        path.lineTo(-rx, -ry * 0.16f)
+        path.close()
+        drawPath(path, color = outerColor)
+
+        // Bright upper-left crown facet
+        path.rewind()
+        path.moveTo(0f, -ry)
+        path.lineTo(0f, -ry * 0.12f)
+        path.lineTo(-rx, -ry * 0.16f)
+        path.close()
+        drawPath(path, color = highlightColor.copy(alpha = 0.92f))
+
+        // Mid right facet
+        path.rewind()
+        path.moveTo(0f, -ry)
+        path.lineTo(rx, -ry * 0.16f)
+        path.lineTo(0f, -ry * 0.12f)
+        path.close()
+        drawPath(path, color = midColor.copy(alpha = 0.85f))
+
+        // Inner pavilion shimmer
+        path.rewind()
+        path.moveTo(-rx * 0.56f, -ry * 0.10f)
+        path.lineTo(0f, -ry * 0.12f)
+        path.lineTo(0f, ry * 0.88f)
+        path.close()
+        drawPath(path, color = highlightColor.copy(alpha = 0.42f))
+
+        // Delicate facet outline & gold corner glint
+        path.rewind()
+        path.moveTo(0f, -ry)
+        path.lineTo(rx, -ry * 0.16f)
+        path.lineTo(0f, ry)
+        path.lineTo(-rx, -ry * 0.16f)
+        path.close()
+        drawPath(
+            path,
+            color = accentColor.copy(alpha = 0.72f),
+            style = Stroke(width = (sizePx * 0.08f).coerceAtLeast(0.8f), join = StrokeJoin.Round)
+        )
+        drawCircle(
+            color = highlightColor,
+            radius = (sizePx * 0.12f).coerceAtLeast(1f),
+            center = Offset(-rx * 0.24f, -ry * 0.44f)
+        )
+    }
+}
+
 /**
  * Secret Night Star-Track / Flight Badge commemorative card triggered by long-pressing the top-left
  * app logo. Strictly read-only, offline, and derived from real on-device records.
@@ -599,7 +703,8 @@ fun FlightBadgeEasterEggDialog(
 ) {
     val isFemale = gender == UserGender.FEMALE
     val summary = remember(entries) { computeFlightBadgeSummary(entries) }
-    val mottoRes = remember { BADGE_MOTTO_RES[(0 until BADGE_MOTTO_RES.size).random()] }
+    val mottoIndex = remember { (0 until BADGE_MOTTO_RES.size).random() }
+    val mottoRes = if (isFemale) BADGE_MOTTO_RES_FEMALE[mottoIndex] else BADGE_MOTTO_RES[mottoIndex]
     val displayCaptain = nickname.trim().ifBlank {
         stringResource(if (isFemale) R.string.star_badge_default_captain_female else R.string.star_badge_default_captain)
     }
@@ -609,11 +714,11 @@ fun FlightBadgeEasterEggDialog(
 
     val tierAccent = if (isFemale) {
         when (summary.tier.level) {
-            0 -> GeyserPrismPink
-            1 -> GeyserWaterAqua
-            2 -> StarRose
-            3 -> StarGold
-            4 -> GeyserWaterAqua
+            0 -> SakuraStarBlush
+            1 -> GeyserPrismPink
+            2 -> SakuraStarRose
+            3 -> SakuraStarPearl
+            4 -> StarGold
             else -> StarRose
         }
     } else {
@@ -656,7 +761,7 @@ fun FlightBadgeEasterEggDialog(
     val cardShape = remember { RoundedCornerShape(30.dp) }
     val starPath = remember { Path() }
     val planePath = remember { Path() }
-    val emblemCd = stringResource(R.string.star_badge_cd_emblem)
+    val emblemCd = stringResource(if (isFemale) R.string.star_badge_cd_emblem_female else R.string.star_badge_cd_emblem)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -702,9 +807,9 @@ fun FlightBadgeEasterEggDialog(
                     .clip(cardShape)
                     .background(
                         Brush.verticalGradient(
-                            0.0f to NightSkyTop,
-                            0.52f to NightSkyMid,
-                            1.0f to NightSkyBottom
+                            0.0f to if (isFemale) SakuraBadgeNightTop else NightSkyTop,
+                            0.52f to if (isFemale) SakuraBadgeNightMid else NightSkyMid,
+                            1.0f to if (isFemale) SakuraBadgeNightBottom else NightSkyBottom
                         )
                     )
                     .border(
@@ -712,7 +817,7 @@ fun FlightBadgeEasterEggDialog(
                         brush = Brush.linearGradient(
                             0.0f to tierAccent.copy(alpha = 0.58f),
                             0.45f to Color.White.copy(alpha = 0.24f),
-                            1.0f to StarIndigo.copy(alpha = 0.42f)
+                            1.0f to (if (isFemale) SakuraStarRose else StarIndigo).copy(alpha = 0.44f)
                         ),
                         shape = cardShape
                     )
@@ -733,8 +838,8 @@ fun FlightBadgeEasterEggDialog(
                         val py = ((star.ny * size.height) + shiftY * star.depth * 0.35f + size.height) % size.height
                         val tw = 0.42f + 0.58f * (0.5f + 0.5f * sin(twinklePhase * star.speed + star.phase))
                         val tint = when (star.tintIndex) {
-                            0 -> StarWhite
-                            1 -> StarIce
+                            0 -> if (isFemale) SakuraStarPearl else StarWhite
+                            1 -> if (isFemale) SakuraStarBlush else StarIce
                             2 -> tierAccent
                             else -> StarGold
                         }
@@ -820,7 +925,7 @@ fun FlightBadgeEasterEggDialog(
                         text = displayCaptain,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = StarIce.copy(alpha = 0.92f),
+                        color = (if (isFemale) SakuraStarBlush else StarIce).copy(alpha = 0.94f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -829,19 +934,19 @@ fun FlightBadgeEasterEggDialog(
 
                     // Rank title
                     Text(
-                        text = stringResource(summary.tier.titleRes),
+                        text = stringResource(summary.tier.titleResFor(gender)),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = StarWhite,
+                        color = if (isFemale) SakuraStarPearl else StarWhite,
                         textAlign = TextAlign.Center
                     )
 
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = stringResource(summary.tier.subtitleRes),
+                        text = stringResource(summary.tier.subtitleResFor(gender)),
                         style = MaterialTheme.typography.bodySmall,
-                        color = NightMuted,
+                        color = if (isFemale) SakuraBadgeMuted else NightMuted,
                         textAlign = TextAlign.Center
                     )
 
@@ -881,11 +986,11 @@ fun FlightBadgeEasterEggDialog(
                     val progressLabel = if (summary.nextTier != null) {
                         stringResource(
                             R.string.star_badge_progress_fmt,
-                            stringResource(summary.nextTier.titleRes),
+                            stringResource(summary.nextTier.titleResFor(gender)),
                             summary.flightsToNext
                         )
                     } else {
-                        stringResource(R.string.star_badge_progress_max)
+                        stringResource(if (isFemale) R.string.star_badge_progress_max_female else R.string.star_badge_progress_max)
                     }
                     Box(
                         modifier = Modifier
@@ -910,7 +1015,7 @@ fun FlightBadgeEasterEggDialog(
                     Text(
                         text = progressLabel,
                         style = MonoReadoutStyle.copy(fontSize = 11.sp),
-                        color = NightDim
+                        color = if (isFemale) SakuraBadgeDim else NightDim
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -925,12 +1030,14 @@ fun FlightBadgeEasterEggDialog(
                                 label = stringResource(if (isFemale) R.string.star_badge_stat_total_female else R.string.star_badge_stat_total),
                                 value = stringResource(R.string.star_badge_unit_flights, summary.totalFlights),
                                 accent = tierAccent,
+                                isFemale = isFemale,
                                 modifier = Modifier.weight(1f)
                             )
                             BadgeStatTile(
                                 label = stringResource(R.string.star_badge_stat_calm),
                                 value = stringResource(R.string.star_badge_unit_days, summary.longestCalmDays),
                                 accent = StarMint,
+                                isFemale = isFemale,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -942,12 +1049,14 @@ fun FlightBadgeEasterEggDialog(
                                 label = stringResource(if (isFemale) R.string.star_badge_stat_favorites_female else R.string.star_badge_stat_favorites),
                                 value = stringResource(R.string.star_badge_unit_flights, summary.favoriteCount),
                                 accent = StarGold,
+                                isFemale = isFemale,
                                 modifier = Modifier.weight(1f)
                             )
                             BadgeStatTile(
                                 label = stringResource(if (isFemale) R.string.star_badge_stat_first_female else R.string.star_badge_stat_first),
                                 value = firstFlightText,
-                                accent = StarIce,
+                                accent = if (isFemale) SakuraStarBlush else StarIce,
+                                isFemale = isFemale,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -958,7 +1067,7 @@ fun FlightBadgeEasterEggDialog(
                     Text(
                         text = stringResource(mottoRes),
                         style = MaterialTheme.typography.bodySmall,
-                        color = NightMuted.copy(alpha = 0.88f),
+                        color = (if (isFemale) SakuraBadgeMuted else NightMuted).copy(alpha = 0.88f),
                         textAlign = TextAlign.Center,
                         lineHeight = 19.sp
                     )
@@ -1020,7 +1129,7 @@ private fun StarTrackEmblem(
             brush = Brush.radialGradient(
                 colors = listOf(
                     tierAccent.copy(alpha = 0.34f),
-                    StarIndigo.copy(alpha = 0.14f),
+                    (if (isFemale) SakuraStarRose else StarIndigo).copy(alpha = 0.16f),
                     Color.Transparent
                 ),
                 center = center,
@@ -1095,7 +1204,7 @@ private fun StarTrackEmblem(
         val ey = outerR * 0.44f
         rotate(degrees = Math.toDegrees(tiltRad.toDouble()).toFloat(), pivot = center) {
             drawOval(
-                color = StarIce.copy(alpha = 0.24f),
+                color = (if (isFemale) SakuraStarBlush else StarIce).copy(alpha = 0.24f),
                 topLeft = Offset(center.x - ex, center.y - ey),
                 size = Size(ex * 2f, ey * 2f),
                 style = Stroke(width = 1.dp.toPx())
@@ -1166,6 +1275,7 @@ private fun BadgeStatTile(
     label: String,
     value: String,
     accent: Color,
+    isFemale: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val tileShape = remember { RoundedCornerShape(16.dp) }
@@ -1180,7 +1290,7 @@ private fun BadgeStatTile(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = NightDim,
+            color = if (isFemale) SakuraBadgeDim else NightDim,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

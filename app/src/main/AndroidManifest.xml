@@ -89,6 +89,34 @@
             </intent-filter>
         </activity-alias>
 
+        <activity-alias
+            android:name="com.example.LauncherFemaleDark"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_female_dark"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_female_dark_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.example.LauncherFemaleLight"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_female_light"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_female_light_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Home Screen Widget: 2x1 Compact -->
         <receiver
             android:name=".widget.FlightWidget2x1Provider"

@@ -602,6 +602,13 @@
     <string name="settings_nickname_dialog_title_female">修改矿工呼号</string>
     <string name="settings_nickname_saved_female">已更新矿工呼号：%1$s</string>
     <string name="settings_nickname_cleared_female">已清除矿工呼号</string>
+    <string name="onboarding_nickname_hint_female">输入矿工名（例如：小樱、Luna）</string>
+    <string name="settings_nickname_dialog_hint_female">输入新矿工名（例如：小樱、Luna，最多 16 字，留空可清除）</string>
+    <string name="ore_truck_animation_cd">矿石运输卡车正在赶路动画</string>
+    <string name="ore_truck_subtitle_female">矿石运输卡车正在赶往矿脉途中，点击上方开始第一次挖掘</string>
+    <string name="widget_dig_circle">挖掘</string>
+    <string name="widget_dig_short">挖掘</string>
+    <string name="widget_tap_dig_plus_one">点击 +1 挖掘</string>
     <string name="settings_ref_group_subtitle_female">用于每次计时挖掘结束后的趣味简评与矿井关怀提醒</string>
     <string name="settings_sound_effects_title_female">挖掘与晶泉音效</string>
     <string name="settings_sound_effects_desc_female">挖掘、收工与星光晶泉彩蛋提示音，随媒体音量播放</string>
@@ -657,8 +664,28 @@
     <!-- Female Badge Easter Egg Copy -->
     <string name="star_badge_eyebrow_female">地下星泉 · 秘密徽章</string>
     <string name="star_badge_default_captain_female">星泉矿工</string>
+    <string name="star_badge_cd_emblem_female">地下星泉矿工徽章，支持拖动观摩视差光影</string>
     <string name="star_badge_stat_total_female">累计挖掘</string>
     <string name="star_badge_stat_favorites_female">收藏矿脉</string>
     <string name="star_badge_stat_first_female">首次作业</string>
     <string name="star_badge_first_empty_female">等待首掘</string>
+    <string name="star_badge_progress_max_female">已点亮全部星泉阶位</string>
+    <string name="star_badge_rank_0_title_female">待掘晶种</string>
+    <string name="star_badge_rank_0_sub_female">铲斗就绪，随时开启第一次地下探索</string>
+    <string name="star_badge_rank_1_title_female">破土新星</string>
+    <string name="star_badge_rank_1_sub_female">已挖出第一道闪耀的星光矿脉</string>
+    <string name="star_badge_rank_2_title_female">岩层探手</string>
+    <string name="star_badge_rank_2_sub_female">稳步穿越岩层，掌握自己的节律</string>
+    <string name="star_badge_rank_3_title_female">晶脉领航员</string>
+    <string name="star_badge_rank_3_sub_female">熟记矿脉走向，从容穿梭地心</string>
+    <string name="star_badge_rank_4_title_female">星泉矿长</string>
+    <string name="star_badge_rank_4_sub_female">百次挖掘汇成独一无二的晶泉轨迹</string>
+    <string name="star_badge_rank_5_title_female">传奇寻泉者</string>
+    <string name="star_badge_rank_5_sub_female">地心星泉皆是你留下的静默坐标</string>
+    <string name="star_badge_motto_1_female">「岩层会记住每一次稳稳落铲，只需保持自己的节奏。」</string>
+    <string name="star_badge_motto_2_female">「矿井调度静默守候，每一次挖掘都被星泉妥善珍藏。」</string>
+    <string name="star_badge_motto_3_female">「真正的晶脉从不埋在表层，而在每一次温柔觉察里。」</string>
+    <string name="star_badge_motto_4_female">「地心越深，工程灯与星光晶泉的呼应越明亮。」</string>
+    <string name="star_badge_motto_5_female">「离线独掘亦是探险，安全与私密始终为你护航。」</string>
+    <string name="cd_app_logo_female">应用图标：点击挖掘弹出星光晶石，长按查看地下星泉秘密徽章</string>
 </resources>

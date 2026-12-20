@@ -31,6 +31,9 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.LocalFlightLogColors
+import com.example.ui.theme.SakuraMistBg
+import com.example.ui.theme.SakuraNightSkyTop
 import com.example.util.OemCompat
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
@@ -87,8 +90,14 @@ fun ProgressiveBlurTopBar(
         deviceSupportsBackdrop
 
     val foregroundColor = topBarForegroundColor(isDark)
+    val isFemale = LocalFlightLogColors.current.isFemale
     val mistBase by animateColorAsState(
-        targetValue = if (isDark) DarkTopMist else LightTopMist,
+        targetValue = when {
+            isFemale && isDark -> SakuraNightSkyTop
+            isFemale -> SakuraMistBg
+            isDark -> DarkTopMist
+            else -> LightTopMist
+        },
         animationSpec = tween(durationMillis = 360),
         label = "top_bar_mist_base"
     )

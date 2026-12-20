@@ -238,6 +238,7 @@ private data class BannerToast(
 
 class MainActivity : ComponentActivity() {
     private var latestThemeMode: ThemeMode = ThemeMode.SYSTEM
+    private var latestGender: UserGender = UserGender.MALE
     private var preferencesLoaded: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -269,6 +270,7 @@ class MainActivity : ComponentActivity() {
             SideEffect {
                 preferencesLoaded = preferences.loaded
                 latestThemeMode = preferences.themeMode
+                latestGender = preferences.gender
             }
 
             val systemDark = isSystemInDarkTheme()
@@ -292,6 +294,12 @@ class MainActivity : ComponentActivity() {
                     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+
+            LaunchedEffect(preferences.loaded, preferences.gender) {
+                if (preferences.loaded) {
+                    FlightWidgetUpdater.refreshAll(applicationContext)
                 }
             }
 
@@ -320,7 +328,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations && preferencesLoaded) {
-            AppIconSwitcher.syncForTheme(applicationContext, latestThemeMode)
+            AppIconSwitcher.syncForThemeAndGender(applicationContext, latestThemeMode, latestGender)
         }
     }
 

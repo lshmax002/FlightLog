@@ -993,24 +993,52 @@ fun PinPadContent(
                                 alpha = if (isSuccess && unlockProgressProvider() <= 0.02f) 1f else 0f
                             }
                     )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier
-                            .size(if (compact) 28.dp else 32.dp)
-                            .graphicsLayer {
-                                alpha = if (!isSuccess) {
-                                    1f
-                                } else {
-                                    val p = unlockProgressProvider()
-                                    if (p <= 0.02f) 0f else (1f - p / 0.16f).coerceIn(0f, 1f)
+                    if (extended.isFemale) {
+                        val excavatorPath = remember { Path() }
+                        Canvas(
+                            modifier = Modifier
+                                .size(if (compact) 36.dp else 42.dp)
+                                .graphicsLayer {
+                                    alpha = if (!isSuccess) {
+                                        1f
+                                    } else {
+                                        val p = unlockProgressProvider()
+                                        if (p <= 0.02f) 0f else (1f - p / 0.16f).coerceIn(0f, 1f)
+                                    }
+                                    translationX = lift * 0.6f
+                                    translationY = -lift * 0.4f
                                 }
-                                translationX = lift
-                                translationY = -lift
-                                rotationZ = -35f
-                            }
-                    )
+                        ) {
+                            drawVectorExcavator(
+                                center = Offset(size.width * 0.44f, size.height * 0.58f),
+                                scalePx = (if (compact) 26.dp else 30.dp).toPx(),
+                                boomAngleDeg = -36f - digits.length * 3.5f,
+                                stickAngleDeg = 64f + digits.length * 2.5f,
+                                bucketAngleDeg = 52f - digits.length * 3f,
+                                beaconGlow = (digits.length / 6f).coerceIn(0.2f, 1f),
+                                path = excavatorPath
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier
+                                .size(if (compact) 28.dp else 32.dp)
+                                .graphicsLayer {
+                                    alpha = if (!isSuccess) {
+                                        1f
+                                    } else {
+                                        val p = unlockProgressProvider()
+                                        if (p <= 0.02f) 0f else (1f - p / 0.16f).coerceIn(0f, 1f)
+                                    }
+                                    translationX = lift
+                                    translationY = -lift
+                                    rotationZ = -35f
+                                }
+                        )
+                    }
                 }
             }
         }

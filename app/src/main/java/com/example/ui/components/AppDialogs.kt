@@ -47,6 +47,7 @@ private val DialogButtonPadding = PaddingValues(horizontal = 16.dp, vertical = 1
 
 enum class DialogActionStyle {
     PRIMARY,
+    SAVE,
     DESTRUCTIVE,
     DESTRUCTIVE_OUTLINED,
     TONAL,
@@ -85,6 +86,7 @@ fun DialogActionButton(
 ) {
     val isDark = LocalFlightLogColors.current.isDark
     val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
     val errorColor = MaterialTheme.colorScheme.error
     val interactionSource = remember { MutableInteractionSource() }
     val baseModifier = modifier
@@ -92,7 +94,9 @@ fun DialogActionButton(
         .heightIn(min = 48.dp)
         .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
 
-    val isBold = style == DialogActionStyle.PRIMARY || style == DialogActionStyle.DESTRUCTIVE
+    val isBold = style == DialogActionStyle.PRIMARY ||
+        style == DialogActionStyle.SAVE ||
+        style == DialogActionStyle.DESTRUCTIVE
     val buttonTint: Color
     val buttonBorder: Color
     val buttonContentColor: Color
@@ -105,9 +109,15 @@ fun DialogActionButton(
             buttonContentColor = MaterialTheme.colorScheme.onPrimary
             buttonRipple = Color.White
         }
+        DialogActionStyle.SAVE -> {
+            buttonTint = secondary.copy(alpha = if (isDark) 0.84f else 0.90f)
+            buttonBorder = secondary.copy(alpha = if (isDark) 0.78f else 0.74f)
+            buttonContentColor = MaterialTheme.colorScheme.onSecondary
+            buttonRipple = Color.White
+        }
         DialogActionStyle.DESTRUCTIVE -> {
-            buttonTint = errorColor.copy(alpha = if (isDark) 0.80f else 0.88f)
-            buttonBorder = errorColor.copy(alpha = 0.74f)
+            buttonTint = errorColor.copy(alpha = if (isDark) 0.82f else 0.90f)
+            buttonBorder = errorColor.copy(alpha = 0.76f)
             buttonContentColor = MaterialTheme.colorScheme.onError
             buttonRipple = Color.White
         }
@@ -323,7 +333,7 @@ fun UnsavedChangesDialog(
                             DialogActionButton(
                                 text = stringResource(R.string.editor_discard_save),
                                 onClick = { onSave.invoke() },
-                                style = DialogActionStyle.PRIMARY,
+                                style = DialogActionStyle.SAVE,
                                 enabled = !isSaving,
                                 isLoading = isSaving,
                                 testTag = saveButtonTestTag
@@ -335,7 +345,7 @@ fun UnsavedChangesDialog(
                                 view.performTapHaptic()
                                 onContinueEditing()
                             },
-                            style = DialogActionStyle.TONAL,
+                            style = DialogActionStyle.OUTLINED,
                             enabled = !isSaving,
                             testTag = keepButtonTestTag
                         )
@@ -345,11 +355,7 @@ fun UnsavedChangesDialog(
                                 view.performTapHaptic()
                                 onDiscard()
                             },
-                            style = if (showSaveOption) {
-                                DialogActionStyle.DESTRUCTIVE_OUTLINED
-                            } else {
-                                DialogActionStyle.DESTRUCTIVE
-                            },
+                            style = DialogActionStyle.DESTRUCTIVE,
                             enabled = !isSaving,
                             testTag = discardButtonTestTag
                         )

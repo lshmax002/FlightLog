@@ -663,7 +663,8 @@ fun SettingsScreen(
                                                     size = size,
                                                     hideNumbers = preferences.widgetHideNumbers,
                                                     widgetThemeMode = preferences.widgetThemeMode,
-                                                    appThemeMode = preferences.themeMode
+                                                    appThemeMode = preferences.themeMode,
+                                                    gender = preferences.gender
                                                 )
                                                 when (result) {
                                                     PinRequestResult.UNSUPPORTED -> {
@@ -1158,6 +1159,8 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                            val saveApkGreen = MaterialTheme.colorScheme.secondary
+                            val onSaveApkGreen = MaterialTheme.colorScheme.onSecondary
                             LiquidGlassButton(
                                 onClick = {
                                     if (apkBusy) return@LiquidGlassButton
@@ -1171,9 +1174,10 @@ fun SettingsScreen(
                                     .testTag("save_apk_button"),
                                 shape = RoundedCornerShape(14.dp),
                                 tier = LiquidGlassTier.BUTTON,
-                                tint = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDarkAbout) 0.34f else 0.46f),
-                                borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.34f),
-                                rippleColor = MaterialTheme.colorScheme.secondary
+                                tint = saveApkGreen.copy(alpha = if (isDarkAbout) 0.80f else 0.88f),
+                                contentColor = onSaveApkGreen,
+                                borderColor = saveApkGreen.copy(alpha = 0.76f),
+                                rippleColor = Color.White
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1184,14 +1188,14 @@ fun SettingsScreen(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(16.dp),
                                             strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.secondary
+                                            color = onSaveApkGreen
                                         )
                                     } else {
                                         Icon(
                                             imageVector = AppIcons.Download,
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp),
-                                            tint = MaterialTheme.colorScheme.secondary
+                                            tint = onSaveApkGreen
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -1201,7 +1205,8 @@ fun SettingsScreen(
                                             else R.string.settings_save_apk_button
                                         ),
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = onSaveApkGreen,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1
                                     )
                                 }
@@ -2343,7 +2348,10 @@ private fun NicknameEditDialog(
                         },
                         placeholder = {
                             Text(
-                                text = stringResource(R.string.settings_nickname_dialog_hint),
+                                text = stringResource(
+                                    if (gender == UserGender.FEMALE) R.string.settings_nickname_dialog_hint_female
+                                    else R.string.settings_nickname_dialog_hint
+                                ),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         },
@@ -2391,7 +2399,7 @@ private fun NicknameEditDialog(
                         DialogActionButton(
                             text = stringResource(R.string.editor_confirm),
                             onClick = submit,
-                            style = DialogActionStyle.PRIMARY,
+                            style = DialogActionStyle.SAVE,
                             testTag = "nickname_dialog_save"
                         )
                         DialogActionButton(

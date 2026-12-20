@@ -437,7 +437,7 @@ fun RadarLoadingIndicator(
     size: Dp = 56.dp
 ) {
     val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
+    val secondary = LocalFlightLogColors.current.glowSecondary
     val track = LocalFlightLogColors.current.hairlineBorder
     val infinite = rememberInfiniteTransition(label = "radar_loader")
     val angleState = infinite.animateFloat(

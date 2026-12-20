@@ -7,11 +7,13 @@ import com.example.model.DurationReferenceGroup
 import com.example.model.FlightEntry
 import com.example.model.MoodTag
 import com.example.model.UserGender
+import com.example.ui.components.FLIGHT_BADGE_TIERS
 import com.example.ui.components.WeeklyGoalZone
 import com.example.ui.components.computeFlightBadgeSummary
 import com.example.ui.components.computeInitialEditorWindow
 import com.example.ui.components.hasEntryEditorUnsavedContent
 import com.example.ui.components.resolveWeeklyGoalZone
+import com.example.util.AppIconSwitcher
 import com.example.util.OemCompat
 import com.example.util.OemFamily
 import com.example.widget.FlightWidgetUpdater
@@ -388,6 +390,31 @@ class ExampleUnitTest {
         seenHeadlines.add(result.headline)
       }
       assertTrue("Expected diverse headlines for $sec sec bucket, got ${seenHeadlines.size}", seenHeadlines.size >= 6)
+    }
+  }
+
+  @Test
+  fun appIconSwitcher_resolvesAllFourThemeGenderAliases() {
+    val maleDark = AppIconSwitcher.resolveAliasName(isDark = true, gender = UserGender.MALE)
+    val maleLight = AppIconSwitcher.resolveAliasName(isDark = false, gender = UserGender.MALE)
+    val femaleDark = AppIconSwitcher.resolveAliasName(isDark = true, gender = UserGender.FEMALE)
+    val femaleLight = AppIconSwitcher.resolveAliasName(isDark = false, gender = UserGender.FEMALE)
+    assertEquals(
+      setOf(maleDark, maleLight, femaleDark, femaleLight).size,
+      4
+    )
+    assertTrue(maleDark.endsWith("LauncherDark"))
+    assertTrue(maleLight.endsWith("LauncherLight"))
+    assertTrue(femaleDark.endsWith("LauncherFemaleDark"))
+    assertTrue(femaleLight.endsWith("LauncherFemaleLight"))
+  }
+
+  @Test
+  fun flightBadgeTiers_haveDistinctFemaleTitlesAndSubtitles() {
+    assertEquals(6, FLIGHT_BADGE_TIERS.size)
+    for (tier in FLIGHT_BADGE_TIERS) {
+      assertNotEquals("Tier ${tier.level} title should differ by gender", tier.titleResFor(UserGender.MALE), tier.titleResFor(UserGender.FEMALE))
+      assertNotEquals("Tier ${tier.level} subtitle should differ by gender", tier.subtitleResFor(UserGender.MALE), tier.subtitleResFor(UserGender.FEMALE))
     }
   }
 }

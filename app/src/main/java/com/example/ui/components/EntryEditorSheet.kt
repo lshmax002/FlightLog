@@ -1105,15 +1105,16 @@ fun EntryEditorSheet(
             Spacer(modifier = Modifier.height(26.dp))
 
             val saveInteraction = remember { MutableInteractionSource() }
-            val primaryColor = MaterialTheme.colorScheme.primary
+            val saveColor = MaterialTheme.colorScheme.secondary
+            val onSaveColor = MaterialTheme.colorScheme.onSecondary
             LiquidGlassButton(
                 onClick = { attemptSave() },
                 enabled = !isSaving,
                 shape = RoundedCornerShape(16.dp),
                 tier = LiquidGlassTier.BUTTON,
-                tint = primaryColor.copy(alpha = if (extended.isDark) 0.80f else 0.88f),
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                borderColor = primaryColor.copy(alpha = 0.72f),
+                tint = saveColor.copy(alpha = if (extended.isDark) 0.84f else 0.90f),
+                contentColor = onSaveColor,
+                borderColor = saveColor.copy(alpha = 0.78f),
                 rippleColor = Color.White,
                 interactionSource = saveInteraction,
                 modifier = Modifier
@@ -1130,21 +1131,21 @@ fun EntryEditorSheet(
                         if (saving) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = onSaveColor,
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = stringResource(R.string.editor_saving),
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = onSaveColor,
                                 fontWeight = FontWeight.Bold
                             )
                         } else {
                             Text(
                                 text = stringResource(R.string.editor_save),
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = onSaveColor,
                                 fontWeight = FontWeight.Bold
                             )
                         }

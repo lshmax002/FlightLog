@@ -91,8 +91,9 @@ fun GalaxyWelcomeOverlay(
 ) {
     val extended = LocalFlightLogColors.current
     val isDark = extended.isDark
+    val isFemale = extended.isFemale
     val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
+    val secondary = extended.glowSecondary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val description = stringResource(R.string.galaxy_welcome_cd)
 
@@ -159,14 +160,40 @@ fun GalaxyWelcomeOverlay(
 
     val reusableStarPath = remember { Path() }
     val reusableRibbonPath = remember { Path() }
+    val excavatorPath = remember { Path() }
 
     // Palette tuned for deep cosmic velvet in dark mode and luminous aurora dawn in light mode
-    val deepBgCenter = if (isDark) Color(0xFF0F2142) else Color(0xFFE0F2FE)
-    val deepBgMid = if (isDark) Color(0xFF071022) else Color(0xFFCADFFD)
-    val deepBgEdge = if (isDark) Color(0xFF030612) else Color(0xFF9EC5F8)
+    val deepBgCenter = when {
+        isFemale && isDark -> Color(0xFF330C24)
+        isFemale -> Color(0xFFFFF1F7)
+        isDark -> Color(0xFF0F2142)
+        else -> Color(0xFFE0F2FE)
+    }
+    val deepBgMid = when {
+        isFemale && isDark -> Color(0xFF1A0614)
+        isFemale -> Color(0xFFFCE7F3)
+        isDark -> Color(0xFF071022)
+        else -> Color(0xFFCADFFD)
+    }
+    val deepBgEdge = when {
+        isFemale && isDark -> Color(0xFF0A0208)
+        isFemale -> Color(0xFFF9A8D4)
+        isDark -> Color(0xFF030612)
+        else -> Color(0xFF9EC5F8)
+    }
 
-    val streamColorA = if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
-    val streamColorB = if (isDark) Color(0xFF818CF8) else Color(0xFF6366F1)
+    val streamColorA = when {
+        isFemale && isDark -> Color(0xFFF472B6)
+        isFemale -> Color(0xFFDB2777)
+        isDark -> Color(0xFF38BDF8)
+        else -> Color(0xFF0284C7)
+    }
+    val streamColorB = when {
+        isFemale && isDark -> Color(0xFFFB7185)
+        isFemale -> Color(0xFFE11D6D)
+        isDark -> Color(0xFF818CF8)
+        else -> Color(0xFF6366F1)
+    }
     val streamColorC = if (isDark) Color(0xFFFDE68A) else Color(0xFFF59E0B)
     val coreWhite = if (isDark) Color(0xFFFFFFFF) else Color(0xFFFFFDF7)
     val accentCyan = lerp(primary, streamColorA, 0.55f)
@@ -532,14 +559,28 @@ fun GalaxyWelcomeOverlay(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                    contentDescription = null,
-                    tint = if (isDark) Color.White else primary,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .graphicsLayer { rotationZ = -35f }
-                )
+                if (isFemale) {
+                    Canvas(modifier = Modifier.size(54.dp)) {
+                        drawVectorExcavator(
+                            center = Offset(size.width * 0.44f, size.height * 0.56f),
+                            scalePx = size.minDimension * 0.88f,
+                            boomAngleDeg = -34f,
+                            stickAngleDeg = 60f,
+                            bucketAngleDeg = 46f,
+                            beaconGlow = 0.85f,
+                            path = excavatorPath
+                        )
+                    }
+                } else {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                        contentDescription = null,
+                        tint = if (isDark) Color.White else primary,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .graphicsLayer { rotationZ = -35f }
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(18.dp))
             Text(
@@ -548,7 +589,11 @@ fun GalaxyWelcomeOverlay(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 6.sp
                 ),
-                color = if (isDark) Color.White else Color(0xFF0F172A),
+                color = when {
+                    isDark -> Color.White
+                    isFemale -> Color(0xFF36051E)
+                    else -> Color(0xFF0F172A)
+                },
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -558,7 +603,12 @@ fun GalaxyWelcomeOverlay(
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 2.6.sp
                 ),
-                color = if (isDark) Color(0xFFBAE6FD) else Color(0xFF0369A1),
+                color = when {
+                    isFemale && isDark -> Color(0xFFFBCFE8)
+                    isFemale -> Color(0xFFBE185D)
+                    isDark -> Color(0xFFBAE6FD)
+                    else -> Color(0xFF0369A1)
+                },
                 textAlign = TextAlign.Center
             )
         }
@@ -592,7 +642,11 @@ fun GalaxyWelcomeOverlay(
             Text(
                 text = stringResource(R.string.galaxy_welcome_skip),
                 style = MaterialTheme.typography.labelMedium,
-                color = if (isDark) Color.White.copy(alpha = 0.85f) else Color(0xFF0F172A).copy(alpha = 0.78f)
+                color = when {
+                    isDark -> Color.White.copy(alpha = 0.85f)
+                    isFemale -> Color(0xFF36051E).copy(alpha = 0.80f)
+                    else -> Color(0xFF0F172A).copy(alpha = 0.78f)
+                }
             )
         }
     }
