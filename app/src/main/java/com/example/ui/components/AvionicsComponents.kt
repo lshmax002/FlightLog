@@ -472,14 +472,16 @@ fun EntryListItemCard(
                             .background(badgeBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (isFemale && !entry.isFavorite) {
+                        if (isFemale) {
                             Canvas(modifier = Modifier.size(32.dp)) {
                                 drawVectorExcavator(
                                     center = Offset(size.width * 0.44f, size.height * 0.56f),
                                     scalePx = 22.dp.toPx(),
-                                    boomAngleDeg = -36f,
-                                    stickAngleDeg = 64f,
-                                    bucketAngleDeg = 52f,
+                                    boomAngleDeg = if (entry.isFavorite) -44f else -38f,
+                                    stickAngleDeg = if (entry.isFavorite) 68f else 66f,
+                                    bucketAngleDeg = if (entry.isFavorite) 92f else 54f,
+                                    beaconGlow = if (entry.isFavorite) 1f else 0.15f,
+                                    scoopFill = if (entry.isFavorite) 1f else 0f,
                                     path = excavatorPath
                                 )
                             }
@@ -636,6 +638,7 @@ fun EmptyStateCard(
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null
 ) {
+    val isFemale = LocalFlightLogColors.current.isFemale
     AvionicsCard(
         modifier = modifier.fillMaxWidth(),
         cornerRadius = 24.dp
@@ -643,11 +646,22 @@ fun EmptyStateCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(
+                    horizontal = if (isFemale) 14.dp else 24.dp,
+                    vertical = if (isFemale) 16.dp else 28.dp
+                ),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            FlyingPaperPlaneIllustration()
-            Spacer(modifier = Modifier.height(10.dp))
+            if (isFemale) {
+                OreTruckJourneyIllustration(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(144.dp)
+                )
+            } else {
+                FlyingPaperPlaneIllustration()
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,

@@ -687,5 +687,6 @@
     <string name="star_badge_motto_3_female">「真正的晶脉从不埋在表层，而在每一次温柔觉察里。」</string>
     <string name="star_badge_motto_4_female">「地心越深，工程灯与星光晶泉的呼应越明亮。」</string>
     <string name="star_badge_motto_5_female">「离线独掘亦是探险，安全与私密始终为你护航。」</string>
+    <string name="trends_empty_subtitle_female">切换其他周期，或前往记录页新增一条矿脉。</string>
     <string name="cd_app_logo_female">应用图标：点击挖掘弹出星光晶石，长按查看地下星泉秘密徽章</string>
 </resources>

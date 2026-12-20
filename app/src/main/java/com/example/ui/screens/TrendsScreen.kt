@@ -386,9 +386,13 @@ fun TrendsScreen(
 
                     if (report.totalCount == 0) {
                         item(key = "period_empty") {
+                            val isFemaleTrends = LocalFlightLogColors.current.isFemale
                             EmptyStateCard(
                                 title = stringResource(R.string.trends_empty_title),
-                                subtitle = stringResource(R.string.trends_empty_subtitle),
+                                subtitle = stringResource(
+                                    if (isFemaleTrends) R.string.trends_empty_subtitle_female
+                                    else R.string.trends_empty_subtitle
+                                ),
                                 modifier = Modifier.animateItem()
                             )
                         }

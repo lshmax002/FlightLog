@@ -93,6 +93,53 @@ fun OreTruckEmptyStateCard(
     subtitle: String,
     modifier: Modifier = Modifier
 ) {
+    AvionicsCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("ore_truck_empty_state"),
+        cornerRadius = 22.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            OreTruckJourneyIllustration(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(144.dp)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+        }
+    }
+}
+
+/**
+ * Reusable dynamic ore-truck journey diorama for Female mode empty states
+ * (Counter, History, Trends, and Detail screens).
+ */
+@Composable
+fun OreTruckJourneyIllustration(
+    modifier: Modifier = Modifier
+) {
     val extended = LocalFlightLogColors.current
     val isDark = extended.isDark
     val primary = MaterialTheme.colorScheme.primary
@@ -116,32 +163,18 @@ fun OreTruckEmptyStateCard(
     val reusablePath = remember { Path() }
     val mountainPath = remember { Path() }
 
-    AvionicsCard(
+    Canvas(
         modifier = modifier
-            .fillMaxWidth()
-            .testTag("ore_truck_empty_state"),
-        cornerRadius = 22.dp
+            .clip(RoundedCornerShape(16.dp))
+            .semantics { contentDescription = sceneCd }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(144.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .semantics { contentDescription = sceneCd }
-            ) {
-                val w = size.width
-                val h = size.height
-                if (w <= 8f || h <= 8f) return@Canvas
-                val t = elapsedSec
-                val roadY = h * 0.78f
+        val w = size.width
+        val h = size.height
+        if (w <= 8f || h <= 8f) return@Canvas
+        val t = elapsedSec
+        val roadY = h * 0.78f
 
-                clipRect {
+        clipRect {
                     // 1. Sakura twilight sky gradient
                     val skyBrush = if (isDark) {
                         Brush.verticalGradient(
@@ -421,26 +454,6 @@ fun OreTruckEmptyStateCard(
                         accentPink = primary,
                         path = reusablePath
                     )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 }

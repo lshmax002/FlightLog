@@ -1060,24 +1060,30 @@ private fun LaunchDialButton(
                     val press = pressProgressState.value
                     val charge = rocketState?.chargeAnim?.value ?: 0f
                     val launching = pulseTrigger > 0 && t < 0.999f
-                    val scoopSwing = if (launching) {
-                        sin(t.coerceIn(0f, 1f) * PI).toFloat()
-                    } else 0f
+                    val digPose = if (launching) {
+                        sampleExcavatorDigPose(t)
+                    } else {
+                        null
+                    }
                     val chargeVib = if (charge > 0.004f) {
-                        sin((rocketState?.phaseSeconds ?: 0f) * 38f) * 9f * charge
+                        sin((rocketState?.phaseSeconds ?: 0f) * 38f) * 8f * charge
                     } else 0f
-                    val boomDeg = -36f + press * 14f - scoopSwing * 24f + charge * 18f + chargeVib * 0.4f
-                    val stickDeg = 64f - press * 12f + scoopSwing * 32f - charge * 26f + chargeVib * 0.6f
-                    val bucketDeg = 52f + press * 16f - scoopSwing * 46f + charge * 22f
+                    val boomDeg = (digPose?.boomAngleDeg ?: -38f) + press * 10f + charge * 14f + chargeVib * 0.35f
+                    val stickDeg = (digPose?.stickAngleDeg ?: 66f) - press * 12f - charge * 22f + chargeVib * 0.55f
+                    val bucketDeg = (digPose?.bucketAngleDeg ?: 54f) + press * 14f + charge * 18f
                     val beaconGlow = (0.38f + beaconPulseProvider().coerceIn(0f, 1f) * 0.62f + charge * 0.5f).coerceIn(0f, 1f)
                     drawVectorExcavator(
-                        center = Offset(size.width * 0.44f, size.height * 0.54f),
+                        center = Offset(size.width * 0.43f, size.height * 0.54f),
                         scalePx = 42.dp.toPx(),
                         boomAngleDeg = boomDeg,
                         stickAngleDeg = stickDeg,
                         bucketAngleDeg = bucketDeg,
-                        treadPhase = if (launching) t * 2f else charge * 3f,
+                        treadPhase = digPose?.treadPhase ?: (charge * 3f),
                         beaconGlow = beaconGlow,
+                        chassisPitchDeg = digPose?.chassisPitchDeg ?: (press * 1.8f),
+                        cabLiftU = digPose?.cabLiftU ?: 0f,
+                        scoopFill = digPose?.scoopFill ?: 0f,
+                        showGroundSeam = launching || press > 0.15f,
                         path = excavatorPath
                     )
                 }

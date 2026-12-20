@@ -1044,7 +1044,7 @@ object FlightWidgetUpdater {
                     // Fast path: 1 tiny zero-bitmap partial update (counts + active button + 120Hz AVD trigger)
                     val launchViews = RemoteViews(appContext.packageName, size.layoutRes).apply {
                         bindDataViews(appContext, this, size, optimistic, now)
-                        applyLaunchVisuals(this, size, optimistic.darkOverride)
+                        applyLaunchVisuals(this, size, optimistic.darkOverride, optimistic.isFemale)
                     }
                     runCatching { manager.partiallyUpdateAppWidget(appWidgetId, launchViews) }
                     settleJob = scheduleSettle(appContext, manager, size, appWidgetId)
@@ -1074,7 +1074,7 @@ object FlightWidgetUpdater {
                     val darkOverride = WidgetThemeHelper.effectiveDark(appContext, getCachedDarkOverride(appContext), isFemaleCached)
                     if (isFreshLayout) {
                         val launchViews = RemoteViews(appContext.packageName, size.layoutRes).apply {
-                            applyLaunchVisuals(this, size, darkOverride)
+                            applyLaunchVisuals(this, size, darkOverride, isFemaleCached)
                         }
                         runCatching { manager.partiallyUpdateAppWidget(appWidgetId, launchViews) }
                         settleJob = scheduleSettle(appContext, manager, size, appWidgetId)
@@ -1190,6 +1190,7 @@ object FlightWidgetUpdater {
                     applyRestingButtonVisuals(appContext, this, size, timerRunning, isPaused, darkOverride, isFemaleCached)
                     bindTimerGauge(this, size, timerRunning, isPaused, timerStartElapsed, accumulatedMs)
                     setViewVisibility(R.id.widget_fx_anim, View.GONE)
+                    setViewVisibility(R.id.widget_fx_anim_female, View.GONE)
                     setViewVisibility(R.id.widget_blocked_overlay, View.GONE)
                 }
                 runCatching { manager.partiallyUpdateAppWidget(appWidgetId, settle) }
@@ -1645,6 +1646,7 @@ object FlightWidgetUpdater {
                 isFemale = isFemale
             )
             setViewVisibility(R.id.widget_fx_anim, View.GONE)
+            setViewVisibility(R.id.widget_fx_anim_female, View.GONE)
             setViewVisibility(R.id.widget_blocked_overlay, View.GONE)
         }
         val extras = Bundle().apply {
@@ -1795,7 +1797,8 @@ object FlightWidgetUpdater {
     private fun applyLaunchVisuals(
         views: RemoteViews,
         @Suppress("UNUSED_PARAMETER") size: WidgetSize,
-        isDarkOverride: Boolean? = null
+        isDarkOverride: Boolean? = null,
+        isFemale: Boolean = false
     ) {
         views.setInt(
             R.id.widget_btn_plus_one,
@@ -1804,8 +1807,15 @@ object FlightWidgetUpdater {
         )
         views.setViewVisibility(R.id.widget_btn_icon, View.INVISIBLE)
         // Toggle GONE -> VISIBLE so rapid taps cleanly restart the RenderThread AVD
-        views.setViewVisibility(R.id.widget_fx_anim, View.GONE)
-        views.setViewVisibility(R.id.widget_fx_anim, View.VISIBLE)
+        if (isFemale) {
+            views.setViewVisibility(R.id.widget_fx_anim, View.GONE)
+            views.setViewVisibility(R.id.widget_fx_anim_female, View.GONE)
+            views.setViewVisibility(R.id.widget_fx_anim_female, View.VISIBLE)
+        } else {
+            views.setViewVisibility(R.id.widget_fx_anim_female, View.GONE)
+            views.setViewVisibility(R.id.widget_fx_anim, View.GONE)
+            views.setViewVisibility(R.id.widget_fx_anim, View.VISIBLE)
+        }
     }
 
     private fun pushButtonState(
@@ -2043,6 +2053,7 @@ object FlightWidgetUpdater {
             isFemale = snapshot.isFemale
         )
         views.setViewVisibility(R.id.widget_fx_anim, View.GONE)
+        views.setViewVisibility(R.id.widget_fx_anim_female, View.GONE)
         views.setViewVisibility(R.id.widget_blocked_overlay, View.GONE)
 
         // Click on +1 button -> high-priority foreground broadcast to this provider

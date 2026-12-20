@@ -674,22 +674,39 @@ fun PinLockScreen(
                         onDrawBehind {
                             val t = unlockAnim.value
                             if (t > 0.008f) {
-                                drawUnlockTakeoffFx(
-                                    t = t,
-                                    origin = origin,
-                                    primary = primary,
-                                    secondary = secondary,
-                                    gold = goldColor,
-                                    bright = brightColor,
-                                    flashBrush = flashBrush,
-                                    flashRadius = flashR,
-                                    planeHaloBrush = planeHaloBrush,
-                                    planeHaloRadius = haloR,
-                                    upperPath = upperPath,
-                                    lowerPath = lowerPath,
-                                    creasePath = creasePath,
-                                    starPath = starPath
-                                )
+                                if (extended.isFemale) {
+                                    drawUnlockExcavatorCrystalFx(
+                                        t = t,
+                                        origin = origin,
+                                        primary = primary,
+                                        secondary = secondary,
+                                        gold = goldColor,
+                                        bright = brightColor,
+                                        flashBrush = flashBrush,
+                                        flashRadius = flashR,
+                                        gemHaloBrush = planeHaloBrush,
+                                        gemHaloRadius = haloR,
+                                        gemPath = upperPath,
+                                        starPath = starPath
+                                    )
+                                } else {
+                                    drawUnlockTakeoffFx(
+                                        t = t,
+                                        origin = origin,
+                                        primary = primary,
+                                        secondary = secondary,
+                                        gold = goldColor,
+                                        bright = brightColor,
+                                        flashBrush = flashBrush,
+                                        flashRadius = flashR,
+                                        planeHaloBrush = planeHaloBrush,
+                                        planeHaloRadius = haloR,
+                                        upperPath = upperPath,
+                                        lowerPath = lowerPath,
+                                        creasePath = creasePath,
+                                        starPath = starPath
+                                    )
+                                }
                             }
                         }
                     }
@@ -2081,6 +2098,170 @@ private fun DrawScope.drawUnlockTakeoffFx(
             drawPath(lowerPath, color = primary.copy(alpha = fade))
             drawPath(creasePath, color = lerp(primary, Color.Black, 0.32f).copy(alpha = fade * 0.85f))
         }
+    }
+}
+
+private fun DrawScope.drawUnlockExcavatorCrystalFx(
+    t: Float,
+    origin: Offset,
+    primary: Color,
+    secondary: Color,
+    gold: Color,
+    bright: Color,
+    flashBrush: Brush,
+    flashRadius: Float,
+    gemHaloBrush: Brush,
+    gemHaloRadius: Float,
+    gemPath: Path,
+    starPath: Path
+) {
+    val clamped = t.coerceIn(0f, 1f)
+
+    // Luminous sakura + emerald unlock bloom flash
+    val flashT = (clamped / 0.44f).coerceIn(0f, 1f)
+    if (flashT < 1f) {
+        val flashAlpha = (1f - flashT).pow(1.75f) * 0.84f
+        val flashScale = 0.48f + 0.68f * (1f - (1f - flashT).pow(2))
+        drawCircle(
+            brush = flashBrush,
+            radius = flashRadius * flashScale,
+            center = origin,
+            alpha = flashAlpha
+        )
+    }
+
+    // Triple staggered prism shockwaves (sakura pink -> emerald unlock -> bright gold)
+    val rMax = 168.dp.toPx()
+    val w1 = (clamped / 0.72f).coerceIn(0f, 1f)
+    if (w1 < 1f) {
+        drawCircle(
+            color = primary.copy(alpha = (1f - w1).pow(1.45f) * 0.78f),
+            radius = 36.dp.toPx() + rMax * (1f - (1f - w1).pow(2)),
+            center = origin,
+            style = Stroke(width = 3.2.dp.toPx())
+        )
+    }
+    val w2 = ((clamped - 0.09f) / 0.70f).coerceIn(0f, 1f)
+    if (w2 > 0f && w2 < 1f) {
+        drawCircle(
+            color = secondary.copy(alpha = (1f - w2).pow(1.5f) * 0.72f),
+            radius = 30.dp.toPx() + rMax * 0.88f * (1f - (1f - w2).pow(2)),
+            center = origin,
+            style = Stroke(width = 2.3.dp.toPx())
+        )
+    }
+    val w3 = ((clamped - 0.18f) / 0.68f).coerceIn(0f, 1f)
+    if (w3 > 0f && w3 < 1f) {
+        drawCircle(
+            color = gold.copy(alpha = (1f - w3).pow(1.55f) * 0.62f),
+            radius = 26.dp.toPx() + rMax * 0.74f * (1f - (1f - w3).pow(2)),
+            center = origin,
+            style = Stroke(width = 1.6.dp.toPx())
+        )
+    }
+
+    // 16 bursting crystal shards, golden nuggets & sparkling diamond stars
+    val sparkEased = 1f - (1f - clamped).pow(2.2f)
+    val sparkAlpha = (1f - clamped).pow(1.30f) * 0.94f
+    if (sparkAlpha > 0.02f) {
+        for (i in 0 until 16) {
+            val dist = (64f + (i % 4) * 26f).dp.toPx() * sparkEased
+            val pos = Offset(
+                origin.x + UNLOCK_SPARK_TRIG[i * 2] * dist,
+                origin.y + UNLOCK_SPARK_TRIG[i * 2 + 1] * dist
+            )
+            when (i % 3) {
+                0 -> {
+                    val r = (5.4f + (i % 2) * 1.8f).dp.toPx() * (1f - clamped * 0.35f)
+                    drawFacetedCrystalGem(
+                        path = gemPath,
+                        center = pos,
+                        radiusPx = r,
+                        rotationDeg = clamped * (if (i % 2 == 0) 210f else -210f) + i * 24f,
+                        primaryColor = if (i % 6 == 0) gold else primary,
+                        highlightColor = bright,
+                        edgeColor = if (i % 6 == 0) Color(0xFFB45309) else Color(0xFF9D174D),
+                        alpha = sparkAlpha
+                    )
+                }
+                1 -> {
+                    val r = (5.0f + (i % 2) * 1.6f).dp.toPx() * (1f - clamped * 0.42f)
+                    drawFourPointStar(starPath, pos, r, lerp(primary, bright, 0.45f).copy(alpha = sparkAlpha))
+                }
+                else -> {
+                    val r = (2.4f + (i % 3) * 0.9f).dp.toPx() * (1f - clamped * 0.40f)
+                    drawCircle(color = secondary.copy(alpha = sparkAlpha * 0.88f), radius = r, center = pos)
+                }
+            }
+        }
+    }
+
+    // Hero faceted crystal gem blossoming upward on a luminous sakura-emerald ribbon
+    val ctrl = Offset(origin.x - 16.dp.toPx(), origin.y - 38.dp.toPx())
+    val end = Offset(origin.x + 8.dp.toPx(), origin.y - 104.dp.toPx())
+    val eased = 1f - (1f - clamped).pow(3)
+    val fade = if (clamped < 0.65f) 1f else (1f - (clamped - 0.65f) / 0.35f).coerceIn(0f, 1f)
+
+    // Sparkling curved rise trail
+    val tail = (eased - 0.52f).coerceIn(0f, 1f)
+    var prev = lockQuad(origin, ctrl, end, tail)
+    val steps = 14
+    for (i in 1..steps) {
+        val frac = i.toFloat() / steps.toFloat()
+        val u = tail + (eased - tail) * frac
+        val curr = lockQuad(origin, ctrl, end, u)
+        val a = frac.pow(1.6f) * fade
+        drawLine(
+            color = primary.copy(alpha = a * 0.36f),
+            start = prev,
+            end = curr,
+            strokeWidth = 3.dp.toPx() + frac * 12.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = lerp(secondary, bright, frac).copy(alpha = a * 0.82f),
+            start = prev,
+            end = curr,
+            strokeWidth = 1.2.dp.toPx() + frac * 3.8.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        prev = curr
+    }
+
+    // Giant spinning radiant pink-gold crystal gem with flanking star glints
+    val gemPos = lockQuad(origin, ctrl, end, eased)
+    val gemScale = (0.55f + 0.65f * sin(clamped.coerceAtMost(0.82f) * PI).toFloat()).coerceAtLeast(0.45f)
+    val gemR = 16.5.dp.toPx() * gemScale
+    translate(gemPos.x, gemPos.y) {
+        drawCircle(
+            brush = gemHaloBrush,
+            radius = gemHaloRadius * (0.9f + 0.4f * gemScale),
+            center = Offset.Zero,
+            alpha = fade * 0.88f
+        )
+        drawFacetedCrystalGem(
+            path = gemPath,
+            center = Offset.Zero,
+            radiusPx = gemR,
+            rotationDeg = -22f + clamped * 195f,
+            primaryColor = primary,
+            highlightColor = bright,
+            edgeColor = Color(0xFF9D174D),
+            alpha = fade
+        )
+        val twinkle = sin(clamped * PI).toFloat()
+        drawFourPointStar(
+            path = starPath,
+            center = Offset(-gemR * 1.15f, -gemR * 0.72f),
+            outerRadius = 7.5.dp.toPx() * twinkle,
+            color = gold.copy(alpha = fade * twinkle)
+        )
+        drawFourPointStar(
+            path = starPath,
+            center = Offset(gemR * 1.08f, -gemR * 0.35f),
+            outerRadius = 5.5.dp.toPx() * twinkle,
+            color = bright.copy(alpha = fade * twinkle)
+        )
     }
 }
 

@@ -445,6 +445,23 @@
         android:minWidth="0dp"
         android:visibility="gone" />
 
+    <ProgressBar
+        android:id="@+id/widget_fx_anim_female"
+        android:layout_width="168dp"
+        android:layout_height="104dp"
+        android:layout_gravity="end|bottom"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="no"
+        android:indeterminate="true"
+        android:indeterminateDrawable="@drawable/avd_widget_dig_card"
+        android:indeterminateOnly="true"
+        android:maxHeight="1000dp"
+        android:maxWidth="1000dp"
+        android:minHeight="0dp"
+        android:minWidth="0dp"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/widget_blocked_overlay"
         android:layout_width="match_parent"
