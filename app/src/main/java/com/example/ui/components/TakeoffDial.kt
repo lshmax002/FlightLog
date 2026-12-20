@@ -1134,9 +1134,9 @@ private fun LaunchDialButton(
             Spacer(modifier = Modifier.height(if (isFemale && !isTimerRunning) 6.dp else 10.dp))
             Text(
                 text = when {
-                    chargeStage == 1 && isFemale -> stringResource(R.string.geyser_stage_title_3)
+                    chargeStage == 1 && isFemale -> stringResource(R.string.geyser_stage_title_1)
                     chargeStage == 2 && isFemale -> stringResource(R.string.geyser_stage_title_2)
-                    chargeStage >= 3 && isFemale -> stringResource(R.string.geyser_stage_title_1)
+                    chargeStage >= 3 && isFemale -> stringResource(R.string.geyser_stage_title_3)
                     chargeStage == 1 -> stringResource(R.string.rocket_stage_title_3)
                     chargeStage == 2 -> stringResource(R.string.rocket_stage_title_2)
                     chargeStage >= 3 -> stringResource(R.string.rocket_stage_title_1)

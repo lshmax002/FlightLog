@@ -81,6 +81,12 @@ val LocalBottomGlassBarInset = compositionLocalOf { 0.dp }
 val LocalTopGlassBarInset = compositionLocalOf { 0.dp }
 
 /**
+ * Indicates whether the hosting top-level pager tab is currently active or being swiped into view.
+ * Off-screen tabs set this to `false` so continuous ambient Canvas loops pause cleanly until needed.
+ */
+val LocalPageActive = compositionLocalOf { true }
+
+/**
  * Optical hierarchy balancing refractive drama on focal controls against silky frame pacing
  * inside dense scrollable lists.
  */

@@ -1,11 +1,6 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,10 +8,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -95,24 +96,31 @@ private class PaperPlanePathCache {
  */
 @Composable
 fun FlyingPaperPlaneIllustration(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isActive: Boolean = LocalPageActive.current
 ) {
     val isDark = LocalFlightLogColors.current.isDark
     val primary = MaterialTheme.colorScheme.primary
     val secondary = LocalFlightLogColors.current.glowSecondary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    val transition = rememberInfiniteTransition(label = "empty_paper_plane_flight")
-    val phaseState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = TWO_PI,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = FLIGHT_CYCLE_MS, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "empty_paper_plane_phase"
-    )
+    val phaseState = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(lifecycleOwner, isActive) {
+        if (!isActive) return@LaunchedEffect
+        val radPerSec = TWO_PI / (FLIGHT_CYCLE_MS / 1_000f)
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastNanos = SystemClock.elapsedRealtimeNanos()
+            while (true) {
+                withFrameNanos { nowNanos ->
+                    val dt = ((nowNanos - lastNanos) * 1e-9).toFloat().coerceIn(0f, 0.05f)
+                    phaseState.floatValue = (phaseState.floatValue + dt * radPerSec) % TWO_PI
+                    lastNanos = nowNanos
+                }
+            }
+        }
+    }
 
     val pathCache = remember { PaperPlanePathCache() }
 
@@ -237,7 +245,7 @@ fun FlyingPaperPlaneIllustration(
                 buildPaperPlaneGeometry(pathCache, basePlaneSize)
 
                 onDrawBehind {
-                    val t = phaseState.value
+                    val t = phaseState.floatValue
 
                     // 1. Soft atmospheric glows
                     drawCircle(brush = auraLeftBrush, radius = auraLeftR, center = auraLeftCenter)

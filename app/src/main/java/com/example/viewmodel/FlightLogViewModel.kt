@@ -2,10 +2,17 @@ package com.example.viewmodel
 
 import android.content.Context
 import android.os.SystemClock
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.data.FlightEntryRepository
+import com.example.domain.DashboardSummary
+import com.example.domain.DateTimeUtils
+import com.example.domain.DayGroup
+import com.example.domain.FlightStatsCalculator
+import com.example.domain.HeatmapCell
+import com.example.domain.TrendReport
 import com.example.model.BatchEntryUpdate
 import com.example.model.EntryConstraints
 import com.example.model.EntryDraft
@@ -15,9 +22,11 @@ import com.example.model.MoodTag
 import com.example.model.StopwatchResult
 import com.example.model.TrendPeriodMode
 import com.example.model.UiState
+import com.example.util.AppDispatchers
 import com.example.widget.FlightWidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,12 +35,54 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+@Immutable
+data class ShellComputedData(
+    val entriesState: UiState<List<FlightEntry>> = UiState.Loading,
+    val intervalMap: Map<String, Long?> = emptyMap(),
+    val dashboardSummary: DashboardSummary = DashboardSummary(),
+    val recentEntries: List<FlightEntry> = emptyList()
+)
+
+@Immutable
+data class HistoryComputedData(
+    val entriesState: UiState<List<FlightEntry>> = UiState.Loading,
+    val nowMillis: Long = 0L,
+    val favoriteCount: Int = 0,
+    val filteredEntries: List<FlightEntry> = emptyList(),
+    val dayGroups: List<DayGroup> = emptyList(),
+    val visibleIds: Set<String> = emptySet(),
+    val calendarMonthStartMillis: Long = 0L,
+    val calendarCells: List<HeatmapCell?> = emptyList()
+)
+
+@Immutable
+data class TrendComputedData(
+    val entriesState: UiState<List<FlightEntry>> = UiState.Loading,
+    val mode: TrendPeriodMode = TrendPeriodMode.WEEK,
+    val periodOffset: Int = 0,
+    val report: TrendReport? = null
+)
+
+private data class HistoryFilterParams(
+    val rangeFilter: HistoryRangeFilter,
+    val moodFilter: Set<MoodTag>,
+    val favoritesOnly: Boolean,
+    val selectedDayKey: String?,
+    val calendarExpanded: Boolean,
+    val calendarMonthOffset: Int
+)
 
 sealed interface FlightUiEvent {
     data class EntryQuickAdded(val entryId: String) : FlightUiEvent
@@ -55,6 +106,18 @@ class FlightLogViewModel(
 
     private val appContext: Context = appContext.applicationContext
 
+    private val todLabels: List<String> = listOf(
+        this.appContext.getString(R.string.trends_tod_midnight),
+        this.appContext.getString(R.string.trends_tod_late_night),
+        this.appContext.getString(R.string.trends_tod_morning),
+        this.appContext.getString(R.string.trends_tod_afternoon),
+        this.appContext.getString(R.string.trends_tod_evening)
+    )
+
+    private val moodLabels: Map<MoodTag, String> = MoodTag.entries.associateWith { tag ->
+        this.appContext.getString(tag.labelRes)
+    }
+
     private val retryTrigger = MutableStateFlow(0)
 
     val entriesState: StateFlow<UiState<List<FlightEntry>>> = retryTrigger
@@ -70,6 +133,21 @@ class FlightLogViewModel(
             scope = viewModelScope,
             started = SharingStarted.Lazily,
             initialValue = UiState.Loading
+        )
+
+    private val minuteBucketFlow = flow {
+        while (true) {
+            val now = System.currentTimeMillis()
+            emit(now / 60_000L)
+            val delayToNextMinute = (60_000L - (now % 60_000L)).coerceAtLeast(1_000L)
+            delay(delayToNextMinute)
+        }
+    }
+        .distinctUntilChanged()
+        .shareIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            replay = 1
         )
 
     private val _isMutating = MutableStateFlow(false)
@@ -113,6 +191,141 @@ class FlightLogViewModel(
         FlightWidgetUpdater.isTimerPaused(this.appContext)
     )
     val isStopwatchPaused: StateFlow<Boolean> = _isStopwatchPaused.asStateFlow()
+
+    val shellComputedState: StateFlow<ShellComputedData> = combine(
+        entriesState,
+        minuteBucketFlow
+    ) { state, _ ->
+        when (state) {
+            is UiState.Success -> {
+                val entries = state.data
+                val now = System.currentTimeMillis()
+                ShellComputedData(
+                    entriesState = state,
+                    intervalMap = FlightStatsCalculator.buildIntervalMap(entries),
+                    dashboardSummary = FlightStatsCalculator.computeDashboard(entries, now),
+                    recentEntries = FlightStatsCalculator.recentEntries(entries, 3)
+                )
+            }
+            else -> ShellComputedData(entriesState = state)
+        }
+    }
+        .flowOn(AppDispatchers.cpu)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            initialValue = ShellComputedData()
+        )
+
+    private val historyFilterParamsFlow = combine(
+        combine(_historyRange, _historyMood, _historyFavoritesOnly) { range, mood, fav ->
+            Triple(range, mood, fav)
+        },
+        combine(_historySelectedDayKey, _historyCalendarExpanded, _historyCalendarMonthOffset) { dayKey, expanded, monthOffset ->
+            Triple(dayKey, expanded, monthOffset)
+        }
+    ) { left, right ->
+        HistoryFilterParams(
+            rangeFilter = left.first,
+            moodFilter = left.second,
+            favoritesOnly = left.third,
+            selectedDayKey = right.first,
+            calendarExpanded = right.second,
+            calendarMonthOffset = right.third
+        )
+    }
+
+    val historyComputedState: StateFlow<HistoryComputedData> = combine(
+        entriesState,
+        historyFilterParamsFlow,
+        minuteBucketFlow
+    ) { state, params, _ ->
+        when (state) {
+            is UiState.Success -> {
+                val allEntries = state.data
+                val now = System.currentTimeMillis()
+                val favoriteCount = allEntries.count { it.isFavorite }
+                val weekStart = DateTimeUtils.startOfWeekMonday(now, 0)
+                val monthStart = DateTimeUtils.startOfMonth(now, 0)
+                val filteredEntries = allEntries.filter { entry ->
+                    val t = entry.occurredAtMillis
+                    val matchDay = params.selectedDayKey == null || DateTimeUtils.dayKey(t) == params.selectedDayKey
+                    val matchRange = when (params.rangeFilter) {
+                        HistoryRangeFilter.ALL -> true
+                        HistoryRangeFilter.WEEK -> t >= weekStart
+                        HistoryRangeFilter.MONTH -> t >= monthStart
+                    }
+                    val matchMood = params.moodFilter.isEmpty() || params.moodFilter.all { it in entry.moodTags }
+                    val matchFav = !params.favoritesOnly || entry.isFavorite
+                    matchDay && matchRange && matchMood && matchFav
+                }
+                val dayGroups = FlightStatsCalculator.groupEntriesByDay(filteredEntries)
+                val visibleIds = filteredEntries.mapTo(LinkedHashSet(filteredEntries.size)) { it.id }
+                val calendarMonthStart = DateTimeUtils.startOfMonth(now, params.calendarMonthOffset)
+                val calendarCells = if (params.calendarExpanded) {
+                    FlightStatsCalculator.buildMonthCalendarCounts(allEntries, calendarMonthStart, now)
+                } else {
+                    emptyList()
+                }
+                HistoryComputedData(
+                    entriesState = state,
+                    nowMillis = now,
+                    favoriteCount = favoriteCount,
+                    filteredEntries = filteredEntries,
+                    dayGroups = dayGroups,
+                    visibleIds = visibleIds,
+                    calendarMonthStartMillis = calendarMonthStart,
+                    calendarCells = calendarCells
+                )
+            }
+            else -> HistoryComputedData(entriesState = state)
+        }
+    }
+        .flowOn(AppDispatchers.cpu)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            initialValue = HistoryComputedData()
+        )
+
+    val trendComputedState: StateFlow<TrendComputedData> = combine(
+        entriesState,
+        _trendMode,
+        _trendPeriodOffset,
+        minuteBucketFlow
+    ) { state, mode, offset, _ ->
+        when (state) {
+            is UiState.Success -> {
+                val now = System.currentTimeMillis()
+                val report = FlightStatsCalculator.computeTrendReport(
+                    entriesDesc = state.data,
+                    mode = mode,
+                    periodOffset = offset,
+                    nowMillis = now,
+                    todLabels = todLabels,
+                    moodLabelProvider = { tag -> moodLabels[tag] ?: this.appContext.getString(tag.labelRes) }
+                )
+                TrendComputedData(
+                    entriesState = state,
+                    mode = mode,
+                    periodOffset = offset,
+                    report = report
+                )
+            }
+            else -> TrendComputedData(
+                entriesState = state,
+                mode = mode,
+                periodOffset = offset,
+                report = null
+            )
+        }
+    }
+        .flowOn(AppDispatchers.cpu)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            initialValue = TrendComputedData()
+        )
 
     init {
         viewModelScope.launch {

@@ -135,27 +135,31 @@ fun CounterScreen(
     rocketState: RocketEasterEggState? = null,
     onRocketChargeStart: () -> Unit = {},
     onRocketChargeCancel: () -> Unit = {},
-    onDialCenterChanged: (Offset) -> Unit = {}
+    onDialCenterChanged: (Offset) -> Unit = {},
+    precomputedSummary: DashboardSummary? = null,
+    precomputedRecent: List<FlightEntry>? = null
 ) {
     when (entriesState) {
         is UiState.Loading -> LoadingStateBox(modifier)
         is UiState.Error -> ErrorStateCard(message = entriesState.message, onRetry = onRetry, modifier = modifier)
         is UiState.Success -> {
             val entries = entriesState.data
-            // Only wake summary computation once per minute at the minute boundary (not every second)
+            // Only wake fallback summary computation when precomputed CPU state is not supplied.
             var minuteBucket by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
-            LaunchedEffect(Unit) {
-                while (true) {
-                    val now = System.currentTimeMillis()
-                    minuteBucket = now / 60_000L
-                    val delayToNextMinute = (60_000L - (now % 60_000L)).coerceAtLeast(1_000L)
-                    delay(delayToNextMinute)
+            LaunchedEffect(precomputedSummary == null) {
+                if (precomputedSummary == null) {
+                    while (true) {
+                        val now = System.currentTimeMillis()
+                        minuteBucket = now / 60_000L
+                        val delayToNextMinute = (60_000L - (now % 60_000L)).coerceAtLeast(1_000L)
+                        delay(delayToNextMinute)
+                    }
                 }
             }
-            val summary = remember(entries, minuteBucket) {
+            val summary = precomputedSummary ?: remember(entries, minuteBucket) {
                 FlightStatsCalculator.computeDashboard(entries, System.currentTimeMillis())
             }
-            val recent = remember(entries) {
+            val recent = precomputedRecent ?: remember(entries) {
                 FlightStatsCalculator.recentEntries(entries, 3)
             }
 

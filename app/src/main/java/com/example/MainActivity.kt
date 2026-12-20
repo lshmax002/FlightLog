@@ -11,6 +11,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -65,6 +66,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -102,6 +105,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -132,7 +136,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -163,6 +166,7 @@ import com.example.ui.components.InteractiveTopBarLogo
 import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.LocalBottomGlassBarInset
 import com.example.ui.components.LocalLiquidBackdrop
+import com.example.ui.components.LocalPageActive
 import com.example.ui.components.LocalTopGlassBarInset
 import com.example.ui.components.PinLockScreen
 import com.example.ui.components.PrivacyShieldOverlay
@@ -202,14 +206,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
+private const val ROUTE_MAIN_TABS = "main_tabs"
 private const val ROUTE_COUNTER = "counter"
 private const val ROUTE_HISTORY = "history"
 private const val ROUTE_TRENDS = "trends"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_DETAIL = "detail/{entryId}"
 private fun detailRoute(entryId: String) = "detail/$entryId"
-
-private val TOP_LEVEL_ROUTES = setOf(ROUTE_COUNTER, ROUTE_HISTORY, ROUTE_TRENDS)
 
 private fun tabIndexOf(route: String?): Int = when (route) {
     ROUTE_COUNTER -> 0
@@ -547,8 +550,12 @@ private fun FlightLogShell(
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: ROUTE_COUNTER
-    val isTopLevel = currentRoute in TOP_LEVEL_ROUTES
+    val pagerState = rememberPagerState(initialPage = 0) { MainTab.entries.size }
+    val pagerScope = rememberCoroutineScope()
+    val navDestRoute = backStackEntry?.destination?.route
+    val isTopLevel = navDestRoute == null || navDestRoute == ROUTE_MAIN_TABS
+    val activeTabRoute = MainTab.entries.getOrElse(pagerState.currentPage) { MainTab.COUNTER }.route
+    val currentRoute = if (isTopLevel) activeTabRoute else navDestRoute.orEmpty()
 
     var showEditorSheet by rememberSaveable { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<FlightEntry?>(null) }
@@ -616,6 +623,13 @@ private fun FlightLogShell(
                 isReturnPulse = true
                 pulseTrigger += 1
             }
+        }
+    }
+
+    LaunchedEffect(preferences.loaded, preferences.soundEffectsEnabled) {
+        if (preferences.loaded && preferences.soundEffectsEnabled) {
+            delay(450L)
+            FlightSoundEffects.prewarmAsync()
         }
     }
 
@@ -764,17 +778,29 @@ private fun FlightLogShell(
     }
 
     fun navigateToTab(route: String) {
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+        val targetIndex = tabIndexOf(route).coerceAtLeast(0)
+        val currentlyOnMainTabs = navController.currentBackStackEntry?.destination?.route == ROUTE_MAIN_TABS
+        if (!currentlyOnMainTabs) {
+            navController.popBackStack(ROUTE_MAIN_TABS, inclusive = false)
+            pagerScope.launch { pagerState.scrollToPage(targetIndex) }
+        } else if (pagerState.currentPage != targetIndex) {
+            pagerScope.launch {
+                pagerState.animateScrollToPage(
+                    page = targetIndex,
+                    animationSpec = spring(
+                        dampingRatio = 0.88f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
             }
-            launchSingleTop = true
-            restoreState = true
         }
     }
 
+    val shellComputed by viewModel.shellComputedState.collectAsStateWithLifecycle()
+    val historyComputed by viewModel.historyComputedState.collectAsStateWithLifecycle()
+    val trendComputed by viewModel.trendComputedState.collectAsStateWithLifecycle()
     val allEntries = (entriesState as? UiState.Success)?.data.orEmpty()
-    val intervalMap = remember(allEntries) { FlightStatsCalculator.buildIntervalMap(allEntries) }
+    val intervalMap = shellComputed.intervalMap
 
     BoxWithConstraints(
         modifier = Modifier
@@ -851,35 +877,17 @@ private fun FlightLogShell(
                         ) {
                     NavHost(
                         navController = navController,
-                        startDestination = ROUTE_COUNTER,
+                        startDestination = ROUTE_MAIN_TABS,
                         modifier = Modifier.fillMaxSize(),
                         enterTransition = {
-                            val fromIdx = tabIndexOf(initialState.destination.route)
-                            val toIdx = tabIndexOf(targetState.destination.route)
-                            if (fromIdx >= 0 && toIdx >= 0) {
-                                val dir = if (toIdx >= fromIdx) 1 else -1
-                                slideInHorizontally(tween(320, easing = FlightMotion.EmphasizedDecelerate)) { dir * (it / 12) } +
-                                    scaleIn(tween(300, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.985f) +
-                                    fadeIn(tween(240, easing = FlightMotion.StandardEasing))
-                            } else {
-                                slideInHorizontally(tween(340, easing = FlightMotion.EmphasizedDecelerate)) { (it * 0.12f).toInt() } +
-                                    scaleIn(tween(340, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.965f) +
-                                    fadeIn(tween(250, easing = FlightMotion.StandardEasing))
-                            }
+                            slideInHorizontally(tween(340, easing = FlightMotion.EmphasizedDecelerate)) { (it * 0.12f).toInt() } +
+                                scaleIn(tween(340, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.965f) +
+                                fadeIn(tween(250, easing = FlightMotion.StandardEasing))
                         },
                         exitTransition = {
-                            val fromIdx = tabIndexOf(initialState.destination.route)
-                            val toIdx = tabIndexOf(targetState.destination.route)
-                            if (fromIdx >= 0 && toIdx >= 0) {
-                                val dir = if (toIdx >= fromIdx) 1 else -1
-                                slideOutHorizontally(tween(220, easing = FlightMotion.EmphasizedAccelerate)) { -dir * (it / 12) } +
-                                    scaleOut(tween(220, easing = FlightMotion.StandardEasing), targetScale = 0.985f) +
-                                    fadeOut(tween(170))
-                            } else {
-                                slideOutHorizontally(tween(260, easing = FlightMotion.StandardEasing)) { -(it * 0.06f).toInt() } +
-                                    scaleOut(tween(260, easing = FlightMotion.StandardEasing), targetScale = 0.965f) +
-                                    fadeOut(tween(180))
-                            }
+                            slideOutHorizontally(tween(260, easing = FlightMotion.StandardEasing)) { -(it * 0.06f).toInt() } +
+                                scaleOut(tween(260, easing = FlightMotion.StandardEasing), targetScale = 0.965f) +
+                                fadeOut(tween(180))
                         },
                         popEnterTransition = {
                             slideInHorizontally(tween(320, easing = FlightMotion.EmphasizedDecelerate)) { -(it * 0.06f).toInt() } +
@@ -892,161 +900,197 @@ private fun FlightLogShell(
                                 fadeOut(tween(180))
                         }
                     ) {
-                        composable(ROUTE_COUNTER) {
-                            CounterScreen(
-                                entriesState = entriesState,
-                                intervalMap = intervalMap,
-                                preferences = preferences,
-                                isMutating = isMutating,
-                                stopwatchStartMillis = stopwatchStartMillis,
-                                isStopwatchPaused = isStopwatchPaused,
-                                onToggleStopwatchPause = { viewModel.toggleStopwatchPause() },
-                                pulseTrigger = pulseTrigger,
-                                lastPlayedPulse = lastPlayedPulse,
-                                showPlusOneBadge = showPlusOneBadge,
-                                isReturnPulse = isReturnPulse,
-                                onPulseConsumed = { lastPlayedPulse = it },
-                                onBlockedByTimer = { showTimerBlockedDialog = true },
-                                onQuickAdd = {
-                                    if (isTimerRunning) {
-                                        view.performRejectHaptic()
-                                        showTimerBlockedDialog = true
-                                    } else {
-                                        if (!isMutating && preferences.soundEffectsEnabled) {
-                                            if (isFemale) FlightSoundEffects.playDig(context)
-                                            else FlightSoundEffects.playTakeoff(context)
-                                        }
-                                        viewModel.quickAdd()
-                                    }
-                                },
-                                onOpenDetailedAdd = { openNewEntryEditor() },
-                                onStartStopwatch = {
-                                    if (!isTimerRunning && preferences.soundEffectsEnabled) {
-                                        if (isFemale) FlightSoundEffects.playDig(context)
-                                        else FlightSoundEffects.playTakeoff(context)
-                                    }
-                                    viewModel.startStopwatch()
-                                },
-                                onStopStopwatch = {
-                                    val result = viewModel.stopStopwatchAndConsume() ?: return@CounterScreen
-                                    if (preferences.soundEffectsEnabled) {
-                                        if (isFemale) FlightSoundEffects.playDigFinish(context)
-                                        else FlightSoundEffects.playLanding(context)
-                                    }
-                                    editingEntry = null
-                                    prefilledDuration = result.durationMinutes
-                                    isFromStopwatch = true
-                                    stopwatchElapsedSeconds = result.elapsedSeconds
-                                    stopwatchElapsedMillis = result.elapsedMillis
-                                    showEditorSheet = true
-                                },
-                                onEntryClick = { id ->
-                                    navController.navigate(detailRoute(id)) { launchSingleTop = true }
-                                },
-                                onToggleFavorite = { id -> viewModel.toggleFavorite(id) },
-                                onViewAllHistory = { navigateToTab(ROUTE_HISTORY) },
-                                onRetry = { viewModel.retryLoad() },
-                                rocketState = rocketState,
-                                onRocketChargeStart = {
-                                    rocketState.startCharge(
-                                        scope = rocketScope,
-                                        appContext = context.applicationContext,
-                                        onCountdownStage = { stage ->
-                                            if (latestSoundEnabled) {
-                                                if (latestIsFemale) {
-                                                    FlightSoundEffects.playGeyserCountdown(context, stage)
-                                                } else {
-                                                    FlightSoundEffects.playRocketCountdown(context, stage)
-                                                }
-                                            }
-                                        },
-                                        onLiftoff = {
-                                            if (latestSoundEnabled) {
-                                                if (latestIsFemale) {
-                                                    FlightSoundEffects.playCrystalGeyser(context)
-                                                } else {
-                                                    FlightSoundEffects.playRocketLaunch(context)
-                                                }
-                                            }
-                                            val customNote = if (latestIsFemale) {
-                                                context.getString(R.string.geyser_launch_entry_note)
-                                            } else {
-                                                null
-                                            }
-                                            viewModel.rocketQuickAdd(customNote)
-                                        }
+                        composable(ROUTE_MAIN_TABS) {
+                            BackHandler(
+                                enabled = isTopLevel &&
+                                    pagerState.currentPage != 0 &&
+                                    !showEditorSheet &&
+                                    !showTimerBlockedDialog &&
+                                    !showFlightBadgeDialog
+                            ) {
+                                navigateToTab(ROUTE_COUNTER)
+                            }
+
+                            HorizontalPager(
+                                state = pagerState,
+                                beyondViewportPageCount = 2,
+                                key = { page -> MainTab.entries[page].route },
+                                modifier = Modifier.fillMaxSize()
+                            ) { pageIndex ->
+                                val offsetFrac = pagerState.currentPageOffsetFraction
+                                val pageDelta = pageIndex - pagerState.currentPage
+                                val isSwipingTowardPage = pagerState.isScrollInProgress && (
+                                    (pageDelta == 1 && offsetFrac > 0.01f) ||
+                                        (pageDelta == -1 && offsetFrac < -0.01f)
                                     )
-                                },
-                                onRocketChargeCancel = {
-                                    rocketState.cancelCharge(rocketScope, context.applicationContext)
-                                },
-                                onDialCenterChanged = { center ->
-                                    rocketState.dialCenterInRoot = center
+                                val tabIsActive = isTopLevel && (
+                                    pagerState.currentPage == pageIndex ||
+                                        pagerState.settledPage == pageIndex ||
+                                        isSwipingTowardPage
+                                    )
+                                CompositionLocalProvider(LocalPageActive provides tabIsActive) {
+                                    when (pageIndex) {
+                                        0 -> CounterScreen(
+                                            entriesState = entriesState,
+                                            intervalMap = intervalMap,
+                                            preferences = preferences,
+                                            isMutating = isMutating,
+                                            stopwatchStartMillis = stopwatchStartMillis,
+                                            isStopwatchPaused = isStopwatchPaused,
+                                            onToggleStopwatchPause = { viewModel.toggleStopwatchPause() },
+                                            pulseTrigger = pulseTrigger,
+                                            lastPlayedPulse = lastPlayedPulse,
+                                            showPlusOneBadge = showPlusOneBadge,
+                                            isReturnPulse = isReturnPulse,
+                                            onPulseConsumed = { lastPlayedPulse = it },
+                                            onBlockedByTimer = { showTimerBlockedDialog = true },
+                                            onQuickAdd = {
+                                                if (isTimerRunning) {
+                                                    view.performRejectHaptic()
+                                                    showTimerBlockedDialog = true
+                                                } else {
+                                                    if (!isMutating && preferences.soundEffectsEnabled) {
+                                                        if (isFemale) FlightSoundEffects.playDig(context)
+                                                        else FlightSoundEffects.playTakeoff(context)
+                                                    }
+                                                    viewModel.quickAdd()
+                                                }
+                                            },
+                                            onOpenDetailedAdd = { openNewEntryEditor() },
+                                            onStartStopwatch = {
+                                                if (!isTimerRunning && preferences.soundEffectsEnabled) {
+                                                    if (isFemale) FlightSoundEffects.playDig(context)
+                                                    else FlightSoundEffects.playTakeoff(context)
+                                                }
+                                                viewModel.startStopwatch()
+                                            },
+                                            onStopStopwatch = {
+                                                val result = viewModel.stopStopwatchAndConsume() ?: return@CounterScreen
+                                                if (preferences.soundEffectsEnabled) {
+                                                    if (isFemale) FlightSoundEffects.playDigFinish(context)
+                                                    else FlightSoundEffects.playLanding(context)
+                                                }
+                                                editingEntry = null
+                                                prefilledDuration = result.durationMinutes
+                                                isFromStopwatch = true
+                                                stopwatchElapsedSeconds = result.elapsedSeconds
+                                                stopwatchElapsedMillis = result.elapsedMillis
+                                                showEditorSheet = true
+                                            },
+                                            onEntryClick = { id ->
+                                                navController.navigate(detailRoute(id)) { launchSingleTop = true }
+                                            },
+                                            onToggleFavorite = { id -> viewModel.toggleFavorite(id) },
+                                            onViewAllHistory = { navigateToTab(ROUTE_HISTORY) },
+                                            onRetry = { viewModel.retryLoad() },
+                                            rocketState = rocketState,
+                                            onRocketChargeStart = {
+                                                rocketState.startCharge(
+                                                    scope = rocketScope,
+                                                    appContext = context.applicationContext,
+                                                    onCountdownStage = { stage ->
+                                                        if (latestSoundEnabled) {
+                                                            if (latestIsFemale) {
+                                                                FlightSoundEffects.playGeyserCountdown(context, stage)
+                                                            } else {
+                                                                FlightSoundEffects.playRocketCountdown(context, stage)
+                                                            }
+                                                        }
+                                                    },
+                                                    onLiftoff = {
+                                                        if (latestSoundEnabled) {
+                                                            if (latestIsFemale) {
+                                                                FlightSoundEffects.playCrystalGeyser(context)
+                                                            } else {
+                                                                FlightSoundEffects.playRocketLaunch(context)
+                                                            }
+                                                        }
+                                                        val customNote = if (latestIsFemale) {
+                                                            context.getString(R.string.geyser_launch_entry_note)
+                                                        } else {
+                                                            null
+                                                        }
+                                                        viewModel.rocketQuickAdd(customNote)
+                                                    }
+                                                )
+                                            },
+                                            onRocketChargeCancel = {
+                                                rocketState.cancelCharge(rocketScope, context.applicationContext)
+                                            },
+                                            onDialCenterChanged = { center ->
+                                                rocketState.dialCenterInRoot = center
+                                            },
+                                            precomputedSummary = shellComputed.takeIf { it.entriesState === entriesState }?.dashboardSummary,
+                                            precomputedRecent = shellComputed.takeIf { it.entriesState === entriesState }?.recentEntries
+                                        )
+
+                                        1 -> {
+                                            val historyRange by viewModel.historyRange.collectAsStateWithLifecycle()
+                                            val historyMood by viewModel.historyMood.collectAsStateWithLifecycle()
+                                            val historyFavoritesOnly by viewModel.historyFavoritesOnly.collectAsStateWithLifecycle()
+                                            val historySelectedDayKey by viewModel.historySelectedDayKey.collectAsStateWithLifecycle()
+                                            val historySelectedDayMillis by viewModel.historySelectedDayMillis.collectAsStateWithLifecycle()
+                                            val historyCalendarExpanded by viewModel.historyCalendarExpanded.collectAsStateWithLifecycle()
+                                            val historyCalendarMonthOffset by viewModel.historyCalendarMonthOffset.collectAsStateWithLifecycle()
+                                            HistoryScreen(
+                                                entriesState = entriesState,
+                                                intervalMap = intervalMap,
+                                                rangeFilter = historyRange,
+                                                moodFilter = historyMood,
+                                                favoritesOnly = historyFavoritesOnly,
+                                                selectedDayKey = historySelectedDayKey,
+                                                selectedDayMillis = historySelectedDayMillis,
+                                                calendarExpanded = historyCalendarExpanded,
+                                                calendarMonthOffset = historyCalendarMonthOffset,
+                                                isMutating = isMutating,
+                                                onRangeChange = { viewModel.setHistoryRange(it) },
+                                                onMoodToggle = { viewModel.toggleHistoryMood(it) },
+                                                onToggleFavoritesOnly = { viewModel.toggleHistoryFavoritesOnly() },
+                                                onSelectDay = { key, millis -> viewModel.selectHistoryDay(key, millis) },
+                                                onToggleCalendar = { viewModel.toggleHistoryCalendar() },
+                                                onStepCalendarMonth = { viewModel.stepHistoryCalendarMonth(it) },
+                                                onClearFilters = { viewModel.clearHistoryFilters() },
+                                                onEntryClick = { id ->
+                                                    navController.navigate(detailRoute(id)) { launchSingleTop = true }
+                                                },
+                                                onToggleFavorite = { id -> viewModel.toggleFavorite(id) },
+                                                onSwipeDelete = { entry -> viewModel.swipeDeleteEntry(entry) },
+                                                onBatchUpdate = { ids, update, onDone ->
+                                                    viewModel.batchUpdateEntries(ids, update, onDone)
+                                                },
+                                                onBatchDelete = { ids, onDone ->
+                                                    viewModel.batchDeleteEntries(ids, onDone)
+                                                },
+                                                isTimerRunning = isTimerRunning,
+                                                onBlockedByTimer = { showTimerBlockedDialog = true },
+                                                onAddEntryClick = { openNewEntryEditor() },
+                                                onRetry = { viewModel.retryLoad() },
+                                                gender = preferences.gender,
+                                                precomputed = historyComputed
+                                            )
+                                        }
+
+                                        else -> {
+                                            val trendMode by viewModel.trendMode.collectAsStateWithLifecycle()
+                                            val trendPeriodOffset by viewModel.trendPeriodOffset.collectAsStateWithLifecycle()
+                                            TrendsScreen(
+                                                entriesState = entriesState,
+                                                mode = trendMode,
+                                                periodOffset = trendPeriodOffset,
+                                                onModeChange = { viewModel.setTrendMode(it) },
+                                                onStepPeriod = { viewModel.stepTrendPeriod(it) },
+                                                onResetPeriod = { viewModel.resetTrendPeriod() },
+                                                onJumpToDayHistory = { dayKey, dayStartMillis ->
+                                                    viewModel.focusHistoryOnDay(dayKey, dayStartMillis)
+                                                    navigateToTab(ROUTE_HISTORY)
+                                                },
+                                                onRetry = { viewModel.retryLoad() },
+                                                precomputed = trendComputed
+                                            )
+                                        }
+                                    }
                                 }
-                            )
-                        }
-
-                        composable(ROUTE_HISTORY) {
-                            val historyRange by viewModel.historyRange.collectAsStateWithLifecycle()
-                            val historyMood by viewModel.historyMood.collectAsStateWithLifecycle()
-                            val historyFavoritesOnly by viewModel.historyFavoritesOnly.collectAsStateWithLifecycle()
-                            val historySelectedDayKey by viewModel.historySelectedDayKey.collectAsStateWithLifecycle()
-                            val historySelectedDayMillis by viewModel.historySelectedDayMillis.collectAsStateWithLifecycle()
-                            val historyCalendarExpanded by viewModel.historyCalendarExpanded.collectAsStateWithLifecycle()
-                            val historyCalendarMonthOffset by viewModel.historyCalendarMonthOffset.collectAsStateWithLifecycle()
-                            HistoryScreen(
-                                entriesState = entriesState,
-                                intervalMap = intervalMap,
-                                rangeFilter = historyRange,
-                                moodFilter = historyMood,
-                                favoritesOnly = historyFavoritesOnly,
-                                selectedDayKey = historySelectedDayKey,
-                                selectedDayMillis = historySelectedDayMillis,
-                                calendarExpanded = historyCalendarExpanded,
-                                calendarMonthOffset = historyCalendarMonthOffset,
-                                isMutating = isMutating,
-                                onRangeChange = { viewModel.setHistoryRange(it) },
-                                onMoodToggle = { viewModel.toggleHistoryMood(it) },
-                                onToggleFavoritesOnly = { viewModel.toggleHistoryFavoritesOnly() },
-                                onSelectDay = { key, millis -> viewModel.selectHistoryDay(key, millis) },
-                                onToggleCalendar = { viewModel.toggleHistoryCalendar() },
-                                onStepCalendarMonth = { viewModel.stepHistoryCalendarMonth(it) },
-                                onClearFilters = { viewModel.clearHistoryFilters() },
-                                onEntryClick = { id ->
-                                    navController.navigate(detailRoute(id)) { launchSingleTop = true }
-                                },
-                                onToggleFavorite = { id -> viewModel.toggleFavorite(id) },
-                                onSwipeDelete = { entry -> viewModel.swipeDeleteEntry(entry) },
-                                onBatchUpdate = { ids, update, onDone ->
-                                    viewModel.batchUpdateEntries(ids, update, onDone)
-                                },
-                                onBatchDelete = { ids, onDone ->
-                                    viewModel.batchDeleteEntries(ids, onDone)
-                                },
-                                isTimerRunning = isTimerRunning,
-                                onBlockedByTimer = { showTimerBlockedDialog = true },
-                                onAddEntryClick = { openNewEntryEditor() },
-                                onRetry = { viewModel.retryLoad() },
-                                gender = preferences.gender
-                            )
-                        }
-
-                        composable(ROUTE_TRENDS) {
-                            val trendMode by viewModel.trendMode.collectAsStateWithLifecycle()
-                            val trendPeriodOffset by viewModel.trendPeriodOffset.collectAsStateWithLifecycle()
-                            TrendsScreen(
-                                entriesState = entriesState,
-                                mode = trendMode,
-                                periodOffset = trendPeriodOffset,
-                                onModeChange = { viewModel.setTrendMode(it) },
-                                onStepPeriod = { viewModel.stepTrendPeriod(it) },
-                                onResetPeriod = { viewModel.resetTrendPeriod() },
-                                onJumpToDayHistory = { dayKey, dayStartMillis ->
-                                    viewModel.focusHistoryOnDay(dayKey, dayStartMillis)
-                                    navigateToTab(ROUTE_HISTORY)
-                                },
-                                onRetry = { viewModel.retryLoad() }
-                            )
+                            }
                         }
 
                         composable(
@@ -1117,7 +1161,8 @@ private fun FlightLogShell(
                                     settingsViewModel.disablePin()
                                 },
                                 onLockNow = {
-                                    navController.popBackStack(ROUTE_COUNTER, inclusive = false)
+                                    navController.popBackStack(ROUTE_MAIN_TABS, inclusive = false)
+                                    pagerScope.launch { pagerState.scrollToPage(0) }
                                     onLockNow()
                                 },
                                 onEnableShieldNow = onShowShield,
@@ -1183,6 +1228,11 @@ private fun FlightLogShell(
                 FloatingLiquidBottomBar(
                     currentRoute = currentRoute,
                     backdrop = overlayBackdrop,
+                    isPagerScrolling = isTopLevel && pagerState.isScrollInProgress,
+                    pagerFractionProvider = {
+                        (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                            .coerceIn(0f, (MainTab.entries.size - 1).toFloat())
+                    },
                     onSelectTab = { route ->
                         if (currentRoute != route) view.performTickHaptic()
                         navigateToTab(route)
@@ -1424,6 +1474,8 @@ private fun FlightLogShell(
 private fun FloatingLiquidBottomBar(
     currentRoute: String?,
     backdrop: Backdrop?,
+    isPagerScrolling: Boolean,
+    pagerFractionProvider: () -> Float,
     onSelectTab: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1437,16 +1489,34 @@ private fun FloatingLiquidBottomBar(
     val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
     val latestSelectedIndex by rememberUpdatedState(selectedIndex)
     val latestOnSelectTab by rememberUpdatedState(onSelectTab)
+    val latestPagerFractionProvider by rememberUpdatedState(pagerFractionProvider)
     val dockShape = remember { RoundedCornerShape(33.dp) }
     val pillShape = remember { RoundedCornerShape(28.dp) }
 
     val indicatorFraction = remember { Animatable(selectedIndex.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
+    var suppressPagerSyncUntilSettled by remember { mutableStateOf(false) }
     var dragHoveredIndex by remember { mutableStateOf<Int?>(null) }
     val activeHighlightIndex = dragHoveredIndex ?: selectedIndex
 
-    LaunchedEffect(selectedIndex, isDragging) {
-        if (!isDragging) {
+    LaunchedEffect(isPagerScrolling) {
+        if (!isPagerScrolling) {
+            suppressPagerSyncUntilSettled = false
+        }
+    }
+
+    LaunchedEffect(isDragging, isPagerScrolling, suppressPagerSyncUntilSettled) {
+        if (!isDragging && isPagerScrolling && !suppressPagerSyncUntilSettled) {
+            val maxIdx = (tabs.size - 1).coerceAtLeast(0).toFloat()
+            snapshotFlow { latestPagerFractionProvider() }
+                .collect { frac ->
+                    indicatorFraction.snapTo(frac.coerceIn(0f, maxIdx))
+                }
+        }
+    }
+
+    LaunchedEffect(selectedIndex, isDragging, isPagerScrolling, suppressPagerSyncUntilSettled) {
+        if (!isDragging && (!isPagerScrolling || suppressPagerSyncUntilSettled)) {
             indicatorFraction.animateTo(
                 targetValue = selectedIndex.toFloat(),
                 animationSpec = spring(
@@ -1550,6 +1620,7 @@ private fun FloatingLiquidBottomBar(
                                         )
                                     }
                                     if (targetIdx != latestSelectedIndex) {
+                                        suppressPagerSyncUntilSettled = true
                                         latestOnSelectTab(tabs[targetIdx].route)
                                     }
                                 }

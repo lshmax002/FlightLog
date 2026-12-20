@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.PI
@@ -18,7 +19,6 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.tanh
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -26,6 +26,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Lightweight, zero-permission UI sonification synthesizer for takeoff, landing,
@@ -83,9 +84,11 @@ object FlightSoundEffects {
         CRYSTAL_GEYSER
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val ioScope = CoroutineScope(SupervisorJob() + AppDispatchers.io)
+    private val synthScope = CoroutineScope(SupervisorJob() + AppDispatchers.cpu)
     private val playbackMutex = Mutex()
     private val activeJob = AtomicReference<Job?>(null)
+    private val prewarmStarted = AtomicBoolean(false)
     private val tailSilence = ShortArray(TAIL_SILENCE_SAMPLES)
 
     private val takeoffPcm: ShortArray by lazy(LazyThreadSafetyMode.PUBLICATION) { synthesizeTakeoff() }
@@ -207,6 +210,21 @@ object FlightSoundEffects {
         enqueueCue(context.applicationContext, Cue.CRYSTAL_GEYSER)
     }
 
+    /**
+     * Pre-synthesizes all UI sound effect PCM buffers in parallel across multi-core CPU workers
+     * so first playback triggers with zero synthesis latency.
+     */
+    fun prewarmAsync() {
+        if (!prewarmStarted.compareAndSet(false, true)) return
+        synthScope.launch {
+            for (cue in Cue.entries) {
+                launch(AppDispatchers.cpu) {
+                    pcmFor(cue)
+                }
+            }
+        }
+    }
+
     fun release() {
         activeJob.getAndSet(null)?.cancel()
     }
@@ -230,8 +248,8 @@ object FlightSoundEffects {
 
     private fun enqueueCue(appContext: Context, cue: Cue) {
         if (isMediaVolumeMuted(appContext)) return
-        val newJob = scope.launch {
-            val pcm = pcmFor(cue)
+        val newJob = ioScope.launch {
+            val pcm = withContext(AppDispatchers.cpu) { pcmFor(cue) }
             if (pcm.isEmpty()) return@launch
             playbackMutex.withLock {
                 if (!isActive) return@withLock

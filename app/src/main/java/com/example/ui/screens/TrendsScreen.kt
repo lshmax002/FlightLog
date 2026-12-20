@@ -74,6 +74,7 @@ import com.example.ui.components.performTickHaptic
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.viewmodel.TrendComputedData
 import java.util.Locale
 
 private data class PeriodHeaderState(
@@ -94,7 +95,8 @@ fun TrendsScreen(
     onResetPeriod: () -> Unit,
     onJumpToDayHistory: (dayKey: String, dayStartMillis: Long) -> Unit,
     onRetry: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    precomputed: TrendComputedData? = null
 ) {
     when (entriesState) {
         is UiState.Loading -> LoadingStateBox(modifier)
@@ -103,25 +105,28 @@ fun TrendsScreen(
             val context = LocalContext.current
             val view = LocalView.current
             val entries = entriesState.data
-            val nowMillis = remember(entries, mode, periodOffset) { System.currentTimeMillis() }
-            val todLabels = remember(context) {
-                listOf(
-                    context.getString(R.string.trends_tod_midnight),
-                    context.getString(R.string.trends_tod_late_night),
-                    context.getString(R.string.trends_tod_morning),
-                    context.getString(R.string.trends_tod_afternoon),
-                    context.getString(R.string.trends_tod_evening)
-                )
-            }
-            val report = remember(entries, mode, periodOffset, nowMillis) {
-                FlightStatsCalculator.computeTrendReport(
-                    entriesDesc = entries,
-                    mode = mode,
-                    periodOffset = periodOffset,
-                    nowMillis = nowMillis,
-                    todLabels = todLabels,
-                    moodLabelProvider = { mood -> context.getString(mood.labelRes) }
-                )
+            val precomputedReport = precomputed?.takeIf { it.entriesState is UiState.Success }?.report
+            val report = precomputedReport ?: run {
+                val nowMillis = remember(entries, mode, periodOffset) { System.currentTimeMillis() }
+                val todLabels = remember(context) {
+                    listOf(
+                        context.getString(R.string.trends_tod_midnight),
+                        context.getString(R.string.trends_tod_late_night),
+                        context.getString(R.string.trends_tod_morning),
+                        context.getString(R.string.trends_tod_afternoon),
+                        context.getString(R.string.trends_tod_evening)
+                    )
+                }
+                remember(entries, mode, periodOffset, nowMillis) {
+                    FlightStatsCalculator.computeTrendReport(
+                        entriesDesc = entries,
+                        mode = mode,
+                        periodOffset = periodOffset,
+                        nowMillis = nowMillis,
+                        todLabels = todLabels,
+                        moodLabelProvider = { mood -> context.getString(mood.labelRes) }
+                    )
+                }
             }
 
             var selectedBucketIndex by remember(mode, periodOffset) { mutableStateOf<Int?>(null) }

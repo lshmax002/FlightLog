@@ -120,7 +120,11 @@ object CryptoKeyVault {
     private val legacyDekLock = Any()
     private val pepperLock = Any()
     private val legacyV1Lock = Any()
-    internal val secureRandom = SecureRandom()
+    private val localSecureRandom = object : ThreadLocal<SecureRandom>() {
+        override fun initialValue(): SecureRandom = SecureRandom()
+    }
+    internal val secureRandom: SecureRandom
+        get() = localSecureRandom.get()!!
 
     @Volatile
     private var cachedL1Key: ByteArray? = null

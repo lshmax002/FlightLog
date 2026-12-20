@@ -75,6 +75,13 @@ data class TrendReport(
     val quietestTimeOfDayLabel: String? = null
 )
 
+@Immutable
+data class DayGroup(
+    val dayKey: String,
+    val dayStartMillis: Long,
+    val entries: List<FlightEntry>
+)
+
 object FlightStatsCalculator {
 
     private fun List<FlightEntry>.ensureSortedDesc(): List<FlightEntry> {
@@ -84,6 +91,32 @@ object FlightStatsCalculator {
             }
         }
         return this
+    }
+
+    fun groupEntriesByDay(entriesDesc: List<FlightEntry>): List<DayGroup> {
+        if (entriesDesc.isEmpty()) return emptyList()
+        val buckets = LinkedHashMap<String, MutableList<FlightEntry>>()
+        val dayStarts = HashMap<String, Long>()
+        for (entry in entriesDesc) {
+            val t = entry.occurredAtMillis
+            val key = DateTimeUtils.dayKey(t)
+            val list = buckets[key]
+            if (list == null) {
+                buckets[key] = ArrayList<FlightEntry>(4).apply { add(entry) }
+                dayStarts[key] = DateTimeUtils.startOfDay(t)
+            } else {
+                list.add(entry)
+            }
+        }
+        return buckets.entries
+            .map { (key, list) ->
+                DayGroup(
+                    dayKey = key,
+                    dayStartMillis = dayStarts[key] ?: DateTimeUtils.startOfDay(list.first().occurredAtMillis),
+                    entries = list
+                )
+            }
+            .sortedByDescending { it.dayStartMillis }
     }
 
     fun recentEntries(entriesDesc: List<FlightEntry>, limit: Int): List<FlightEntry> =
@@ -109,17 +142,27 @@ object FlightStatsCalculator {
         val sortedDesc = entriesDesc.ensureSortedDesc()
         val lastMillis = sortedDesc.first().occurredAtMillis
         val lastEndMillis = sortedDesc.maxOf { it.endedAtMillis }
-        val currentCalmDays = DateTimeUtils.daysBetween(lastEndMillis, nowMillis).coerceAtLeast(0)
+        val currentCalmDays = daysBetweenDayStarts(DateTimeUtils.startOfDay(lastEndMillis), todayStart).coerceAtLeast(0)
 
         var longestCalm = currentCalmDays
         var intervalSum = 0L
         val intervalCount = (sortedDesc.size - 1).coerceAtLeast(0)
-        for (i in 0 until sortedDesc.lastIndex) {
-            val newerStart = sortedDesc[i].occurredAtMillis
-            val olderEnd = sortedDesc[i + 1].endedAtMillis
-            intervalSum += (newerStart - olderEnd).coerceAtLeast(0L)
-            val gapDays = DateTimeUtils.daysBetween(olderEnd, newerStart).coerceAtLeast(0)
-            if (gapDays > longestCalm) longestCalm = gapDays
+        if (intervalCount > 0) {
+            var newerDayStart = DateTimeUtils.startOfDay(sortedDesc[0].occurredAtMillis)
+            for (i in 0 until sortedDesc.lastIndex) {
+                val newerStart = sortedDesc[i].occurredAtMillis
+                val older = sortedDesc[i + 1]
+                val olderEnd = older.endedAtMillis
+                intervalSum += (newerStart - olderEnd).coerceAtLeast(0L)
+                val olderEndDayStart = DateTimeUtils.startOfDay(olderEnd)
+                val gapDays = daysBetweenDayStarts(olderEndDayStart, newerDayStart).coerceAtLeast(0)
+                if (gapDays > longestCalm) longestCalm = gapDays
+                newerDayStart = if (olderEnd == older.occurredAtMillis) {
+                    olderEndDayStart
+                } else {
+                    DateTimeUtils.startOfDay(older.occurredAtMillis)
+                }
+            }
         }
 
         val avgInterval = if (intervalCount > 0) intervalSum / intervalCount else null
@@ -135,6 +178,13 @@ object FlightStatsCalculator {
             longestCalmDays = longestCalm,
             avgIntervalMillis = avgInterval
         )
+    }
+
+    private fun daysBetweenDayStarts(startDayMillis: Long, endDayMillis: Long): Int {
+        val diff = endDayMillis - startDayMillis
+        val sign = if (diff >= 0L) 1 else -1
+        val absDiff = if (diff >= 0L) diff else -diff
+        return sign * ((absDiff + 12 * 3_600_000L) / 86_400_000L).toInt()
     }
 
     fun buildIntervalMap(entriesDesc: List<FlightEntry>): Map<String, Long?> {

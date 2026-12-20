@@ -417,4 +417,49 @@ class ExampleUnitTest {
       assertNotEquals("Tier ${tier.level} subtitle should differ by gender", tier.subtitleResFor(UserGender.MALE), tier.subtitleResFor(UserGender.FEMALE))
     }
   }
+
+  @Test
+  fun appDispatchers_parallelMapChunked_preservesExactOrderAcrossSizes() {
+    val small = listOf(1, 2, 3)
+    val smallOut = kotlinx.coroutines.runBlocking {
+      com.example.util.AppDispatchers.parallelMapChunked(small, parallelThreshold = 8) { it * 10 }
+    }
+    assertEquals(listOf(10, 20, 30), smallOut)
+
+    val large = (0 until 250).toList()
+    val largeOut = kotlinx.coroutines.runBlocking {
+      com.example.util.AppDispatchers.parallelMapChunked(large, parallelThreshold = 8) { idx ->
+        idx to (idx * idx)
+      }
+    }
+    assertEquals(250, largeOut.size)
+    for (i in large.indices) {
+      assertEquals(i to (i * i), largeOut[i])
+    }
+  }
+
+  @Test
+  fun statsCalculator_groupEntriesByDayAndDashboardStreaks_matchExpected() {
+    val dayMs = 86_400_000L
+    val baseNoon = 1_750_000_000_000L
+    val entries = listOf(
+      FlightEntry(id = "a", occurredAtMillis = baseNoon, durationMinutes = 10),
+      FlightEntry(id = "b", occurredAtMillis = baseNoon - 3_600_000L),
+      FlightEntry(id = "c", occurredAtMillis = baseNoon - 4 * dayMs)
+    )
+    val groups = com.example.domain.FlightStatsCalculator.groupEntriesByDay(entries)
+    assertEquals(2, groups.size)
+    assertEquals(2, groups[0].entries.size)
+    assertEquals(1, groups[1].entries.size)
+    assertTrue(groups[0].dayStartMillis > groups[1].dayStartMillis)
+
+    val summary = com.example.domain.FlightStatsCalculator.computeDashboard(
+      entriesDesc = entries,
+      nowMillis = baseNoon + 2 * dayMs
+    )
+    assertEquals(3, summary.totalCount)
+    assertEquals(2, summary.currentCalmDays)
+    assertTrue(summary.longestCalmDays >= 4)
+    assertNotNull(summary.avgIntervalMillis)
+  }
 }

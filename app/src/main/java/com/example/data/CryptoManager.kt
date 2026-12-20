@@ -73,6 +73,55 @@ object CryptoManager {
     @Volatile
     private var cachedChaChaSupported: Boolean? = null
 
+    private val localAesGcmCipher = object : ThreadLocal<Cipher>() {
+        override fun initialValue(): Cipher = Cipher.getInstance(AES_GCM)
+    }
+    private val localChaChaCipher = object : ThreadLocal<Cipher>() {
+        override fun initialValue(): Cipher = Cipher.getInstance(CHACHA_POLY)
+    }
+    private val localHmacSha512 = object : ThreadLocal<Mac>() {
+        override fun initialValue(): Mac = Mac.getInstance(HMAC_SHA512)
+    }
+
+    private inline fun <T> withAesGcmCipher(block: (Cipher) -> T): T {
+        val cipher = localAesGcmCipher.get()!!
+        return try {
+            block(cipher)
+        } catch (t: Throwable) {
+            localAesGcmCipher.remove()
+            throw t
+        }
+    }
+
+    private inline fun <T> withChaChaCipher(block: (Cipher) -> T): T {
+        val cipher = localChaChaCipher.get()!!
+        return try {
+            block(cipher)
+        } catch (t: Throwable) {
+            localChaChaCipher.remove()
+            throw t
+        }
+    }
+
+    private inline fun <T> withHmacSha512(block: (Mac) -> T): T {
+        val mac = localHmacSha512.get()!!
+        return try {
+            block(mac)
+        } catch (t: Throwable) {
+            localHmacSha512.remove()
+            throw t
+        }
+    }
+
+    private val defaultAadL1ChaCha = "hangji-aad-l1-v3|$SUITE_CHACHA_AES|".toByteArray(Charsets.UTF_8)
+    private val defaultAadL2ChaCha = "hangji-aad-l2-v3|$SUITE_CHACHA_AES|".toByteArray(Charsets.UTF_8)
+    private val defaultInfoL1ChaCha = "hangji-hkdf-l1-v3|$SUITE_CHACHA_AES|".toByteArray(Charsets.UTF_8)
+    private val defaultInfoL2ChaCha = "hangji-hkdf-l2-v3|$SUITE_CHACHA_AES|".toByteArray(Charsets.UTF_8)
+    private val defaultAadL1Aes = "hangji-aad-l1-v3|$SUITE_DUAL_AES|".toByteArray(Charsets.UTF_8)
+    private val defaultAadL2Aes = "hangji-aad-l2-v3|$SUITE_DUAL_AES|".toByteArray(Charsets.UTF_8)
+    private val defaultInfoL1Aes = "hangji-hkdf-l1-v3|$SUITE_DUAL_AES|".toByteArray(Charsets.UTF_8)
+    private val defaultInfoL2Aes = "hangji-hkdf-l2-v3|$SUITE_DUAL_AES|".toByteArray(Charsets.UTF_8)
+
     /** True if [encoded] uses an older cipher format (`v1:` or `v2:`) that should be upgraded to `v3:`. */
     fun needsUpgrade(encoded: String): Boolean = !encoded.startsWith(PREFIX_V3)
 
@@ -350,8 +399,7 @@ object CryptoManager {
         aad: ByteArray,
         plain: ByteArray
     ): ByteArray = when (suite) {
-        SUITE_CHACHA_AES -> {
-            val cipher = Cipher.getInstance(CHACHA_POLY)
+        SUITE_CHACHA_AES -> withChaChaCipher { cipher ->
             cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "ChaCha20"), IvParameterSpec(nonce))
             cipher.updateAAD(aad)
             cipher.doFinal(plain)
@@ -368,8 +416,7 @@ object CryptoManager {
         offset: Int,
         length: Int
     ): ByteArray = when (suite) {
-        SUITE_CHACHA_AES -> {
-            val cipher = Cipher.getInstance(CHACHA_POLY)
+        SUITE_CHACHA_AES -> withChaChaCipher { cipher ->
             cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "ChaCha20"), IvParameterSpec(nonce))
             cipher.updateAAD(aad)
             cipher.doFinal(input, offset, length)
@@ -382,11 +429,10 @@ object CryptoManager {
         iv: ByteArray,
         aad: ByteArray,
         plain: ByteArray
-    ): ByteArray {
-        val cipher = Cipher.getInstance(AES_GCM)
+    ): ByteArray = withAesGcmCipher { cipher ->
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, iv))
         cipher.updateAAD(aad)
-        return cipher.doFinal(plain)
+        cipher.doFinal(plain)
     }
 
     private fun decryptAesGcm(
@@ -396,24 +442,21 @@ object CryptoManager {
         input: ByteArray,
         offset: Int,
         length: Int
-    ): ByteArray {
-        val cipher = Cipher.getInstance(AES_GCM)
+    ): ByteArray = withAesGcmCipher { cipher ->
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, iv))
         cipher.updateAAD(aad)
-        return cipher.doFinal(input, offset, length)
+        cipher.doFinal(input, offset, length)
     }
 
-    internal fun hkdfExtract(salt: ByteArray, ikm: ByteArray): ByteArray {
-        val mac = Mac.getInstance(HMAC_SHA512)
+    internal fun hkdfExtract(salt: ByteArray, ikm: ByteArray): ByteArray = withHmacSha512 { mac ->
         mac.init(SecretKeySpec(salt, HMAC_SHA512))
-        return mac.doFinal(ikm)
+        mac.doFinal(ikm)
     }
 
-    internal fun hkdfExpand(prk: ByteArray, info: ByteArray, length: Int): ByteArray {
+    internal fun hkdfExpand(prk: ByteArray, info: ByteArray, length: Int): ByteArray = withHmacSha512 { mac ->
         val hashLen = 64
         val blocks = (length + hashLen - 1) / hashLen
         require(blocks in 1..255) { "Invalid HKDF length" }
-        val mac = Mac.getInstance(HMAC_SHA512)
         val prkKey = SecretKeySpec(prk, HMAC_SHA512)
         val okm = ByteArray(length)
         var prev = ByteArray(0)
@@ -431,7 +474,7 @@ object CryptoManager {
             offset += take
         }
         prev.fill(0)
-        return okm
+        okm
     }
 
     private fun padPlaintext(plain: ByteArray): ByteArray {
@@ -464,9 +507,27 @@ object CryptoManager {
         return padded.copyOfRange(4, 4 + len)
     }
 
-    private fun buildV3Aad(layer: Int, suite: Byte, aadContext: String): ByteArray =
-        "hangji-aad-l$layer-v3|$suite|$aadContext".toByteArray(Charsets.UTF_8)
+    private fun buildV3Aad(layer: Int, suite: Byte, aadContext: String): ByteArray {
+        if (aadContext.isEmpty()) {
+            return when {
+                layer == 1 && suite == SUITE_CHACHA_AES -> defaultAadL1ChaCha
+                layer == 2 && suite == SUITE_CHACHA_AES -> defaultAadL2ChaCha
+                layer == 1 -> defaultAadL1Aes
+                else -> defaultAadL2Aes
+            }
+        }
+        return "hangji-aad-l$layer-v3|$suite|$aadContext".toByteArray(Charsets.UTF_8)
+    }
 
-    private fun buildV3HkdfInfo(layer: Int, suite: Byte, aadContext: String): ByteArray =
-        "hangji-hkdf-l$layer-v3|$suite|$aadContext".toByteArray(Charsets.UTF_8)
+    private fun buildV3HkdfInfo(layer: Int, suite: Byte, aadContext: String): ByteArray {
+        if (aadContext.isEmpty()) {
+            return when {
+                layer == 1 && suite == SUITE_CHACHA_AES -> defaultInfoL1ChaCha
+                layer == 2 && suite == SUITE_CHACHA_AES -> defaultInfoL2ChaCha
+                layer == 1 -> defaultInfoL1Aes
+                else -> defaultInfoL2Aes
+            }
+        }
+        return "hangji-hkdf-l$layer-v3|$suite|$aadContext".toByteArray(Charsets.UTF_8)
+    }
 }

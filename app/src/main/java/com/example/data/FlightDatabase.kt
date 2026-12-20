@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import com.example.util.AppDispatchers
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "flight_entries")
@@ -65,7 +66,12 @@ abstract class FlightDatabase : RoomDatabase() {
                     context.applicationContext,
                     FlightDatabase::class.java,
                     DB_NAME
-                ).build().also { instance = it }
+                )
+                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                    .setQueryExecutor(AppDispatchers.ioExecutor)
+                    .setTransactionExecutor(AppDispatchers.ioExecutor)
+                    .build()
+                    .also { instance = it }
             }
         }
     }

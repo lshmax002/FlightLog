@@ -99,6 +99,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.DateTimeUtils
+import com.example.domain.DayGroup
 import com.example.domain.FlightStatsCalculator
 import com.example.domain.HeatmapCell
 import com.example.model.BatchEntryUpdate
@@ -106,6 +107,7 @@ import com.example.model.FlightEntry
 import com.example.model.HistoryRangeFilter
 import com.example.model.MoodTag
 import com.example.model.UiState
+import com.example.viewmodel.HistoryComputedData
 import com.example.ui.components.AppIcons
 import com.example.ui.components.AvionicsCard
 import com.example.ui.components.BatchEditSheet
@@ -139,12 +141,6 @@ import kotlinx.coroutines.launch
 
 private const val SWIPE_DELETE_UNDO_WINDOW_MS = 3_800L
 
-private data class DayGroup(
-    val dayKey: String,
-    val dayStartMillis: Long,
-    val entries: List<FlightEntry>
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
@@ -175,7 +171,8 @@ fun HistoryScreen(
     modifier: Modifier = Modifier,
     isTimerRunning: Boolean = false,
     onBlockedByTimer: () -> Unit = {},
-    gender: com.example.model.UserGender = com.example.model.UserGender.MALE
+    gender: com.example.model.UserGender = com.example.model.UserGender.MALE,
+    precomputed: HistoryComputedData? = null
 ) {
     when (entriesState) {
         is UiState.Loading -> LoadingStateBox(modifier)
@@ -184,11 +181,14 @@ fun HistoryScreen(
             val allEntries = entriesState.data
             val haptic = LocalHapticFeedback.current
             val view = LocalView.current
-            val nowMillis = remember(allEntries, rangeFilter, calendarMonthOffset) {
+            val syncedComputed = precomputed?.takeIf { it.entriesState is UiState.Success }
+            val nowMillis = syncedComputed?.nowMillis ?: remember(allEntries, rangeFilter, calendarMonthOffset) {
                 System.currentTimeMillis()
             }
-            val favoriteCount = remember(allEntries) { allEntries.count { it.isFavorite } }
-            val filteredEntries = remember(allEntries, rangeFilter, moodFilter, favoritesOnly, selectedDayKey, nowMillis) {
+            val favoriteCount = syncedComputed?.favoriteCount ?: remember(allEntries) {
+                allEntries.count { it.isFavorite }
+            }
+            val filteredEntries = syncedComputed?.filteredEntries ?: remember(allEntries, rangeFilter, moodFilter, favoritesOnly, selectedDayKey, nowMillis) {
                 val weekStart = DateTimeUtils.startOfWeekMonday(nowMillis, 0)
                 val monthStart = DateTimeUtils.startOfMonth(nowMillis, 0)
                 allEntries.filter { entry ->
@@ -204,17 +204,8 @@ fun HistoryScreen(
                     matchDay && matchRange && matchMood && matchFav
                 }
             }
-            val groups = remember(filteredEntries) {
-                filteredEntries
-                    .groupBy { DateTimeUtils.dayKey(it.occurredAtMillis) }
-                    .map { (key, list) ->
-                        DayGroup(
-                            dayKey = key,
-                            dayStartMillis = DateTimeUtils.startOfDay(list.first().occurredAtMillis),
-                            entries = list
-                        )
-                    }
-                    .sortedByDescending { it.dayStartMillis }
+            val groups = syncedComputed?.dayGroups ?: remember(filteredEntries) {
+                FlightStatsCalculator.groupEntriesByDay(filteredEntries)
             }
 
             var selectionMode by remember { mutableStateOf(false) }
@@ -300,7 +291,7 @@ fun HistoryScreen(
                 }
             }
 
-            val visibleIds = remember(filteredEntries) {
+            val visibleIds = syncedComputed?.visibleIds ?: remember(filteredEntries) {
                 filteredEntries.mapTo(LinkedHashSet(filteredEntries.size)) { it.id }
             }
             val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedIds }
@@ -523,11 +514,19 @@ fun HistoryScreen(
                                 enter = expandVertically(tween(300, easing = FlightMotion.EmphasizedDecelerate)) + fadeIn(tween(220)),
                                 exit = shrinkVertically(tween(220)) + fadeOut(tween(160))
                             ) {
-                                val monthStart = remember(calendarMonthOffset, nowMillis) {
-                                    DateTimeUtils.startOfMonth(nowMillis, calendarMonthOffset)
+                                val monthStart = if (syncedComputed != null && syncedComputed.calendarMonthStartMillis > 0L) {
+                                    syncedComputed.calendarMonthStartMillis
+                                } else {
+                                    remember(calendarMonthOffset, nowMillis) {
+                                        DateTimeUtils.startOfMonth(nowMillis, calendarMonthOffset)
+                                    }
                                 }
-                                val cells = remember(allEntries, monthStart, nowMillis) {
-                                    FlightStatsCalculator.buildMonthCalendarCounts(allEntries, monthStart, nowMillis)
+                                val cells = if (syncedComputed != null && syncedComputed.calendarCells.isNotEmpty()) {
+                                    syncedComputed.calendarCells
+                                } else {
+                                    remember(allEntries, monthStart, nowMillis) {
+                                        FlightStatsCalculator.buildMonthCalendarCounts(allEntries, monthStart, nowMillis)
+                                    }
                                 }
                                 CompactMonthCalendarCard(
                                     monthStartMillis = monthStart,

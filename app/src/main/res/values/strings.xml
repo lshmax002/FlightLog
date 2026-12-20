@@ -92,7 +92,7 @@
     <string name="history_status_filter_title">状态筛选</string>
     <string name="history_selected_day_banner">已筛选：%1$s</string>
     <string name="history_empty_title">暂无历史记录</string>
-    <string name="history_empty_subtitle">在记录页轻触起飞，或点击右上角补录以往记录。</string>
+    <string name="history_empty_subtitle">在记录页轻触起飞，或点击下方补录按钮来补充以往记录。</string>
     <string name="history_filter_empty_title">当前条件下无记录</string>
     <string name="history_filter_empty_subtitle">试试切换时间范围、状态标签或清除日期筛选。</string>
     <string name="history_today">今天</string>
@@ -634,7 +634,7 @@
     <string name="counter_timer_stop_female">结束挖掘</string>
     <string name="widget_timer_gauge_sub_female">挖掘计时中</string>
     <string name="widget_timer_paused_sub_female">已暂停作业</string>
-    <string name="history_empty_subtitle_female">在记录页轻触挖掘，或点击右上角补录以往矿脉记录。</string>
+    <string name="history_empty_subtitle_female">在记录页轻触挖掘，或点击下方补录按钮来补充以往矿脉记录。</string>
     <string name="pin_welcome_default_female">欢迎回来，矿工</string>
     <string name="pin_unlock_title_female">输入下井密码</string>
     <string name="pin_unlock_granted_female">许可挖掘</string>
