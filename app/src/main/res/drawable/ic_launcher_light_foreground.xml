@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Upper-left outer wing (midnight navy) -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M 73.2,37.0 L 35.6,49.8 L 54.6,49.0 Z" />
+
+    <!-- Upper-left inner wing bevel -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M 52.8,50.8 L 35.6,51.4 L 44.0,56.2 Z" />
+
+    <!-- Central aviation-blue fuselage crease & tail fin -->
+    <path
+        android:fillColor="#0284C7"
+        android:pathData="M 75.6,37.0 L 44.2,57.2 L 47.0,66.6 L 49.4,63.2 L 48.6,58.8 L 74.2,39.6 Z" />
+
+    <!-- Lower-left folded rudder keel -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M 49.8,61.6 L 47.8,67.0 L 53.0,64.2 Z" />
+
+    <!-- Lower main folded body facet -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M 57.0,53.8 L 49.6,60.2 L 60.6,69.2 Z" />
+
+    <!-- Right underside wing facet -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M 73.4,41.6 L 58.6,52.8 L 61.8,65.2 Z" />
+
+    <!-- Right outer aviation-blue wing shadow blade -->
+    <path
+        android:fillColor="#0284C7"
+        android:pathData="M 77.6,36.6 L 63.4,68.8 L 62.1,66.0 L 74.6,40.8 Z" />
+
+    <!-- Curved aviation-blue flight swoosh trail -->
+    <path
+        android:fillColor="#0284C7"
+        android:pathData="M 37.6,56.8 C 28.4,65.2 28.0,72.4 33.2,72.4 C 37.2,72.4 42.0,69.8 45.6,66.2 L 44.8,63.2 C 41.4,66.4 37.4,69.0 34.4,69.0 C 30.8,69.0 30.6,64.4 37.6,56.8 Z" />
+</vector>

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -83,6 +84,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -126,9 +129,12 @@ fun EntryEditorSheet(
     keepStartFixed: Boolean = true,
     isSaving: Boolean,
     onDismiss: () -> Unit,
-    onSave: (draft: EntryDraft, occurredAtChanged: Boolean) -> Unit
+    onSave: (draft: EntryDraft, occurredAtChanged: Boolean) -> Unit,
+    onSaveAnimationComplete: (() -> Unit)? = null
 ) {
     val view = LocalView.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val extended = LocalFlightLogColors.current
     val initialWindow = remember(
         editingEntry?.id,
@@ -238,18 +244,42 @@ fun EntryEditorSheet(
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
-    var isDissolving by remember { mutableStateOf(false) }
+    var exitMode by remember { mutableStateOf(EditorExitMode.NONE) }
+    val isDissolving = exitMode != EditorExitMode.NONE
     val dissolveAnim = remember { Animatable(0f) }
 
-    fun startDissolveExit() {
-        if (isDissolving) return
-        isDissolving = true
+    fun startSaveDissolveExit() {
+        if (exitMode != EditorExitMode.NONE) return
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        exitMode = EditorExitMode.SAVE
         showDiscardDialog = false
-        view.performTickHaptic()
         scope.launch {
+            dissolveAnim.snapTo(0f)
             dissolveAnim.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(DISSOLVE_DURATION_MS, easing = LinearEasing)
+            )
+            allowDismiss = true
+            if (onSaveAnimationComplete != null) {
+                onSaveAnimationComplete()
+            } else {
+                onDismiss()
+            }
+        }
+    }
+
+    fun startDiscardDissolveExit() {
+        if (exitMode != EditorExitMode.NONE) return
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        showDiscardDialog = false
+        exitMode = EditorExitMode.DISCARD
+        scope.launch {
+            dissolveAnim.snapTo(0f)
+            dissolveAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(DISCARD_DISSOLVE_DURATION_MS, easing = LinearEasing)
             )
             allowDismiss = true
             onDismiss()
@@ -271,7 +301,7 @@ fun EntryEditorSheet(
     val dividerColor = extended.hairlineBorder.copy(alpha = 0.55f)
 
     fun attemptSave(): Boolean {
-        if (isSaving) return false
+        if (isSaving || isDissolving) return false
         val now = System.currentTimeMillis()
         val occurredAtChanged = dateTimeModified || startMillis != initialStartMillis
         if (occurredAtChanged && startMillis > now + 60_000L) {
@@ -304,6 +334,7 @@ fun EntryEditorSheet(
             durationMillis = exactDurationMillis ?: parsedDuration?.let { it.toLong() * 60_000L }
         )
         onSave(draft, occurredAtChanged)
+        startSaveDissolveExit()
         return true
     }
 
@@ -348,7 +379,7 @@ fun EntryEditorSheet(
                         false
                     }
                     if ((!showed || (!sheetState.isVisible && sheetState.targetValue == SheetValue.Hidden)) &&
-                        !currentAllowDismiss && !showDiscardDialog && reopenAttempts < 2
+                        !currentAllowDismiss && !showDiscardDialog && !isDissolving && reopenAttempts < 2
                     ) {
                         reopenAttempts += 1
                         sheetReopenKey += 1
@@ -365,15 +396,16 @@ fun EntryEditorSheet(
             sheetState.targetValue,
             sheetState.isVisible,
             allowDismiss,
-            showDiscardDialog
+            showDiscardDialog,
+            isDissolving
         ) {
-            if (hasBeenVisible && !allowDismiss && !showDiscardDialog &&
+            if (hasBeenVisible && !allowDismiss && !showDiscardDialog && !isDissolving &&
                 !sheetState.isVisible &&
                 sheetState.currentValue == SheetValue.Hidden &&
                 sheetState.targetValue == SheetValue.Hidden
             ) {
                 delay(80L)
-                if (!allowDismiss && !showDiscardDialog &&
+                if (!allowDismiss && !showDiscardDialog && !isDissolving &&
                     !sheetState.isVisible &&
                     sheetState.currentValue == SheetValue.Hidden &&
                     sheetState.targetValue == SheetValue.Hidden
@@ -387,7 +419,7 @@ fun EntryEditorSheet(
                         false
                     }
                     if ((!showed || (!sheetState.isVisible && sheetState.targetValue == SheetValue.Hidden)) &&
-                        !allowDismiss && !showDiscardDialog && reopenAttempts < 2
+                        !allowDismiss && !showDiscardDialog && !isDissolving && reopenAttempts < 2
                     ) {
                         reopenAttempts += 1
                         sheetReopenKey += 1
@@ -396,32 +428,69 @@ fun EntryEditorSheet(
             }
         }
 
+        val sheetShape = remember { RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) }
+        val sheetScrimColor by animateColorAsState(
+            targetValue = if (isDissolving) Color.Transparent else BottomSheetDefaults.ScrimColor,
+            animationSpec = tween(durationMillis = if (exitMode == EditorExitMode.DISCARD) 240 else 420),
+            label = "editor_sheet_scrim"
+        )
+
         ModalBottomSheet(
             onDismissRequest = { if (!isDissolving) requestClose() },
             sheetState = sheetState,
             properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            scrimColor = sheetScrimColor,
+            tonalElevation = 0.dp,
+            dragHandle = null,
+            shape = sheetShape
         ) {
             CompositionLocalProvider(LocalLiquidBackdrop provides null) {
             BackHandler(enabled = true) {
                 if (!isDissolving) requestClose()
             }
             Box(modifier = Modifier.fillMaxWidth()) {
+                val dissolveModifier = when (exitMode) {
+                    EditorExitMode.SAVE -> Modifier.dissolveSheetContent(
+                        isDissolving = true,
+                        progressProvider = { dissolveAnim.value }
+                    )
+                    EditorExitMode.DISCARD -> Modifier.ashDissolveSheetContent(
+                        isDissolving = true,
+                        progressProvider = { dissolveAnim.value }
+                    )
+                    EditorExitMode.NONE -> Modifier
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .dissolveSheetContent(
-                            isDissolving = isDissolving,
-                            progressProvider = { dissolveAnim.value }
-                        )
-                        .verticalScroll(scrollState)
-                        .padding(horizontal = 22.dp)
-                        .padding(bottom = 28.dp)
-                        .navigationBarsPadding()
-                        .imePadding()
+                        .then(dissolveModifier)
+                        .clip(sheetShape)
+                        .background(MaterialTheme.colorScheme.surface)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 36.dp, height = 4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f))
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(scrollState)
+                            .padding(horizontal = 22.dp)
+                            .padding(bottom = 28.dp)
+                            .navigationBarsPadding()
+                            .imePadding()
+                    ) {
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -486,190 +555,320 @@ fun EntryEditorSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // 1. Date & Time section (多久到多久两个框，自选开始和结束时间，自动计算持续时间)
-            EditorSectionHeader(
-                icon = AppIcons.Schedule,
-                title = stringResource(R.string.editor_datetime_label),
-                accent = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TimeRangeBox(
-                    label = stringResource(R.string.editor_start_time_label),
-                    icon = AppIcons.CalendarToday,
-                    dateText = DateTimeUtils.formatFullDate(startMillis),
-                    timeText = DateTimeUtils.formatTimeWithMillis(startMillis),
-                    onDateClick = {
-                        view.performTapHaptic()
-                        activePickerTarget = PickerTarget.START_DATE
-                    },
-                    onTimeClick = {
-                        view.performTapHaptic()
-                        activePickerTarget = PickerTarget.START_TIME
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                TimeRangeBox(
-                    label = stringResource(R.string.editor_end_time_label),
-                    icon = AppIcons.Schedule,
-                    dateText = DateTimeUtils.formatFullDate(endMillis),
-                    timeText = DateTimeUtils.formatTimeWithMillis(endMillis),
-                    onDateClick = {
-                        view.performTapHaptic()
-                        activePickerTarget = PickerTarget.END_DATE
-                    },
-                    onTimeClick = {
-                        view.performTapHaptic()
-                        activePickerTarget = PickerTarget.END_TIME
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
-            ) {
-                Row(
+            if (fromStopwatch) {
+                val recordedDurationMs = exactDurationMillis
+                    ?: stopwatchElapsedMillis
+                    ?: stopwatchElapsedSeconds?.toLong()?.times(1_000L)
+                    ?: 0L
+                Spacer(modifier = Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(
+                        alpha = if (extended.isDark) 0.28f else 0.42f
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = if (extended.isDark) 0.34f else 0.28f)
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .testTag("editor_timed_duration_box")
                 ) {
-                    Text(
-                        text = "自动计算持续时间",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val calculatedDurMs = exactDurationMillis
-                    Text(
-                        text = if (calculatedDurMs != null) DateTimeUtils.formatStopwatchMillis(calculatedDurMs) else "00:00.000",
-                        style = MonoReadoutStyle.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(26.dp))
-            HorizontalDivider(color = dividerColor)
-            Spacer(modifier = Modifier.height(22.dp))
-
-            // 2. Duration section (Quick presets + analog clock dial + numeric input synced in real time)
-            EditorSectionHeader(
-                icon = AppIcons.Timer,
-                title = stringResource(R.string.editor_duration_section_title),
-                accent = MaterialTheme.colorScheme.primary,
-                optional = true,
-                trailing = {
-                    AnimatedVisibility(
-                        visible = durationText.isNotEmpty(),
-                        enter = fadeIn(tween(180)) + scaleIn(FlightMotion.snappySpring(), initialScale = 0.85f),
-                        exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.85f)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        val clearInteraction = remember { MutableInteractionSource() }
-                        TextButton(
-                            onClick = {
-                                view.performTapHaptic()
-                                updateDuration("")
-                            },
-                            interactionSource = clearInteraction,
-                            modifier = Modifier.pressScale(clearInteraction, 0.92f)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = stringResource(R.string.editor_clear),
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        MaterialTheme.colorScheme.primary.copy(
+                                            alpha = if (extended.isDark) 0.20f else 0.12f
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Timer,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.editor_timed_duration_label),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(R.string.editor_timed_duration_precision),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                    }
-                }
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            val parsedForClock = durationText.toIntOrNull()?.coerceIn(
-                EntryConstraints.MIN_DURATION_MINUTES,
-                EntryConstraints.MAX_DURATION_MINUTES
-            )
-            ClockDurationPicker(
-                minutes = parsedForClock,
-                onMinutesChange = { mins ->
-                    updateDuration(mins.toString())
-                }
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                DURATION_PRESETS.forEach { preset ->
-                    val selected = durationText == preset.toString()
-                    FilterChip(
-                        selected = selected,
-                        onClick = {
-                            view.performTickHaptic()
-                            updateDuration(if (selected) "" else preset.toString())
-                        },
-                        label = {
-                            Text(
-                                text = "${preset}分",
-                                style = MonoReadoutStyle,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        Text(
+                            text = DateTimeUtils.formatDurationMillisFull(recordedDurationMs),
+                            style = MonoReadoutStyle.copy(
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.testTag("editor_timed_duration_value")
                         )
+                    }
+                }
+            } else {
+                Spacer(modifier = Modifier.height(24.dp))
+
+                // 1. Date & Time section (多久到多久两个框，自选开始和结束时间，自动计算持续时间)
+                EditorSectionHeader(
+                    icon = AppIcons.Schedule,
+                    title = stringResource(R.string.editor_datetime_label),
+                    accent = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TimeRangeBox(
+                        label = stringResource(R.string.editor_start_time_label),
+                        icon = AppIcons.CalendarToday,
+                        dateText = DateTimeUtils.formatFullDate(startMillis),
+                        timeText = DateTimeUtils.formatTimeWithMillis(startMillis),
+                        onDateClick = {
+                            view.performTapHaptic()
+                            activePickerTarget = PickerTarget.START_DATE
+                        },
+                        onTimeClick = {
+                            view.performTapHaptic()
+                            activePickerTarget = PickerTarget.START_TIME
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TimeRangeBox(
+                        label = stringResource(R.string.editor_end_time_label),
+                        icon = AppIcons.Schedule,
+                        dateText = DateTimeUtils.formatFullDate(endMillis),
+                        timeText = DateTimeUtils.formatTimeWithMillis(endMillis),
+                        onDateClick = {
+                            view.performTapHaptic()
+                            activePickerTarget = PickerTarget.END_DATE
+                        },
+                        onTimeClick = {
+                            view.performTapHaptic()
+                            activePickerTarget = PickerTarget.END_TIME
+                        },
+                        modifier = Modifier.weight(1f)
                     )
                 }
-            }
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "自动计算持续时间",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val calculatedDurMs = exactDurationMillis
+                        Text(
+                            text = if (calculatedDurMs != null) DateTimeUtils.formatStopwatchMillis(calculatedDurMs) else "00:00.000",
+                            style = MonoReadoutStyle.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(26.dp))
+                HorizontalDivider(color = dividerColor)
+                Spacer(modifier = Modifier.height(22.dp))
 
-            OutlinedTextField(
-                value = durationText,
-                onValueChange = { raw ->
-                    val filtered = raw.filter { it.isDigit() }.take(4)
-                    updateDuration(filtered)
-                },
-                placeholder = { Text(stringResource(R.string.editor_duration_hint)) },
-                suffix = {
-                    Text(
-                        text = stringResource(R.string.editor_duration_suffix),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                trailingIcon = if (durationText.isNotEmpty()) {
-                    {
-                        TactileIconButton(
-                            onClick = {
-                                updateDuration("")
-                            },
-                            modifier = Modifier.testTag("editor_duration_clear_icon")
+                // 2. Duration section (Quick presets + analog clock dial + numeric input synced in real time)
+                EditorSectionHeader(
+                    icon = AppIcons.Timer,
+                    title = stringResource(R.string.editor_duration_section_title),
+                    accent = MaterialTheme.colorScheme.primary,
+                    optional = true,
+                    trailing = {
+                        AnimatedVisibility(
+                            visible = durationText.isNotEmpty(),
+                            enter = fadeIn(tween(180)) + scaleIn(FlightMotion.snappySpring(), initialScale = 0.85f),
+                            exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.85f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.editor_clear),
-                                modifier = Modifier.size(18.dp)
-                            )
+                            val clearInteraction = remember { MutableInteractionSource() }
+                            TextButton(
+                                onClick = {
+                                    view.performTapHaptic()
+                                    updateDuration("")
+                                },
+                                interactionSource = clearInteraction,
+                                modifier = Modifier.pressScale(clearInteraction, 0.92f)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.editor_clear),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
-                } else null,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                shape = RoundedCornerShape(15.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("editor_duration_input")
-            )
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                val parsedForClock = durationText.toIntOrNull()?.coerceIn(
+                    EntryConstraints.MIN_DURATION_MINUTES,
+                    EntryConstraints.MAX_DURATION_MINUTES
+                )
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val presetColWidth = 76.dp
+                    val columnGap = 10.dp
+                    // Account for ClockDurationPicker's internal 16.dp horizontal padding on each side
+                    val dialSize = (maxWidth - presetColWidth - columnGap - 32.dp)
+                        .coerceIn(164.dp, 212.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(columnGap)
+                    ) {
+                        ClockDurationPicker(
+                            minutes = parsedForClock,
+                            onMinutesChange = { mins ->
+                                updateDuration(mins.toString())
+                            },
+                            dialSize = dialSize,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Column(
+                            modifier = Modifier.width(presetColWidth),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            DURATION_PRESETS.forEach { preset ->
+                                val selected = durationText == preset.toString()
+                                val containerColor by animateColorAsState(
+                                    targetValue = if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(
+                                            alpha = if (extended.isDark) 0.36f else 0.55f
+                                        )
+                                    },
+                                    animationSpec = tween(160),
+                                    label = "duration_preset_bg_$preset"
+                                )
+                                val contentColor by animateColorAsState(
+                                    targetValue = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    animationSpec = tween(160),
+                                    label = "duration_preset_fg_$preset"
+                                )
+                                val borderColor by animateColorAsState(
+                                    targetValue = if (selected) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                    } else {
+                                        extended.hairlineBorder
+                                    },
+                                    animationSpec = tween(160),
+                                    label = "duration_preset_border_$preset"
+                                )
+                                Surface(
+                                    onClick = {
+                                        view.performTickHaptic()
+                                        updateDuration(if (selected) "" else preset.toString())
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = containerColor,
+                                    contentColor = contentColor,
+                                    border = BorderStroke(if (selected) 1.2.dp else 1.dp, borderColor),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("editor_duration_preset_$preset")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${preset}分",
+                                            style = MonoReadoutStyle.copy(
+                                                fontSize = 14.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = durationText,
+                    onValueChange = { raw ->
+                        val filtered = raw.filter { it.isDigit() }.take(4)
+                        updateDuration(filtered)
+                    },
+                    placeholder = { Text(stringResource(R.string.editor_duration_hint)) },
+                    suffix = {
+                        Text(
+                            text = stringResource(R.string.editor_duration_suffix),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    trailingIcon = if (durationText.isNotEmpty()) {
+                        {
+                            TactileIconButton(
+                                onClick = {
+                                    updateDuration("")
+                                },
+                                modifier = Modifier.testTag("editor_duration_clear_icon")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.editor_clear),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(15.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("editor_duration_input")
+                )
+            }
 
             Spacer(modifier = Modifier.height(26.dp))
             HorizontalDivider(color = dividerColor)
@@ -929,13 +1128,19 @@ fun EntryEditorSheet(
                     }
                 }
                 }
+                }
             }
 
-            if (isDissolving) {
-                ParticleDissolveOverlay(
+            when (exitMode) {
+                EditorExitMode.SAVE -> ParticleDissolveOverlay(
                     progressProvider = { dissolveAnim.value },
                     modifier = Modifier.matchParentSize()
                 )
+                EditorExitMode.DISCARD -> DiscardDissolveOverlay(
+                    progressProvider = { dissolveAnim.value },
+                    modifier = Modifier.matchParentSize()
+                )
+                EditorExitMode.NONE -> Unit
             }
         }
             }
@@ -969,7 +1174,8 @@ fun EntryEditorSheet(
                 hasUnsavedContent = hasUnsavedContent,
                 onContinueEditing = { keepEditing() },
                 onDiscard = {
-                    startDissolveExit()
+                    view.performTickHaptic()
+                    startDiscardDissolveExit()
                 },
                 onSave = {
                     if (!attemptSave()) {

@@ -19,11 +19,12 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.LocalFlightLogColors
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-internal const val DISSOLVE_DURATION_MS = 840
+internal const val DISSOLVE_DURATION_MS = 860
 private const val WAVE_SWEEP_END_FRAC = 0.70f
 private const val TWO_PI = (PI * 2.0).toFloat()
 
@@ -52,9 +53,12 @@ private fun waveUndulationOffsetPx(xFrac: Float, progress: Float, maxAmpPx: Floa
 }
 
 /**
- * Progressively clips and vaporizes a bottom sheet's content from bottom to top in lockstep
- * with [ParticleDissolveOverlay], reading [progressProvider] strictly inside layout/draw phases
- * so the sheet subtree never recomposes during dismissal.
+ * Progressively clips and vaporizes a bottom sheet (including its own rounded surface drawn
+ * inside this modifier) from bottom to top in lockstep with [ParticleDissolveOverlay].
+ * Because the sheet container itself is transparent during dissolve, the underlying screen is
+ * cleanly revealed right below the sweeping ribbon wavefront with zero black slab.
+ *
+ * Reads [progressProvider] strictly inside layout/draw phases for zero per-frame recompositions.
  */
 fun Modifier.dissolveSheetContent(
     isDissolving: Boolean,
@@ -63,8 +67,10 @@ fun Modifier.dissolveSheetContent(
     this
 } else {
     composed {
+        val colors = LocalFlightLogColors.current
         val primary = MaterialTheme.colorScheme.primary
-        val tertiary = MaterialTheme.colorScheme.tertiary
+        val success = MaterialTheme.colorScheme.secondary
+        val seamHighlight = if (colors.isDark) Color.White else success
         this
             .graphicsLayer {
                 val p = progressProvider().coerceIn(0f, 1f)
@@ -72,18 +78,18 @@ fun Modifier.dissolveSheetContent(
                 val eased = sweepP * sweepP * (3f - 2f * sweepP)
                 val fadeOut = 1f - ((p - 0.56f) / 0.16f).coerceIn(0f, 1f)
                 alpha = fadeOut
-                scaleX = 1f - eased * 0.028f
-                scaleY = 1f - eased * 0.028f
-                translationY = -eased * 16.dp.toPx()
+                scaleX = 1f - eased * 0.024f
+                scaleY = 1f - eased * 0.024f
+                translationY = -eased * 14.dp.toPx()
             }
             .drawWithCache {
-                val seamHeightPx = 36.dp.toPx()
+                val seamHeightPx = 38.dp.toPx()
                 val seamBrush = Brush.verticalGradient(
                     0.00f to Color.Transparent,
-                    0.45f to primary.copy(alpha = 0.22f),
-                    0.78f to tertiary.copy(alpha = 0.56f),
-                    0.96f to Color.White.copy(alpha = 0.90f),
-                    1.00f to Color.White.copy(alpha = 0.35f),
+                    0.42f to primary.copy(alpha = if (colors.isDark) 0.22f else 0.18f),
+                    0.76f to success.copy(alpha = if (colors.isDark) 0.54f else 0.44f),
+                    0.95f to seamHighlight.copy(alpha = if (colors.isDark) 0.92f else 0.65f),
+                    1.00f to seamHighlight.copy(alpha = 0.28f),
                     startY = 0f,
                     endY = seamHeightPx
                 )
@@ -149,10 +155,20 @@ private val WarmGold = Color(0xFFFDE68A)
 private val MoltenAmber = Color(0xFFFBBF24)
 private val RoseStarlight = Color(0xFFFDA4AF)
 private val AuroraViolet = Color(0xFFC4B5FD)
+private val SaveEmeraldGlow = Color(0xFF34D399)
+
+// Light-theme saturated jewel tones so ribbons & stardust sparkle vividly over pure white UI
+private val LightEmeraldJewel = Color(0xFF059669)
+private val LightSapphireJewel = Color(0xFF2563EB)
+private val LightGoldJewel = Color(0xFFD97706)
+private val LightCyanJewel = Color(0xFF0284C7)
+private val LightVioletJewel = Color(0xFF7C3AED)
+private val LightRoseJewel = Color(0xFFE11D48)
 
 /**
- * Multi-layered aurora stardust dissipation overlay that erupts from an undulating curved
- * vaporization wavefront as a bottom sheet is discarded.
+ * Multi-layered aurora ribbon and stardust celebration overlay that sweeps upward from an
+ * undulating curved wavefront when a record is saved, smoothly revealing the underlying screen
+ * directly beneath the ribbons with zero opaque backdrop.
  *
  * Reads [progressProvider] exclusively in the draw phase with pre-cached brushes and reusable
  * paths for zero per-frame recompositions and zero draw-phase heap allocations.
@@ -163,21 +179,36 @@ fun ParticleDissolveOverlay(
     modifier: Modifier = Modifier,
     particleCount: Int = 220
 ) {
+    val colors = LocalFlightLogColors.current
+    val isDark = colors.isDark
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val tertiary = MaterialTheme.colorScheme.tertiary
 
-    val palette = remember(primary, secondary, tertiary) {
-        arrayOf(
-            StarWhite,
-            WarmGold,
-            MoltenAmber,
-            primary,
-            secondary,
-            tertiary,
-            AuroraViolet,
-            RoseStarlight
-        )
+    val palette = remember(isDark, primary, secondary, tertiary) {
+        if (isDark) {
+            arrayOf(
+                StarWhite,
+                WarmGold,
+                MoltenAmber,
+                SaveEmeraldGlow,
+                primary,
+                secondary,
+                AuroraViolet,
+                RoseStarlight
+            )
+        } else {
+            arrayOf(
+                LightEmeraldJewel,
+                LightGoldJewel,
+                LightSapphireJewel,
+                LightCyanJewel,
+                primary,
+                tertiary,
+                LightVioletJewel,
+                LightRoseJewel
+            )
+        }
     }
 
     val (seeds, ribbons) = remember(particleCount) {
@@ -281,19 +312,28 @@ fun ParticleDissolveOverlay(
             val h = size.height
             val veilH = 92.dp.toPx()
             val flareH = 110.dp.toPx()
+            val veilMid = if (isDark) AuroraViolet else LightSapphireJewel
+            val veilPeak = if (isDark) SaveEmeraldGlow else LightEmeraldJewel
+            val flareCore = if (isDark) StarWhite else LightEmeraldJewel
+            val flareMid = if (isDark) WarmGold else LightGoldJewel
+            val waveMidColor = if (isDark) SaveEmeraldGlow else LightEmeraldJewel
+            val waveInnerColor = if (isDark) MoltenAmber else LightGoldJewel
+            val waveCoreColor = if (isDark) StarWhite else Color(0xFFFFFFFF)
+            val ribbonCoreColor = if (isDark) StarWhite else Color(0xFFFFFFFF)
+
             val veilBrush = Brush.verticalGradient(
                 0.00f to Color.Transparent,
-                0.35f to AuroraViolet.copy(alpha = 0.14f),
-                0.68f to primary.copy(alpha = 0.24f),
-                0.90f to MoltenAmber.copy(alpha = 0.34f),
+                0.35f to veilMid.copy(alpha = if (isDark) 0.14f else 0.11f),
+                0.68f to primary.copy(alpha = if (isDark) 0.22f else 0.18f),
+                0.90f to veilPeak.copy(alpha = if (isDark) 0.34f else 0.24f),
                 1.00f to Color.Transparent,
                 startY = 0f,
                 endY = veilH
             )
             val ignitionBrush = Brush.radialGradient(
-                0.00f to StarWhite.copy(alpha = 0.72f),
-                0.35f to WarmGold.copy(alpha = 0.42f),
-                0.70f to primary.copy(alpha = 0.18f),
+                0.00f to flareCore.copy(alpha = if (isDark) 0.72f else 0.36f),
+                0.35f to flareMid.copy(alpha = if (isDark) 0.42f else 0.24f),
+                0.70f to primary.copy(alpha = if (isDark) 0.18f else 0.12f),
                 1.00f to Color.Transparent,
                 center = Offset(w * 0.5f, flareH * 0.92f),
                 radius = (w * 0.62f).coerceAtLeast(1f)
@@ -331,7 +371,7 @@ fun ParticleDissolveOverlay(
                     val local = (p - r.spawnProgress) / r.lifeFrac
                     if (local <= 0f || local >= 1f) continue
                     val env = sin(local * PI.toFloat())
-                    val rAlpha = env * env * 0.48f
+                    val rAlpha = env * env * (if (isDark) 0.50f else 0.44f)
                     if (rAlpha < 0.015f) continue
 
                     val baseX = r.xFrac * w
@@ -346,8 +386,8 @@ fun ParticleDissolveOverlay(
                     val x2 = baseX + sin(local * 6f + r.phase + 2.7f) * swayPx
                     ribbonPath.moveTo(x0, startY)
                     ribbonPath.quadraticTo(x1, startY - lenPx * 0.5f, x2, startY - lenPx)
-                    drawPath(ribbonPath, color = c.copy(alpha = rAlpha * 0.42f), style = ribbonGlowStroke)
-                    drawPath(ribbonPath, color = StarWhite.copy(alpha = rAlpha * 0.78f), style = ribbonCoreStroke)
+                    drawPath(ribbonPath, color = c.copy(alpha = rAlpha * (if (isDark) 0.45f else 0.56f)), style = ribbonGlowStroke)
+                    drawPath(ribbonPath, color = ribbonCoreColor.copy(alpha = rAlpha * 0.80f), style = ribbonCoreStroke)
                 }
 
                 // 3. Undulating curved vaporization wavefront + glowing aura veil
@@ -368,10 +408,10 @@ fun ParticleDissolveOverlay(
                         val sy = waveCenterY + waveUndulationOffsetPx(xf, p, waveAmpPx)
                         if (s == 0) wavePath.moveTo(sx, sy) else wavePath.lineTo(sx, sy)
                     }
-                    drawPath(wavePath, color = primary.copy(alpha = waveEnv * 0.22f), style = waveOuterStroke)
-                    drawPath(wavePath, color = AuroraViolet.copy(alpha = waveEnv * 0.28f), style = waveMidStroke)
-                    drawPath(wavePath, color = MoltenAmber.copy(alpha = waveEnv * 0.78f), style = waveInnerStroke)
-                    drawPath(wavePath, color = StarWhite.copy(alpha = waveEnv * 0.96f), style = waveCoreStroke)
+                    drawPath(wavePath, color = primary.copy(alpha = waveEnv * (if (isDark) 0.24f else 0.20f)), style = waveOuterStroke)
+                    drawPath(wavePath, color = waveMidColor.copy(alpha = waveEnv * (if (isDark) 0.30f else 0.26f)), style = waveMidStroke)
+                    drawPath(wavePath, color = waveInnerColor.copy(alpha = waveEnv * 0.78f), style = waveInnerStroke)
+                    drawPath(wavePath, color = waveCoreColor.copy(alpha = waveEnv * 0.94f), style = waveCoreStroke)
                 }
 
                 // 4. Multi-type erupting stardust, comet embers, crystalline shards, and bokeh orbs

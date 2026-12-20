@@ -9,6 +9,7 @@ import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
 import com.example.model.ThemeMode
 import com.example.model.UserPreferences
+import com.example.model.WidgetThemeMode
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -52,6 +53,10 @@ class SettingsViewModel(
 
     fun setWidgetHideNumbers(hide: Boolean) {
         viewModelScope.launch { preferencesRepository.setWidgetHideNumbers(hide) }
+    }
+
+    fun setWidgetThemeMode(mode: WidgetThemeMode) {
+        viewModelScope.launch { preferencesRepository.setWidgetThemeMode(mode) }
     }
 
     /**
@@ -101,17 +106,39 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesRepository.setNickname(nickname) }
     }
 
+    suspend fun encryptOnboardingPin(pin: String): Boolean {
+        return if (pin.length == EntryConstraints.PIN_LENGTH && pin.all { it.isDigit() }) {
+            val repo = entryRepository
+            if (repo != null) {
+                repo.rotateAllDataToNewPin(pin, preferencesRepository).isSuccess
+            } else {
+                preferencesRepository.setPinMetadata(pin)
+                true
+            }
+        } else {
+            true
+        }
+    }
+
+    suspend fun finalizeOnboarding(nickname: String, group: DurationReferenceGroup) {
+        preferencesRepository.completeOnboarding(nickname, group)
+    }
+
+    suspend fun completeOnboardingAndRotate(
+        nickname: String,
+        group: DurationReferenceGroup,
+        pin: String
+    ): Boolean {
+        val ok = encryptOnboardingPin(pin)
+        if (ok) {
+            finalizeOnboarding(nickname, group)
+        }
+        return ok
+    }
+
     fun completeOnboarding(nickname: String, group: DurationReferenceGroup, pin: String) {
         viewModelScope.launch {
-            if (pin.length == EntryConstraints.PIN_LENGTH && pin.all { it.isDigit() }) {
-                val repo = entryRepository
-                if (repo != null) {
-                    repo.rotateAllDataToNewPin(pin, preferencesRepository)
-                } else {
-                    preferencesRepository.setPinMetadata(pin)
-                }
-            }
-            preferencesRepository.completeOnboarding(nickname, group)
+            completeOnboardingAndRotate(nickname, group, pin)
         }
     }
 

@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.flightlog.kzvqmx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 24
-    versionName = "24.0"
+    versionCode = 27
+    versionName = "27.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

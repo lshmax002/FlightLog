@@ -204,6 +204,7 @@ class PreferencesRepository(context: Context) {
         val quietGoalDays: Int = 0,
         val screenSecure: Boolean = false,
         val widgetHideNumbers: Boolean = false,
+        val widgetThemeMode: com.example.model.WidgetThemeMode = com.example.model.WidgetThemeMode.FOLLOW_SYSTEM,
         val nickname: String = "",
         val referenceGroup: DurationReferenceGroup = DurationReferenceGroup.GLOBAL,
         val keepStartFixed: Boolean = true,
@@ -225,6 +226,7 @@ class PreferencesRepository(context: Context) {
             quietGoalDays = payload.quietGoalDays,
             screenSecure = payload.screenSecure,
             widgetHideNumbers = payload.widgetHideNumbers,
+            widgetThemeMode = payload.widgetThemeMode,
             pinEnabled = validSixDigitPin,
             pinHash = if (validSixDigitPin) prefs[Keys.PIN_HASH].orEmpty() else "",
             pinSalt = if (validSixDigitPin) prefs[Keys.PIN_SALT].orEmpty() else "",
@@ -240,6 +242,7 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         updateProfile { it.copy(themeMode = mode) }
+        FlightWidgetUpdater.refreshAll(appContext)
     }
 
     suspend fun setWeeklyGoal(goal: Int) {
@@ -256,6 +259,11 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setWidgetHideNumbers(hide: Boolean) {
         updateProfile { it.copy(widgetHideNumbers = hide) }
+        FlightWidgetUpdater.refreshAll(appContext)
+    }
+
+    suspend fun setWidgetThemeMode(mode: com.example.model.WidgetThemeMode) {
+        updateProfile { it.copy(widgetThemeMode = mode) }
         FlightWidgetUpdater.refreshAll(appContext)
     }
 
@@ -529,6 +537,7 @@ class PreferencesRepository(context: Context) {
         put("quietGoalDays", p.quietGoalDays)
         put("screenSecure", p.screenSecure)
         put("widgetHideNumbers", p.widgetHideNumbers)
+        put("widgetThemeMode", p.widgetThemeMode.name)
         put("nickname", p.nickname)
         put("referenceGroup", p.referenceGroup.name)
         put("keepStartFixed", p.keepStartFixed)
@@ -543,6 +552,7 @@ class PreferencesRepository(context: Context) {
             quietGoalDays = json.optInt("quietGoalDays", 0).coerceAtLeast(0),
             screenSecure = json.optBoolean("screenSecure", false),
             widgetHideNumbers = json.optBoolean("widgetHideNumbers", false),
+            widgetThemeMode = com.example.model.WidgetThemeMode.fromRaw(json.optString("widgetThemeMode", null)),
             nickname = json.optString("nickname", ""),
             referenceGroup = DurationReferenceGroup.fromRaw(json.optString("referenceGroup", null)),
             keepStartFixed = json.optBoolean("keepStartFixed", true),

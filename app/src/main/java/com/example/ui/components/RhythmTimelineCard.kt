@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -640,17 +641,19 @@ private fun DistributionCurveStage(
 
                             clipRect(left = medLeftX, right = medRightX) {
                                 drawPath(path = fillPath, brush = medianFill, alpha = rev)
-                                val sx = medLeftX + (medRightX - medLeftX) * sheenPhaseProvider()
-                                drawContext.transform.translate(left = sx, top = 0f)
-                                try {
-                                    drawRect(
-                                        brush = sheenBrush,
-                                        topLeft = Offset(-sheenHalfW, curveTop),
-                                        size = Size(sheenHalfW * 2f, curveH),
-                                        alpha = rev
-                                    )
-                                } finally {
-                                    drawContext.transform.translate(left = -sx, top = 0f)
+                                clipPath(path = fillPath) {
+                                    val sx = medLeftX + (medRightX - medLeftX) * sheenPhaseProvider()
+                                    drawContext.transform.translate(left = sx, top = 0f)
+                                    try {
+                                        drawRect(
+                                            brush = sheenBrush,
+                                            topLeft = Offset(-sheenHalfW, curveTop),
+                                            size = Size(sheenHalfW * 2f, curveH),
+                                            alpha = rev
+                                        )
+                                    } finally {
+                                        drawContext.transform.translate(left = -sx, top = 0f)
+                                    }
                                 }
                             }
 

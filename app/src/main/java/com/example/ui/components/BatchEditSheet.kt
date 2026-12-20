@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,6 +63,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -90,9 +94,12 @@ fun BatchEditSheet(
     selectedCount: Int,
     isSaving: Boolean,
     onDismiss: () -> Unit,
-    onApply: (BatchEntryUpdate) -> Unit
+    onApply: (BatchEntryUpdate) -> Unit,
+    onApplyAnimationComplete: (() -> Unit)? = null
 ) {
     val view = LocalView.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var favoriteUpdate by remember { mutableStateOf<BatchFieldUpdate<Boolean>>(BatchFieldUpdate.Unchanged) }
     var moodUpdate by remember { mutableStateOf<BatchFieldUpdate<Set<MoodTag>>>(BatchFieldUpdate.Unchanged) }
     var intensityUpdate by remember { mutableStateOf<BatchFieldUpdate<Int?>>(BatchFieldUpdate.Unchanged) }
@@ -120,18 +127,42 @@ fun BatchEditSheet(
     val currentHasChanges by rememberUpdatedState(hasChanges)
     val currentAllowDismiss by rememberUpdatedState(allowDismiss)
 
-    var isDissolving by remember { mutableStateOf(false) }
+    var exitMode by remember { mutableStateOf(EditorExitMode.NONE) }
+    val isDissolving = exitMode != EditorExitMode.NONE
     val dissolveAnim = remember { Animatable(0f) }
 
-    fun startDissolveExit() {
-        if (isDissolving) return
-        isDissolving = true
+    fun startSaveDissolveExit() {
+        if (exitMode != EditorExitMode.NONE) return
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        exitMode = EditorExitMode.SAVE
         showDiscardDialog = false
-        view.performTickHaptic()
         scope.launch {
+            dissolveAnim.snapTo(0f)
             dissolveAnim.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(DISSOLVE_DURATION_MS, easing = LinearEasing)
+            )
+            allowDismiss = true
+            if (onApplyAnimationComplete != null) {
+                onApplyAnimationComplete()
+            } else {
+                onDismiss()
+            }
+        }
+    }
+
+    fun startDiscardDissolveExit() {
+        if (exitMode != EditorExitMode.NONE) return
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        showDiscardDialog = false
+        exitMode = EditorExitMode.DISCARD
+        scope.launch {
+            dissolveAnim.snapTo(0f)
+            dissolveAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(DISCARD_DISSOLVE_DURATION_MS, easing = LinearEasing)
             )
             allowDismiss = true
             onDismiss()
@@ -149,10 +180,11 @@ fun BatchEditSheet(
     }
 
     fun applyChanges() {
-        if (isSaving || !hasChanges || selectedCount <= 0) return
+        if (isSaving || isDissolving || !hasChanges || selectedCount <= 0) return
         view.performConfirmHaptic()
         showDiscardDialog = false
         onApply(draftUpdate)
+        startSaveDissolveExit()
     }
 
     val chipColors = FilterChipDefaults.filterChipColors(
@@ -204,7 +236,7 @@ fun BatchEditSheet(
                         false
                     }
                     if ((!showed || (!sheetState.isVisible && sheetState.targetValue == SheetValue.Hidden)) &&
-                        !currentAllowDismiss && !showDiscardDialog && reopenAttempts < 2
+                        !currentAllowDismiss && !showDiscardDialog && !isDissolving && reopenAttempts < 2
                     ) {
                         reopenAttempts += 1
                         sheetReopenKey += 1
@@ -219,15 +251,16 @@ fun BatchEditSheet(
             sheetState.targetValue,
             sheetState.isVisible,
             allowDismiss,
-            showDiscardDialog
+            showDiscardDialog,
+            isDissolving
         ) {
-            if (hasBeenVisible && !allowDismiss && !showDiscardDialog &&
+            if (hasBeenVisible && !allowDismiss && !showDiscardDialog && !isDissolving &&
                 !sheetState.isVisible &&
                 sheetState.currentValue == SheetValue.Hidden &&
                 sheetState.targetValue == SheetValue.Hidden
             ) {
                 delay(80L)
-                if (!allowDismiss && !showDiscardDialog &&
+                if (!allowDismiss && !showDiscardDialog && !isDissolving &&
                     !sheetState.isVisible &&
                     sheetState.currentValue == SheetValue.Hidden &&
                     sheetState.targetValue == SheetValue.Hidden
@@ -241,7 +274,7 @@ fun BatchEditSheet(
                         false
                     }
                     if ((!showed || (!sheetState.isVisible && sheetState.targetValue == SheetValue.Hidden)) &&
-                        !allowDismiss && !showDiscardDialog && reopenAttempts < 2
+                        !allowDismiss && !showDiscardDialog && !isDissolving && reopenAttempts < 2
                     ) {
                         reopenAttempts += 1
                         sheetReopenKey += 1
@@ -250,32 +283,69 @@ fun BatchEditSheet(
             }
         }
 
+        val sheetShape = remember { RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) }
+        val sheetScrimColor by animateColorAsState(
+            targetValue = if (isDissolving) Color.Transparent else BottomSheetDefaults.ScrimColor,
+            animationSpec = tween(durationMillis = if (exitMode == EditorExitMode.DISCARD) 240 else 420),
+            label = "batch_sheet_scrim"
+        )
+
         ModalBottomSheet(
             onDismissRequest = { if (!isDissolving) requestClose() },
             sheetState = sheetState,
             properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            scrimColor = sheetScrimColor,
+            tonalElevation = 0.dp,
+            dragHandle = null,
+            shape = sheetShape
         ) {
             CompositionLocalProvider(LocalLiquidBackdrop provides null) {
             BackHandler(enabled = true) {
                 if (!isDissolving) requestClose()
             }
             Box(modifier = Modifier.fillMaxWidth()) {
+                val dissolveModifier = when (exitMode) {
+                    EditorExitMode.SAVE -> Modifier.dissolveSheetContent(
+                        isDissolving = true,
+                        progressProvider = { dissolveAnim.value }
+                    )
+                    EditorExitMode.DISCARD -> Modifier.ashDissolveSheetContent(
+                        isDissolving = true,
+                        progressProvider = { dissolveAnim.value }
+                    )
+                    EditorExitMode.NONE -> Modifier
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .dissolveSheetContent(
-                            isDissolving = isDissolving,
-                            progressProvider = { dissolveAnim.value }
+                        .then(dissolveModifier)
+                        .clip(sheetShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 36.dp, height = 4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f))
                         )
-                        .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
-                .navigationBarsPadding()
-                .imePadding()
-        ) {
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(scrollState)
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 24.dp)
+                            .navigationBarsPadding()
+                            .imePadding()
+                    ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -544,13 +614,19 @@ fun BatchEditSheet(
                         }
                     }
                 }
+                }
             }
         }
-            if (isDissolving) {
-                ParticleDissolveOverlay(
+            when (exitMode) {
+                EditorExitMode.SAVE -> ParticleDissolveOverlay(
                     progressProvider = { dissolveAnim.value },
                     modifier = Modifier.matchParentSize()
                 )
+                EditorExitMode.DISCARD -> DiscardDissolveOverlay(
+                    progressProvider = { dissolveAnim.value },
+                    modifier = Modifier.matchParentSize()
+                )
+                EditorExitMode.NONE -> Unit
             }
             }
             }
@@ -563,7 +639,8 @@ fun BatchEditSheet(
                 hasUnsavedContent = hasChanges && selectedCount > 0,
                 onContinueEditing = { keepEditing() },
                 onDiscard = {
-                    startDissolveExit()
+                    view.performTickHaptic()
+                    startDiscardDissolveExit()
                 },
                 onSave = { applyChanges() },
                 isSaving = isSaving,

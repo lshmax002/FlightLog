@@ -986,10 +986,13 @@ fun HistoryScreen(
                     onDismiss = { if (!isMutating) showBatchEditSheet = false },
                     onApply = { update ->
                         onBatchUpdate(selectedIds, update) {
-                            showBatchEditSheet = false
-                            selectionMode = false
-                            selectedIds = emptySet()
+                            // Sheet dismisses once the save dissolve animation finishes
                         }
+                    },
+                    onApplyAnimationComplete = {
+                        showBatchEditSheet = false
+                        selectionMode = false
+                        selectedIds = emptySet()
                     }
                 )
             }

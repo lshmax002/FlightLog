@@ -13,6 +13,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
@@ -27,6 +28,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.example.domain.DateTimeUtils
 import com.example.model.FlightEntry
+import com.example.model.ThemeMode
+import com.example.model.WidgetThemeMode
 import android.util.Base64
 import com.example.util.OemCompat
 import com.example.util.OemFamily
@@ -70,10 +73,10 @@ enum class WidgetSize(
     val settleDelayMs: Long,
     val providerClass: Class<out AppWidgetProvider>
 ) {
-    W2X1(R.layout.widget_flight_2x1, true, 540L, FlightWidget2x1Provider::class.java),
-    W4X1(R.layout.widget_flight_4x1, true, 700L, FlightWidget4x1Provider::class.java),
-    W2X2(R.layout.widget_flight_2x2, true, 540L, FlightWidget2x2Provider::class.java),
-    W4X2(R.layout.widget_flight_4x2, true, 540L, FlightWidget4x2Provider::class.java)
+    W2X1(R.layout.widget_flight_2x1, true, 560L, FlightWidget2x1Provider::class.java),
+    W4X1(R.layout.widget_flight_4x1, true, 680L, FlightWidget4x1Provider::class.java),
+    W2X2(R.layout.widget_flight_2x2, true, 560L, FlightWidget2x2Provider::class.java),
+    W4X2(R.layout.widget_flight_4x2, true, 560L, FlightWidget4x2Provider::class.java)
 }
 
 /**
@@ -155,8 +158,12 @@ object FlightWidgetUpdater {
     private var silentTickJob: Job? = null
     private var silentTickLastMillis: Long = -1L
 
+    @Volatile
+    private var msTickJob: Job? = null
+
     private const val SNAPSHOT_PREFS_NAME = "flight_widget_snapshot"
-    private const val LAYOUT_VERSION = 4
+    private const val LAYOUT_VERSION = 6
+    private const val MS_TICK_INTERVAL_MS = 67L
     private const val DEBOUNCE_MS = 160L
     private const val BLOCKED_OVERLAY_DELAY_MS = 2_600L
     private const val TICK_ALARM_REQUEST_CODE = 300_001
@@ -164,6 +171,7 @@ object FlightWidgetUpdater {
     private const val KEY_VALID = "valid"
     private const val KEY_LAYOUT_VER = "layout_ver"
     private const val KEY_HIDE = "hide"
+    private const val KEY_DARK_OVERRIDE = "dark_override"
     private const val KEY_SNAPSHOT_SEALED_V3 = "snapshot_sealed_v3"
     private const val WIDGET_SNAPSHOT_AAD = "widget:snapshot"
     // Legacy plaintext keys (read once for migration, then scrubbed on save)
@@ -206,7 +214,8 @@ object FlightWidgetUpdater {
         val weekCount: Int,
         val lastOccurredAtMillis: Long?,
         val sevenDayCounts: IntArray,
-        val hideNumbers: Boolean
+        val hideNumbers: Boolean,
+        val darkOverride: Boolean? = null
     ) {
         fun withIncrement(nowMillis: Long): WidgetSnapshot {
             if (hideNumbers) return this
@@ -220,7 +229,8 @@ object FlightWidgetUpdater {
                 weekCount = weekCount + 1,
                 lastOccurredAtMillis = nowMillis,
                 sevenDayCounts = nextBars,
-                hideNumbers = false
+                hideNumbers = false,
+                darkOverride = darkOverride
             )
         }
     }
@@ -389,13 +399,19 @@ object FlightWidgetUpdater {
         }
     }
 
-    fun toggleTimerPause(context: Context, fromWidget: Boolean = false): Boolean {
+    fun toggleTimerPause(
+        context: Context,
+        fromWidget: Boolean = false,
+        refreshAsync: Boolean = true
+    ): Boolean {
         val appContext = context.applicationContext
         ensureTimerStateLoaded(appContext)
         if (!cachedTimerRunning) return false
         val nowElapsed = SystemClock.elapsedRealtime()
         val wasPaused = cachedTimerPaused
         val nowPaused: Boolean
+        val accumulatedSnapshot: Long
+        val startSnapshot: Long?
         synchronized(snapshotLock) {
             if (wasPaused) {
                 // Resume timer
@@ -412,14 +428,29 @@ object FlightWidgetUpdater {
                 cachedTimerStartElapsed = -1L
                 nowPaused = true
             }
+            accumulatedSnapshot = cachedTimerAccumulatedMs
+            startSnapshot = if (nowPaused) null else cachedTimerStartElapsed
             val editor = getSnapshotPrefs(appContext).edit()
                 .putBoolean(KEY_TIMER_PAUSED, cachedTimerPaused)
                 .putLong(KEY_TIMER_START_ELAPSED, cachedTimerStartElapsed)
                 .putLong(KEY_TIMER_ACCUMULATED_MS, cachedTimerAccumulatedMs)
             if (fromWidget) editor.commit() else editor.apply()
         }
+        if (nowPaused) {
+            cancelMsTicker()
+        }
+        // Push an instant timer-only partial update so launchers freeze/resume the clock with zero DB latency
+        pushTimerStateImmediate(
+            appContext = appContext,
+            timerRunning = true,
+            isPaused = nowPaused,
+            timerStartElapsed = startSnapshot,
+            accumulatedMs = accumulatedSnapshot
+        )
         _timerSyncVersion.update { it + 1L }
-        refreshAll(appContext)
+        if (refreshAsync) {
+            refreshAll(appContext)
+        }
         return nowPaused
     }
 
@@ -434,7 +465,10 @@ object FlightWidgetUpdater {
             try {
                 val manager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull() ?: return@launch
                 if (!isValidWidgetId(appContext, manager, size, appWidgetId)) return@launch
-                toggleTimerPause(appContext, fromWidget = true)
+                toggleTimerPause(appContext, fromWidget = true, refreshAsync = false)
+                writeMutex.withLock {
+                    refreshAllNowLocked(appContext, forceFull = true)
+                }
             } finally {
                 runCatching { pendingResult.finish() }
             }
@@ -447,11 +481,17 @@ object FlightWidgetUpdater {
         running: Boolean,
         startElapsedMs: Long? = null,
         isPaused: Boolean = false,
-        accumulatedMs: Long = 0L
+        accumulatedMs: Long = 0L,
+        persistSync: Boolean = false,
+        refreshWidgets: Boolean = true,
+        emitSync: Boolean = true
     ) {
         val appContext = context.applicationContext
         val start = if (running && !isPaused) (startElapsedMs ?: SystemClock.elapsedRealtime()) else -1L
         val boot = if (running) currentBootCount(appContext) else -1
+        if (!running || isPaused) {
+            cancelMsTicker()
+        }
         synchronized(snapshotLock) {
             cachedTimerRunning = running
             cachedTimerPaused = running && isPaused
@@ -459,23 +499,40 @@ object FlightWidgetUpdater {
             cachedTimerAccumulatedMs = if (running) accumulatedMs else 0L
             cachedTimerBootCount = boot
             timerStateLoaded = true
+            if (persistSync) {
+                val editor = getSnapshotPrefs(appContext).edit()
+                    .putBoolean(KEY_TIMER_RUNNING, cachedTimerRunning)
+                    .putBoolean(KEY_TIMER_PAUSED, cachedTimerPaused)
+                    .putLong(KEY_TIMER_START_ELAPSED, cachedTimerStartElapsed)
+                    .putLong(KEY_TIMER_ACCUMULATED_MS, cachedTimerAccumulatedMs)
+                    .putInt(KEY_TIMER_BOOT_COUNT, cachedTimerBootCount)
+                if (running) {
+                    editor.remove(KEY_PENDING_STOP_ENTRY_ID)
+                        .remove(KEY_PENDING_STOP_DURATION_MIN)
+                        .remove(KEY_PENDING_STOP_ELAPSED_MS)
+                        .remove(KEY_PENDING_STOP_SAVED_AT_MS)
+                }
+                editor.commit()
+            }
         }
-        scope.launch {
-            runCatching {
-                synchronized(snapshotLock) {
-                    val editor = getSnapshotPrefs(appContext).edit()
-                        .putBoolean(KEY_TIMER_RUNNING, cachedTimerRunning)
-                        .putBoolean(KEY_TIMER_PAUSED, cachedTimerPaused)
-                        .putLong(KEY_TIMER_START_ELAPSED, cachedTimerStartElapsed)
-                        .putLong(KEY_TIMER_ACCUMULATED_MS, cachedTimerAccumulatedMs)
-                        .putInt(KEY_TIMER_BOOT_COUNT, cachedTimerBootCount)
-                    if (running) {
-                        editor.remove(KEY_PENDING_STOP_ENTRY_ID)
-                            .remove(KEY_PENDING_STOP_DURATION_MIN)
-                            .remove(KEY_PENDING_STOP_ELAPSED_MS)
-                            .remove(KEY_PENDING_STOP_SAVED_AT_MS)
+        if (!persistSync) {
+            scope.launch {
+                runCatching {
+                    synchronized(snapshotLock) {
+                        val editor = getSnapshotPrefs(appContext).edit()
+                            .putBoolean(KEY_TIMER_RUNNING, cachedTimerRunning)
+                            .putBoolean(KEY_TIMER_PAUSED, cachedTimerPaused)
+                            .putLong(KEY_TIMER_START_ELAPSED, cachedTimerStartElapsed)
+                            .putLong(KEY_TIMER_ACCUMULATED_MS, cachedTimerAccumulatedMs)
+                            .putInt(KEY_TIMER_BOOT_COUNT, cachedTimerBootCount)
+                        if (running) {
+                            editor.remove(KEY_PENDING_STOP_ENTRY_ID)
+                                .remove(KEY_PENDING_STOP_DURATION_MIN)
+                                .remove(KEY_PENDING_STOP_ELAPSED_MS)
+                                .remove(KEY_PENDING_STOP_SAVED_AT_MS)
+                        }
+                        editor.commit()
                     }
-                    editor.commit()
                 }
             }
         }
@@ -485,8 +542,12 @@ object FlightWidgetUpdater {
             }
             settleJobs.clear()
         }
-        _timerSyncVersion.update { it + 1L }
-        refreshAll(appContext)
+        if (emitSync) {
+            _timerSyncVersion.update { it + 1L }
+        }
+        if (refreshWidgets) {
+            refreshAll(appContext)
+        }
     }
 
     fun getWidgetTakeoffSeq(context: Context): Long =
@@ -553,10 +614,28 @@ object FlightWidgetUpdater {
             if (plain != null) {
                 val layoutVer = sp.getInt(KEY_LAYOUT_VER, 0)
                 val hide = sp.getBoolean(KEY_HIDE, false)
-                return decodeSnapshotJson(plain, layoutVer, hide)?.also { memSnapshot = it }
+                val darkOverride = decodeDarkOverride(sp.getInt(KEY_DARK_OVERRIDE, -1))
+                return decodeSnapshotJson(plain, layoutVer, hide, darkOverride)?.also { memSnapshot = it }
             }
         }
         return loadLegacyPlaintextSnapshot(sp)?.also { memSnapshot = it }
+    }
+
+    private fun decodeDarkOverride(raw: Int): Boolean? = when (raw) {
+        0 -> false
+        1 -> true
+        else -> null
+    }
+
+    private fun encodeDarkOverride(darkOverride: Boolean?): Int = when (darkOverride) {
+        false -> 0
+        true -> 1
+        null -> -1
+    }
+
+    private fun getCachedDarkOverride(appContext: Context): Boolean? {
+        memSnapshot?.let { return it.darkOverride }
+        return decodeDarkOverride(getSnapshotPrefs(appContext).getInt(KEY_DARK_OVERRIDE, -1))
     }
 
     private fun loadLegacyPlaintextSnapshot(sp: SharedPreferences): WidgetSnapshot? {
@@ -565,6 +644,7 @@ object FlightWidgetUpdater {
         val dayKey = sp.getString(KEY_DAY_KEY, null) ?: return null
         val weekStart = sp.getLong(KEY_WEEK_START, 0L)
         val hide = sp.getBoolean(KEY_HIDE, false)
+        val darkOverride = decodeDarkOverride(sp.getInt(KEY_DARK_OVERRIDE, -1))
         val bars = IntArray(7)
         if (!hide) {
             val rawBars = sp.getString(KEY_BARS, null)
@@ -584,7 +664,8 @@ object FlightWidgetUpdater {
             weekCount = if (hide) 0 else sp.getInt(KEY_WEEK, 0).coerceAtLeast(0),
             lastOccurredAtMillis = if (hide || lastRaw < 0L) null else lastRaw,
             sevenDayCounts = bars,
-            hideNumbers = hide
+            hideNumbers = hide,
+            darkOverride = darkOverride
         )
     }
 
@@ -604,7 +685,12 @@ object FlightWidgetUpdater {
         }.toString()
     }
 
-    private fun decodeSnapshotJson(raw: String, layoutVer: Int, hide: Boolean): WidgetSnapshot? =
+    private fun decodeSnapshotJson(
+        raw: String,
+        layoutVer: Int,
+        hide: Boolean,
+        darkOverride: Boolean? = null
+    ): WidgetSnapshot? =
         runCatching {
             val json = JSONObject(raw)
             val dayKey = json.getString("dayKey")
@@ -627,7 +713,8 @@ object FlightWidgetUpdater {
                 weekCount = if (hide) 0 else json.optInt("weekCount", 0).coerceAtLeast(0),
                 lastOccurredAtMillis = if (hide || lastRaw < 0L) null else lastRaw,
                 sevenDayCounts = bars,
-                hideNumbers = hide
+                hideNumbers = hide,
+                darkOverride = darkOverride
             )
         }.getOrNull()
 
@@ -640,6 +727,7 @@ object FlightWidgetUpdater {
             .putBoolean(KEY_VALID, sealed != null)
             .putInt(KEY_LAYOUT_VER, snapshot.layoutVersion)
             .putBoolean(KEY_HIDE, snapshot.hideNumbers)
+            .putInt(KEY_DARK_OVERRIDE, encodeDarkOverride(snapshot.darkOverride))
             // Always scrub plaintext snapshot fields from disk.
             .remove(KEY_DAY_KEY)
             .remove(KEY_WEEK_START)
@@ -724,6 +812,7 @@ object FlightWidgetUpdater {
         }
         if (idsBySize.isEmpty()) {
             cancelSilentRefresh(appContext)
+            cancelMsTicker()
             return
         }
 
@@ -772,7 +861,17 @@ object FlightWidgetUpdater {
                         isPaused,
                         accumulatedMs
                     )
-                    applyRestingButtonVisuals(appContext, partial, size, timerRunning, isPaused)
+                    applyRestingButtonVisuals(appContext, partial, size, timerRunning, isPaused, snapshot.darkOverride)
+                    WidgetThemeHelper.applyWidgetTheme(
+                        views = partial,
+                        size = size,
+                        isDarkOverride = snapshot.darkOverride,
+                        timerRunning = timerRunning,
+                        isPaused = isPaused,
+                        barViewIds = barViewIds,
+                        barValIds = barValIds,
+                        barDayIds = barDayIds
+                    )
                     if (!settleJobs.containsKey(id)) {
                         partial.setViewVisibility(R.id.widget_blocked_overlay, View.GONE)
                     }
@@ -781,6 +880,8 @@ object FlightWidgetUpdater {
             }
         }
         lastRefreshElapsedMs = SystemClock.elapsedRealtime()
+        val ids4x1 = idsBySize.firstOrNull { it.first == WidgetSize.W4X1 }?.second
+        syncMsTicker(appContext, ids4x1, timerRunning, isPaused)
         scheduleSilentRefresh(appContext, snapshot, now)
     }
 
@@ -821,6 +922,8 @@ object FlightWidgetUpdater {
                 }
             }
             lastRefreshElapsedMs = SystemClock.elapsedRealtime()
+            val ids4x1 = getWidgetIds(appContext, manager, WidgetSize.W4X1, forceRefresh = false)
+            syncMsTicker(appContext, ids4x1, timerRunning, isPaused)
             scheduleSilentRefresh(appContext, snapshot, now)
         }
     }
@@ -849,6 +952,7 @@ object FlightWidgetUpdater {
 
                 val activeStartElapsed = getActiveStopwatchStartElapsed(appContext)
                 if (activeStartElapsed != null) {
+                    cancelMsTicker()
                     val maxElapsedMs = com.example.model.EntryConstraints.MAX_DURATION_MINUTES.toLong() * 60_000L
                     val totalMillis = getTimerAccumulatedElapsed(appContext).coerceIn(1_000L, maxElapsedMs)
                     val totalMinutes = ((totalMillis + 30_000L) / 60_000L).toInt()
@@ -857,7 +961,13 @@ object FlightWidgetUpdater {
                             com.example.model.EntryConstraints.MAX_DURATION_MINUTES
                         )
 
-                    setTimerRunning(appContext, false)
+                    setTimerRunning(
+                        context = appContext,
+                        running = false,
+                        persistSync = true,
+                        refreshWidgets = false,
+                        emitSync = false
+                    )
 
                     val soundEnabled = runCatching { getPrefsRepo(appContext).getOnce().soundEffectsEnabled }.getOrDefault(true)
                     if (soundEnabled) {
@@ -886,7 +996,9 @@ object FlightWidgetUpdater {
 
                     bumpWidgetTakeoffSeq(appContext)
                     _timerSyncVersion.update { it + 1L }
-                    refreshAllNowLocked(appContext, forceFull = true)
+                    writeMutex.withLock {
+                        refreshAllNowLocked(appContext, forceFull = true)
+                    }
                     return@launch
                 }
 
@@ -915,7 +1027,7 @@ object FlightWidgetUpdater {
                     // Fast path: 1 tiny zero-bitmap partial update (counts + active button + 120Hz AVD trigger)
                     val launchViews = RemoteViews(appContext.packageName, size.layoutRes).apply {
                         bindDataViews(appContext, this, size, optimistic, now)
-                        applyLaunchVisuals(this, size)
+                        applyLaunchVisuals(this, size, optimistic.darkOverride)
                     }
                     runCatching { manager.partiallyUpdateAppWidget(appWidgetId, launchViews) }
                     settleJob = scheduleSettle(appContext, manager, size, appWidgetId)
@@ -941,14 +1053,15 @@ object FlightWidgetUpdater {
                     }
                 } else {
                     // Cold / midnight-rollover / post-upgrade path
+                    val darkOverride = getCachedDarkOverride(appContext)
                     if (isFreshLayout) {
                         val launchViews = RemoteViews(appContext.packageName, size.layoutRes).apply {
-                            applyLaunchVisuals(this, size)
+                            applyLaunchVisuals(this, size, darkOverride)
                         }
                         runCatching { manager.partiallyUpdateAppWidget(appWidgetId, launchViews) }
                         settleJob = scheduleSettle(appContext, manager, size, appWidgetId)
                     } else {
-                        pushButtonState(appContext, manager, size, appWidgetId, active = true)
+                        pushButtonState(appContext, manager, size, appWidgetId, active = true, isDarkOverride = darkOverride)
                     }
 
                     writeMutex.withLock {
@@ -1053,9 +1166,10 @@ object FlightWidgetUpdater {
                 val timerRunning = timerStartElapsed != null
                 val isPaused = isTimerPaused(appContext)
                 val accumulatedMs = getTimerAccumulatedElapsed(appContext)
+                val darkOverride = getCachedDarkOverride(appContext)
                 val settle = RemoteViews(appContext.packageName, size.layoutRes).apply {
-                    applyRestingButtonVisuals(appContext, this, size, timerRunning, isPaused)
-                    bindTimerGauge(this, timerRunning, isPaused, timerStartElapsed, accumulatedMs)
+                    applyRestingButtonVisuals(appContext, this, size, timerRunning, isPaused, darkOverride)
+                    bindTimerGauge(this, size, timerRunning, isPaused, timerStartElapsed, accumulatedMs)
                     setViewVisibility(R.id.widget_fx_anim, View.GONE)
                     setViewVisibility(R.id.widget_blocked_overlay, View.GONE)
                 }
@@ -1071,6 +1185,7 @@ object FlightWidgetUpdater {
 
     private suspend fun computeSnapshotFromDb(appContext: Context, nowMillis: Long): WidgetSnapshot {
         val prefs = getPrefsRepo(appContext).getOnce()
+        val darkOverride = WidgetThemeHelper.resolveDarkOverride(prefs.widgetThemeMode, prefs.themeMode)
         val dayKey = DateTimeUtils.dayKey(nowMillis)
         val weekStart = DateTimeUtils.startOfWeekMonday(nowMillis, 0)
         if (prefs.widgetHideNumbers) {
@@ -1082,18 +1197,20 @@ object FlightWidgetUpdater {
                 weekCount = 0,
                 lastOccurredAtMillis = null,
                 sevenDayCounts = IntArray(7),
-                hideNumbers = true
+                hideNumbers = true,
+                darkOverride = darkOverride
             )
         }
         val entries = getEntryRepo(appContext).getAllOnce()
-        return buildSnapshotFromEntries(entries, nowMillis, dayKey, weekStart)
+        return buildSnapshotFromEntries(entries, nowMillis, dayKey, weekStart, darkOverride)
     }
 
     private fun buildSnapshotFromEntries(
         entries: List<FlightEntry>,
         nowMillis: Long,
         dayKey: String,
-        weekStart: Long
+        weekStart: Long,
+        darkOverride: Boolean? = null
     ): WidgetSnapshot {
         val todayStart = DateTimeUtils.startOfDay(nowMillis)
         val firstBarStart = DateTimeUtils.addDays(todayStart, -6)
@@ -1131,7 +1248,8 @@ object FlightWidgetUpdater {
             weekCount = weekCount,
             lastOccurredAtMillis = lastMillis,
             sevenDayCounts = barCounts,
-            hideNumbers = false
+            hideNumbers = false,
+            darkOverride = darkOverride
         )
     }
 
@@ -1170,6 +1288,9 @@ object FlightWidgetUpdater {
         for (id in appWidgetIds) {
             lastTapByWidgetId.remove(id)
             settleJobs.remove(id)?.cancel()
+        }
+        if (size == WidgetSize.W4X1) {
+            cancelMsTickerIfNo4x1(context.applicationContext)
         }
         cancelRefreshIfNoWidgets(context.applicationContext)
     }
@@ -1225,6 +1346,114 @@ object FlightWidgetUpdater {
         runCatching {
             val am = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             am.cancel(tickPendingIntent(appContext))
+        }
+    }
+
+    private fun cancelMsTicker() {
+        synchronized(refreshLock) {
+            msTickJob?.cancel()
+            msTickJob = null
+        }
+    }
+
+    private fun cancelMsTickerIfNo4x1(appContext: Context) {
+        scope.launch {
+            runCatching {
+                val manager = AppWidgetManager.getInstance(appContext)
+                if (getWidgetIds(appContext, manager, WidgetSize.W4X1, forceRefresh = true).isEmpty()) {
+                    cancelMsTicker()
+                }
+            }
+        }
+    }
+
+    private fun isScreenInteractive(appContext: Context): Boolean {
+        val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+        return pm.isInteractive
+    }
+
+    private fun syncMsTicker(
+        appContext: Context,
+        ids4x1: IntArray?,
+        timerRunning: Boolean,
+        isPaused: Boolean
+    ) {
+        if (!timerRunning || isPaused || ids4x1 == null || ids4x1.isEmpty()) {
+            cancelMsTicker()
+            return
+        }
+        synchronized(refreshLock) {
+            if (msTickJob?.isActive == true) return
+            msTickJob = scope.launch {
+                val msBuf = CharArray(4)
+                val manager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull() ?: return@launch
+                try {
+                    while (true) {
+                        if (!cachedTimerRunning || cachedTimerPaused || cachedTimerStartElapsed <= 0L) break
+                        val ids = getWidgetIds(appContext, manager, WidgetSize.W4X1, forceRefresh = false)
+                        if (ids.isEmpty()) break
+                        if (!isScreenInteractive(appContext)) {
+                            delay(1_200L)
+                            continue
+                        }
+                        val elapsed = (cachedTimerAccumulatedMs + (SystemClock.elapsedRealtime() - cachedTimerStartElapsed))
+                            .coerceAtLeast(0L)
+                        val partial = RemoteViews(appContext.packageName, WidgetSize.W4X1.layoutRes)
+                        partial.setTextViewText(R.id.widget_timer_ms_text, formatMsSuffix(elapsed, msBuf))
+                        for (id in ids) {
+                            if (settleJobs.containsKey(id)) continue
+                            runCatching { manager.partiallyUpdateAppWidget(id, partial) }
+                        }
+                        delay(MS_TICK_INTERVAL_MS)
+                    }
+                } finally {
+                    synchronized(refreshLock) {
+                        msTickJob = null
+                    }
+                }
+            }
+        }
+    }
+
+    private fun pushTimerStateImmediate(
+        appContext: Context,
+        timerRunning: Boolean,
+        isPaused: Boolean,
+        timerStartElapsed: Long?,
+        accumulatedMs: Long
+    ) {
+        val manager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull() ?: return
+        val darkOverride = getCachedDarkOverride(appContext)
+        for (size in WidgetSize.entries) {
+            val ids = getWidgetIds(appContext, manager, size, forceRefresh = false)
+            if (ids.isEmpty()) continue
+            val partial = RemoteViews(appContext.packageName, size.layoutRes)
+            bindTimerGauge(partial, size, timerRunning, isPaused, timerStartElapsed, accumulatedMs)
+            applyRestingButtonVisuals(appContext, partial, size, timerRunning, isPaused, darkOverride)
+            for (id in ids) {
+                runCatching { manager.partiallyUpdateAppWidget(id, partial) }
+            }
+        }
+    }
+
+    private fun formatMsSuffix(elapsedMs: Long, buf: CharArray = CharArray(4)): String {
+        val ms = (elapsedMs.coerceAtLeast(0L) % 1_000L).toInt()
+        buf[0] = '.'
+        buf[1] = ('0' + (ms / 100))
+        buf[2] = ('0' + ((ms / 10) % 10))
+        buf[3] = ('0' + (ms % 10))
+        return String(buf)
+    }
+
+    private fun formatTimerBase(elapsedMs: Long): String {
+        val totalSec = (elapsedMs.coerceAtLeast(0L) / 1_000L)
+        val hours = totalSec / 3_600L
+        val mins = (totalSec % 3_600L) / 60L
+        val secs = totalSec % 60L
+        return if (hours > 0L) {
+            String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
+        } else {
+            String.format(Locale.US, "%02d:%02d", mins, secs)
         }
     }
 
@@ -1291,6 +1520,8 @@ object FlightWidgetUpdater {
     }
 
     private fun pushSilentTimeOnlyTick(appContext: Context, lastMillis: Long, nowMillis: Long) {
+        // Normal content is hidden behind the stopwatch panel while a timer is active
+        if (cachedTimerRunning) return
         val manager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull() ?: return
         val streakValue = formatStreakValue(appContext, lastMillis, nowMillis, hideNumbers = false)
         val quietInline = appContext.getString(R.string.widget_quiet_inline_fmt, streakValue)
@@ -1320,7 +1551,13 @@ object FlightWidgetUpdater {
 
     fun openAppDetailsSettings(context: Context): Boolean = OemCompat.openAppSettings(context)
 
-    fun requestPin(context: Context, size: WidgetSize, hideNumbers: Boolean = false): PinRequestResult {
+    fun requestPin(
+        context: Context,
+        size: WidgetSize,
+        hideNumbers: Boolean = false,
+        widgetThemeMode: WidgetThemeMode = WidgetThemeMode.FOLLOW_SYSTEM,
+        appThemeMode: ThemeMode = ThemeMode.SYSTEM
+    ): PinRequestResult {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return PinRequestResult.UNSUPPORTED
         val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext)
@@ -1328,6 +1565,7 @@ object FlightWidgetUpdater {
         if (!supported) return PinRequestResult.UNSUPPORTED
 
         val now = System.currentTimeMillis()
+        val darkOverride = WidgetThemeHelper.resolveDarkOverride(widgetThemeMode, appThemeMode)
         val cached = synchronized(snapshotLock) { loadSnapshotLocked(appContext) }
         val effectiveHide = hideNumbers || (cached?.hideNumbers == true)
         val previewSnapshot = if (cached != null && !effectiveHide) {
@@ -1341,15 +1579,27 @@ object FlightWidgetUpdater {
                 weekCount = 0,
                 lastOccurredAtMillis = null,
                 sevenDayCounts = IntArray(7),
-                hideNumbers = effectiveHide
+                hideNumbers = effectiveHide,
+                darkOverride = darkOverride
             )
         }
 
         val timerStartElapsed = getActiveStopwatchStartElapsed(appContext)
         val timerRunning = timerStartElapsed != null
+        val isPaused = if (timerRunning) isTimerPaused(appContext) else false
         val previewViews = RemoteViews(appContext.packageName, size.layoutRes).apply {
-            bindDataViews(appContext, this, size, previewSnapshot, now, timerRunning, timerStartElapsed)
-            applyRestingButtonVisuals(appContext, this, size, timerRunning)
+            bindDataViews(appContext, this, size, previewSnapshot, now, timerRunning, timerStartElapsed, isPaused)
+            applyRestingButtonVisuals(appContext, this, size, timerRunning, isPaused, darkOverride)
+            WidgetThemeHelper.applyWidgetTheme(
+                views = this,
+                size = size,
+                isDarkOverride = darkOverride,
+                timerRunning = timerRunning,
+                isPaused = isPaused,
+                barViewIds = barViewIds,
+                barValIds = barValIds,
+                barDayIds = barDayIds
+            )
             setViewVisibility(R.id.widget_fx_anim, View.GONE)
             setViewVisibility(R.id.widget_blocked_overlay, View.GONE)
         }
@@ -1415,7 +1665,8 @@ object FlightWidgetUpdater {
         views: RemoteViews,
         size: WidgetSize,
         timerRunning: Boolean,
-        isPaused: Boolean = isTimerPaused(context)
+        isPaused: Boolean = isTimerPaused(context),
+        isDarkOverride: Boolean? = null
     ) {
         if (timerRunning) {
             if (size == WidgetSize.W2X1) {
@@ -1426,7 +1677,11 @@ object FlightWidgetUpdater {
                 views.setInt(
                     R.id.widget_btn_pause,
                     "setBackgroundResource",
-                    if (isPaused) R.drawable.widget_btn_circle_resume else R.drawable.widget_btn_circle_pause
+                    if (isPaused) {
+                        WidgetThemeHelper.resumeButtonBgRes(isDarkOverride)
+                    } else {
+                        WidgetThemeHelper.pauseButtonBgRes(isDarkOverride)
+                    }
                 )
                 views.setImageViewResource(
                     R.id.widget_btn_pause_icon,
@@ -1438,47 +1693,62 @@ object FlightWidgetUpdater {
                 )
                 views.setTextColor(
                     R.id.widget_btn_pause_text,
-                    androidx.core.content.ContextCompat.getColor(
-                        context,
-                        if (isPaused) R.color.widget_btn_resume_text else R.color.widget_btn_pause_text
-                    )
+                    WidgetThemeHelper.pauseTextColor(context, isPaused, isDarkOverride)
                 )
 
                 if (size == WidgetSize.W2X2) {
-                    views.setInt(R.id.widget_btn_plus_one, "setBackgroundResource", R.drawable.widget_bg_gauge_circle)
+                    views.setInt(
+                        R.id.widget_btn_plus_one,
+                        "setBackgroundResource",
+                        WidgetThemeHelper.gaugeCircleBgRes(isDarkOverride)
+                    )
                     views.setViewVisibility(R.id.widget_btn_icon, View.GONE)
                     views.setViewVisibility(R.id.widget_btn_text, View.GONE)
                 } else {
                     views.setViewVisibility(R.id.widget_btn_plus_one, View.VISIBLE)
-                    views.setInt(R.id.widget_btn_plus_one, "setBackgroundResource", R.drawable.widget_btn_circle_blocked)
+                    views.setInt(
+                        R.id.widget_btn_plus_one,
+                        "setBackgroundResource",
+                        WidgetThemeHelper.blockedButtonBgRes(isDarkOverride)
+                    )
                     views.setImageViewResource(R.id.widget_btn_icon, R.drawable.ic_widget_stop)
                     views.setViewVisibility(R.id.widget_btn_icon, View.VISIBLE)
                     views.setTextViewText(R.id.widget_btn_text, context.getString(R.string.widget_timer_stop))
                     views.setTextColor(
                         R.id.widget_btn_text,
-                        androidx.core.content.ContextCompat.getColor(context, R.color.widget_btn_stop_text)
+                        WidgetThemeHelper.stopTextColor(context, isDarkOverride)
                     )
                 }
             }
         } else {
             views.setViewVisibility(R.id.widget_btn_pause, View.GONE)
             views.setViewVisibility(R.id.widget_btn_plus_one, View.VISIBLE)
-            views.setInt(R.id.widget_btn_plus_one, "setBackgroundResource", restingButtonBg(size, false))
+            views.setInt(
+                R.id.widget_btn_plus_one,
+                "setBackgroundResource",
+                WidgetThemeHelper.launchButtonBgRes(isDarkOverride)
+            )
             views.setImageViewResource(R.id.widget_btn_icon, R.drawable.ic_widget_plane)
             views.setViewVisibility(R.id.widget_btn_icon, View.VISIBLE)
             views.setTextViewText(R.id.widget_btn_text, restingButtonLabel(context, size, false))
             views.setTextColor(
                 R.id.widget_btn_text,
-                androidx.core.content.ContextCompat.getColor(
-                    context,
-                    if (size == WidgetSize.W2X2) R.color.widget_btn_launch_subtext else R.color.widget_btn_launch_text
-                )
+                WidgetThemeHelper.launchTextColor(context, size == WidgetSize.W2X2, isDarkOverride)
             )
         }
+        WidgetThemeHelper.applyButtonIconTint(views, timerRunning, isPaused, isDarkOverride)
     }
 
-    private fun applyLaunchVisuals(views: RemoteViews, size: WidgetSize) {
-        views.setInt(R.id.widget_btn_plus_one, "setBackgroundResource", activeButtonBg(size))
+    private fun applyLaunchVisuals(
+        views: RemoteViews,
+        @Suppress("UNUSED_PARAMETER") size: WidgetSize,
+        isDarkOverride: Boolean? = null
+    ) {
+        views.setInt(
+            R.id.widget_btn_plus_one,
+            "setBackgroundResource",
+            WidgetThemeHelper.activeButtonBgRes(isDarkOverride)
+        )
         views.setViewVisibility(R.id.widget_btn_icon, View.INVISIBLE)
         // Toggle GONE -> VISIBLE so rapid taps cleanly restart the RenderThread AVD
         views.setViewVisibility(R.id.widget_fx_anim, View.GONE)
@@ -1490,13 +1760,18 @@ object FlightWidgetUpdater {
         manager: AppWidgetManager,
         size: WidgetSize,
         appWidgetId: Int,
-        active: Boolean
+        active: Boolean,
+        isDarkOverride: Boolean? = null
     ) {
         val partial = RemoteViews(context.packageName, size.layoutRes).apply {
             setInt(
                 R.id.widget_btn_plus_one,
                 "setBackgroundResource",
-                if (active) activeButtonBg(size) else restingButtonBg(size)
+                if (active) {
+                    WidgetThemeHelper.activeButtonBgRes(isDarkOverride)
+                } else {
+                    WidgetThemeHelper.launchButtonBgRes(isDarkOverride)
+                }
             )
             setViewVisibility(R.id.widget_btn_icon, if (active) View.INVISIBLE else View.VISIBLE)
         }
@@ -1505,6 +1780,7 @@ object FlightWidgetUpdater {
 
     private fun bindTimerGauge(
         views: RemoteViews,
+        size: WidgetSize,
         timerRunning: Boolean,
         isPaused: Boolean,
         timerStartElapsed: Long?,
@@ -1515,14 +1791,32 @@ object FlightWidgetUpdater {
             views.setViewVisibility(R.id.widget_timer_panel, View.VISIBLE)
             views.setChronometerCountDown(R.id.widget_timer_chronometer, false)
             if (isPaused) {
+                // Stop chronometer AND swap to a static frozen TextView so no launcher can keep ticking
                 val pausedBase = SystemClock.elapsedRealtime() - accumulatedMs
                 views.setChronometer(R.id.widget_timer_chronometer, pausedBase, null, false)
+                views.setViewVisibility(R.id.widget_timer_chronometer, View.GONE)
+                views.setTextViewText(R.id.widget_timer_paused_text, formatTimerBase(accumulatedMs))
+                views.setViewVisibility(R.id.widget_timer_paused_text, View.VISIBLE)
+                if (size == WidgetSize.W4X1) {
+                    views.setTextViewText(R.id.widget_timer_ms_text, formatMsSuffix(accumulatedMs))
+                }
             } else {
                 val base = (timerStartElapsed ?: SystemClock.elapsedRealtime()) - accumulatedMs
+                views.setViewVisibility(R.id.widget_timer_paused_text, View.GONE)
                 views.setChronometer(R.id.widget_timer_chronometer, base, null, true)
+                views.setViewVisibility(R.id.widget_timer_chronometer, View.VISIBLE)
+                if (size == WidgetSize.W4X1) {
+                    val liveElapsed = (SystemClock.elapsedRealtime() - base).coerceAtLeast(0L)
+                    views.setTextViewText(R.id.widget_timer_ms_text, formatMsSuffix(liveElapsed))
+                }
             }
         } else {
             views.setChronometer(R.id.widget_timer_chronometer, SystemClock.elapsedRealtime(), null, false)
+            views.setViewVisibility(R.id.widget_timer_chronometer, View.GONE)
+            views.setViewVisibility(R.id.widget_timer_paused_text, View.GONE)
+            if (size == WidgetSize.W4X1) {
+                views.setTextViewText(R.id.widget_timer_ms_text, ".000")
+            }
             views.setViewVisibility(R.id.widget_timer_panel, View.GONE)
             views.setViewVisibility(R.id.widget_normal_content, View.VISIBLE)
         }
@@ -1549,7 +1843,7 @@ object FlightWidgetUpdater {
 
         views.setTextViewText(R.id.widget_today_count, todayText)
         views.setTextViewText(R.id.widget_btn_text, restingButtonLabel(context, size, timerRunning))
-        bindTimerGauge(views, timerRunning, isPaused, timerStartElapsed, accumulatedMs)
+        bindTimerGauge(views, size, timerRunning, isPaused, timerStartElapsed, accumulatedMs)
 
         when (size) {
             WidgetSize.W2X1 -> {
@@ -1674,7 +1968,17 @@ object FlightWidgetUpdater {
     ): RemoteViews {
         val views = RemoteViews(context.packageName, size.layoutRes)
         bindDataViews(context, views, size, snapshot, nowMillis, timerRunning, timerStartElapsed, isPaused, accumulatedMs)
-        applyRestingButtonVisuals(context, views, size, timerRunning, isPaused)
+        applyRestingButtonVisuals(context, views, size, timerRunning, isPaused, snapshot.darkOverride)
+        WidgetThemeHelper.applyWidgetTheme(
+            views = views,
+            size = size,
+            isDarkOverride = snapshot.darkOverride,
+            timerRunning = timerRunning,
+            isPaused = isPaused,
+            barViewIds = barViewIds,
+            barValIds = barValIds,
+            barDayIds = barDayIds
+        )
         views.setViewVisibility(R.id.widget_fx_anim, View.GONE)
         views.setViewVisibility(R.id.widget_blocked_overlay, View.GONE)
 

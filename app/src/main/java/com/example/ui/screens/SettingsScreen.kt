@@ -16,6 +16,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -145,10 +146,13 @@ import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
 import com.example.model.ThemeMode
 import com.example.model.UserPreferences
+import com.example.model.WidgetThemeMode
 import com.example.ui.components.AvionicsCard
 import com.example.ui.components.DialogActionButton
 import com.example.ui.components.DialogActionColumn
 import com.example.ui.components.DialogActionStyle
+import com.example.ui.components.EncryptionVaultAnimationPanel
+import com.example.ui.components.EncryptionVisualPhase
 import com.example.ui.components.FlightMotion
 import com.example.ui.components.LiquidGlassButton
 import com.example.ui.components.LiquidGlassSegmentedSlider
@@ -214,6 +218,13 @@ private val THEME_MODE_OPTIONS = listOf(
     ThemeMode.LIGHT to R.string.settings_theme_light
 )
 
+private val WIDGET_THEME_OPTIONS = listOf(
+    WidgetThemeMode.FOLLOW_SYSTEM to R.string.widget_theme_follow_system,
+    WidgetThemeMode.FOLLOW_APP to R.string.widget_theme_follow_app,
+    WidgetThemeMode.LIGHT to R.string.widget_theme_light,
+    WidgetThemeMode.DARK to R.string.widget_theme_dark
+)
+
 private enum class PinDialogMode {
     ENABLE,
     CHANGE,
@@ -233,6 +244,7 @@ fun SettingsScreen(
     onQuietGoalChange: (Int) -> Unit,
     onScreenSecureChange: (Boolean) -> Unit,
     onWidgetHideNumbersChange: (Boolean) -> Unit,
+    onWidgetThemeChange: (WidgetThemeMode) -> Unit = {},
     onKeepStartFixedChange: (Boolean) -> Unit,
     onVerifyPin: suspend (String) -> Boolean,
     onSavePin: suspend (String) -> Boolean,
@@ -549,7 +561,9 @@ fun SettingsScreen(
                                                 val result = FlightWidgetUpdater.requestPin(
                                                     context = context,
                                                     size = size,
-                                                    hideNumbers = preferences.widgetHideNumbers
+                                                    hideNumbers = preferences.widgetHideNumbers,
+                                                    widgetThemeMode = preferences.widgetThemeMode,
+                                                    appThemeMode = preferences.themeMode
                                                 )
                                                 when (result) {
                                                     PinRequestResult.UNSUPPORTED -> {
@@ -624,6 +638,51 @@ fun SettingsScreen(
                                 text = stringResource(R.string.settings_widget_pin_help_button),
                                 style = MaterialTheme.typography.labelMedium
                             )
+                        }
+                    }
+                    HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_widget_theme_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.settings_widget_theme_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            WIDGET_THEME_OPTIONS.forEachIndexed { idx, (mode, labelRes) ->
+                                SegmentedButton(
+                                    selected = preferences.widgetThemeMode == mode,
+                                    onClick = {
+                                        view.performTickHaptic()
+                                        onWidgetThemeChange(mode)
+                                    },
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = idx,
+                                        count = WIDGET_THEME_OPTIONS.size
+                                    ),
+                                    icon = {},
+                                    colors = SegmentedButtonDefaults.colors(
+                                        activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        inactiveContainerColor = MaterialTheme.colorScheme.surface
+                                    ),
+                                    modifier = Modifier.testTag("widget_theme_${mode.name.lowercase()}")
+                                ) {
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1041,13 +1100,10 @@ fun SettingsScreen(
             mode = activePinMode,
             onVerifyCurrent = onVerifyPin,
             onDismiss = { pinDialogMode = null },
-            onPinSaved = { pin ->
-                val ok = onSavePin(pin)
-                if (ok) {
-                    securityRefreshTick += 1
-                    pinDialogMode = null
-                }
-                ok
+            onPinSaved = { pin -> onSavePin(pin) },
+            onPinSaveFinished = {
+                securityRefreshTick += 1
+                pinDialogMode = null
             },
             onPinDisabled = {
                 onDisablePin()
@@ -1622,6 +1678,7 @@ private fun PinManageDialog(
     onVerifyCurrent: suspend (String) -> Boolean,
     onDismiss: () -> Unit,
     onPinSaved: suspend (String) -> Boolean,
+    onPinSaveFinished: () -> Unit,
     onPinDisabled: () -> Unit
 ) {
     val view = LocalView.current
@@ -1642,6 +1699,7 @@ private fun PinManageDialog(
     var isSuccess by remember(mode) { mutableStateOf(false) }
     var isRejecting by remember(mode) { mutableStateOf(false) }
     var isVerifying by remember(mode) { mutableStateOf(false) }
+    var encryptPhase by remember(mode) { mutableStateOf<EncryptionVisualPhase?>(null) }
     var rejectJob by remember(mode) { mutableStateOf<Job?>(null) }
 
     val wrongCurrentMsg = stringResource(R.string.settings_pin_verify_wrong)
@@ -1723,88 +1781,122 @@ private fun PinManageDialog(
                 )
                 .clip(dialogShape)
         ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                PinPadContent(
-                    title = stringResource(titleRes),
-                    subtitle = subtitleText,
-                    errorText = errorText,
-                    resetKey = resetKey,
-                    errorShakeKey = errorShakeKey,
-                    isSuccess = isSuccess,
-                    isBusy = isRejecting || isVerifying,
-                    stepLabel = stepLabel,
-                    compact = true,
-                    onDigitChanged = {
-                        if (errorText != null) errorText = null
-                    },
-                    onPinComplete = { entered ->
-                        if (isSuccess || isRejecting || isVerifying) return@PinPadContent
-                        when (step) {
-                            PinManageStep.VERIFY_CURRENT -> {
-                                isVerifying = true
-                                scope.launch {
-                                    val ok = runCatching { onVerifyCurrent(entered) }.getOrDefault(false)
-                                    isVerifying = false
-                                    if (ok) {
+            val activeEncryptPhase = encryptPhase
+            AnimatedContent(
+                targetState = activeEncryptPhase != null,
+                transitionSpec = {
+                    (fadeIn(tween(260, easing = FlightMotion.EmphasizedDecelerate)) +
+                        scaleIn(tween(300, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.94f)) togetherWith
+                        fadeOut(tween(180))
+                },
+                label = "pin_dialog_encrypt_morph"
+            ) { showEncrypting ->
+                if (showEncrypting && activeEncryptPhase != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 22.dp, vertical = 30.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        EncryptionVaultAnimationPanel(
+                            phase = activeEncryptPhase,
+                            compact = true
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        PinPadContent(
+                            title = stringResource(titleRes),
+                            subtitle = subtitleText,
+                            errorText = errorText,
+                            resetKey = resetKey,
+                            errorShakeKey = errorShakeKey,
+                            isSuccess = isSuccess,
+                            isBusy = isRejecting || isVerifying,
+                            stepLabel = stepLabel,
+                            compact = true,
+                            onDigitChanged = {
+                                if (errorText != null) errorText = null
+                            },
+                            onPinComplete = { entered ->
+                                if (isSuccess || isRejecting || isVerifying) return@PinPadContent
+                                when (step) {
+                                    PinManageStep.VERIFY_CURRENT -> {
+                                        isVerifying = true
+                                        scope.launch {
+                                            val ok = runCatching { onVerifyCurrent(entered) }.getOrDefault(false)
+                                            isVerifying = false
+                                            if (ok) {
+                                                errorText = null
+                                                if (mode == PinDialogMode.DISABLE) {
+                                                    isSuccess = true
+                                                    view.performConfirmHaptic()
+                                                    delay(260L)
+                                                    onPinDisabled()
+                                                } else {
+                                                    view.performTickHaptic()
+                                                    step = PinManageStep.ENTER_NEW
+                                                    resetKey += 1
+                                                }
+                                            } else {
+                                                triggerReject(wrongCurrentMsg)
+                                            }
+                                        }
+                                    }
+                                    PinManageStep.ENTER_NEW -> {
+                                        view.performTickHaptic()
+                                        firstPin = entered
                                         errorText = null
-                                        if (mode == PinDialogMode.DISABLE) {
-                                            isSuccess = true
-                                            view.performConfirmHaptic()
-                                            delay(260L)
-                                            onPinDisabled()
+                                        step = PinManageStep.CONFIRM_NEW
+                                        resetKey += 1
+                                    }
+                                    PinManageStep.CONFIRM_NEW -> {
+                                        if (firstPin == entered) {
+                                            isVerifying = true
+                                            encryptPhase = EncryptionVisualPhase.ENCRYPTING
+                                            errorText = null
+                                            scope.launch {
+                                                val startedAt = SystemClock.elapsedRealtime()
+                                                val ok = runCatching { onPinSaved(entered) }.getOrDefault(false)
+                                                val remaining = (2_000L - (SystemClock.elapsedRealtime() - startedAt))
+                                                    .coerceAtLeast(0L)
+                                                if (remaining > 0L) delay(remaining)
+                                                if (ok) {
+                                                    isSuccess = true
+                                                    encryptPhase = EncryptionVisualPhase.COMPLETED
+                                                    view.performConfirmHaptic()
+                                                    delay(880L)
+                                                    onPinSaveFinished()
+                                                } else {
+                                                    encryptPhase = null
+                                                    isVerifying = false
+                                                    triggerReject(rotateFailedMsg, resetToEnterNew = true)
+                                                }
+                                            }
                                         } else {
-                                            view.performTickHaptic()
-                                            step = PinManageStep.ENTER_NEW
-                                            resetKey += 1
+                                            triggerReject(mismatchMsg, resetToEnterNew = true)
                                         }
-                                    } else {
-                                        triggerReject(wrongCurrentMsg)
                                     }
                                 }
                             }
-                            PinManageStep.ENTER_NEW -> {
-                                view.performTickHaptic()
-                                firstPin = entered
-                                errorText = null
-                                step = PinManageStep.CONFIRM_NEW
-                                resetKey += 1
-                            }
-                            PinManageStep.CONFIRM_NEW -> {
-                                if (firstPin == entered) {
-                                    isVerifying = true
-                                    errorText = null
-                                    scope.launch {
-                                        val ok = runCatching { onPinSaved(entered) }.getOrDefault(false)
-                                        isVerifying = false
-                                        if (ok) {
-                                            isSuccess = true
-                                            view.performConfirmHaptic()
-                                        } else {
-                                            triggerReject(rotateFailedMsg, resetToEnterNew = true)
-                                        }
-                                    }
-                                } else {
-                                    triggerReject(mismatchMsg, resetToEnterNew = true)
-                                }
-                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        TextButton(
+                            onClick = {
+                                view.performTapHaptic()
+                                onDismiss()
+                            },
+                            enabled = !isSuccess && !isVerifying,
+                            modifier = Modifier.testTag("pin_dialog_cancel_button")
+                        ) {
+                            Text(stringResource(R.string.detail_cancel))
                         }
                     }
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                TextButton(
-                    onClick = {
-                        view.performTapHaptic()
-                        onDismiss()
-                    },
-                    enabled = !isSuccess && !isVerifying,
-                    modifier = Modifier.testTag("pin_dialog_cancel_button")
-                ) {
-                    Text(stringResource(R.string.detail_cancel))
                 }
             }
         }

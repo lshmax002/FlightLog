@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -15,7 +16,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -92,6 +95,8 @@ import com.example.R
 import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
 import com.example.ui.components.AppIcons
+import com.example.ui.components.EncryptionVaultAnimationPanel
+import com.example.ui.components.EncryptionVisualPhase
 import com.example.ui.components.FlightMotion
 import com.example.ui.components.LiquidGlassButton
 import com.example.ui.components.LiquidGlassTier
@@ -128,7 +133,9 @@ private val WELCOME_BURST_TRIG = FloatArray(24).also { arr ->
  */
 @Composable
 fun WelcomeOnboardingScreen(
-    onComplete: (nickname: String, refGroup: DurationReferenceGroup, pin: String) -> Unit
+    onComplete: (nickname: String, refGroup: DurationReferenceGroup, pin: String) -> Unit,
+    onEncryptPin: (suspend (pin: String) -> Boolean)? = null,
+    onFinalizeOnboarding: (suspend (nickname: String, refGroup: DurationReferenceGroup) -> Unit)? = null
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -144,6 +151,7 @@ fun WelcomeOnboardingScreen(
     var selectedGroup by remember { mutableStateOf(DurationReferenceGroup.GLOBAL) }
     var pinDraft by rememberSaveable { mutableStateOf("") }
     var isLaunching by remember { mutableStateOf(false) }
+    var encryptPhase by remember { mutableStateOf<EncryptionVisualPhase?>(null) }
 
     val emblemScale = remember { Animatable(0.45f) }
     val emblemAlpha = remember { Animatable(0f) }
@@ -620,37 +628,84 @@ fun WelcomeOnboardingScreen(
                             }
                         }
                         2 -> {
-                            // Step 2: Mandatory 6-digit PIN setup
-                            PinPadContent(
-                                title = "设置 6 位应用锁密码",
-                                subtitle = "首次起飞必须设置安全密码（不可跳过），保障本地隐私",
-                                errorText = null,
-                                pinLength = EntryConstraints.PIN_LENGTH,
-                                compact = true,
-                                stepLabel = "步骤 3 / 3 · 安全保护",
-                                onPinComplete = { entered ->
-                                    if (!isLaunching) {
-                                        isLaunching = true
-                                        pinDraft = entered
-                                        view.performConfirmHaptic()
-                                        scope.launch {
-                                            delay(320L)
-                                            onComplete(nickname, selectedGroup, pinDraft)
+                            // Step 2: Mandatory 6-digit PIN setup with live encrypting vault animation
+                            val activeEncryptPhase = encryptPhase
+                            AnimatedContent(
+                                targetState = activeEncryptPhase != null,
+                                transitionSpec = {
+                                    (fadeIn(tween(260, easing = FlightMotion.EmphasizedDecelerate)) +
+                                        scaleIn(tween(300, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.94f)) togetherWith
+                                        fadeOut(tween(180))
+                                },
+                                label = "onboarding_encrypt_morph"
+                            ) { showEncrypt ->
+                                if (showEncrypt && activeEncryptPhase != null) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        EncryptionVaultAnimationPanel(
+                                            phase = activeEncryptPhase,
+                                            compact = false
+                                        )
+                                    }
+                                } else {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        PinPadContent(
+                                            title = "设置 6 位应用锁密码",
+                                            subtitle = "首次起飞必须设置安全密码（不可跳过），保障本地隐私",
+                                            errorText = null,
+                                            pinLength = EntryConstraints.PIN_LENGTH,
+                                            compact = true,
+                                            stepLabel = "步骤 3 / 3 · 安全保护",
+                                            onPinComplete = { entered ->
+                                                if (!isLaunching) {
+                                                    isLaunching = true
+                                                    pinDraft = entered
+                                                    encryptPhase = EncryptionVisualPhase.ENCRYPTING
+                                                    scope.launch {
+                                                        val startedAt = SystemClock.elapsedRealtime()
+                                                        val ok = if (onEncryptPin != null) {
+                                                            runCatching { onEncryptPin(entered) }.getOrDefault(false)
+                                                        } else {
+                                                            true
+                                                        }
+                                                        val remaining = (2_000L - (SystemClock.elapsedRealtime() - startedAt))
+                                                            .coerceAtLeast(0L)
+                                                        if (remaining > 0L) delay(remaining)
+                                                        if (ok) {
+                                                            encryptPhase = EncryptionVisualPhase.COMPLETED
+                                                            view.performConfirmHaptic()
+                                                            delay(880L)
+                                                            if (onFinalizeOnboarding != null) {
+                                                                onFinalizeOnboarding(nickname, selectedGroup)
+                                                            } else {
+                                                                onComplete(nickname, selectedGroup, pinDraft)
+                                                            }
+                                                        } else {
+                                                            encryptPhase = null
+                                                            isLaunching = false
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        )
+
+                                        Spacer(modifier = Modifier.height(12.dp))
+
+                                        TextButton(
+                                            onClick = {
+                                                view.performTapHaptic()
+                                                step = 1
+                                            },
+                                            enabled = !isLaunching
+                                        ) {
+                                            Text("返回上一步")
                                         }
                                     }
                                 }
-                            )
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            TextButton(
-                                onClick = {
-                                    view.performTapHaptic()
-                                    step = 1
-                                },
-                                enabled = !isLaunching
-                            ) {
-                                Text("返回上一步")
                             }
                         }
                     }

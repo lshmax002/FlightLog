@@ -305,6 +305,12 @@
     <string name="settings_screen_secure_desc">阻止系统截屏、录屏并隐藏最近任务缩略图（默认关闭）</string>
     <string name="widget_hide_numbers_title">小组件隐藏具体数字</string>
     <string name="widget_hide_numbers_desc">在桌面以 •• 遮盖次数与柱状图高度，保护日常隐私</string>
+    <string name="settings_widget_theme_title">小组件主题</string>
+    <string name="settings_widget_theme_desc">独立控制桌面小组件外观，即时同步到全部尺寸</string>
+    <string name="widget_theme_follow_system">跟随系统</string>
+    <string name="widget_theme_follow_app">跟随 APP</string>
+    <string name="widget_theme_light">浅色</string>
+    <string name="widget_theme_dark">深色</string>
     <string name="settings_pin_lock_title">应用锁（6 位数字密码）</string>
     <string name="settings_pin_lock_desc">开启后须输入 6 位密码进入，并以该密码派生高熵加密密钥；改密将全量重加密并弃用旧密钥，关闭应用锁仍续用原密码密钥</string>
     <string name="settings_pin_change">修改 6 位密码并轮换密钥</string>
@@ -332,6 +338,17 @@
     <string name="settings_pin_rotate_failed">密钥轮换失败，已保留原密码与原加密数据</string>
     <string name="settings_pin_rotating">正在派生新密钥并重新加密本地数据…</string>
     <string name="settings_pin_disabled">应用锁已关闭，加密仍续用原 6 位密码派生密钥</string>
+    <string name="encrypt_anim_title">正在加密本地数据</string>
+    <string name="encrypt_anim_title_done">加密封存完成</string>
+    <string name="encrypt_anim_stage_derive">正在派生 256 位高熵主密钥…</string>
+    <string name="encrypt_anim_stage_seal">正在执行双层加密封存…</string>
+    <string name="encrypt_anim_stage_verify">正在校验硬件密钥与数据摘要…</string>
+    <string name="encrypt_anim_stage_done">所有记录与偏好已完成安全封存</string>
+    <string name="encrypt_anim_badge_derive">PBKDF2 · 210K</string>
+    <string name="encrypt_anim_badge_seal">AEAD · DOUBLE LAYER</string>
+    <string name="encrypt_anim_badge_verify">HARDWARE · SEALED</string>
+    <string name="encrypt_anim_badge_done">VERIFIED · OFFLINE</string>
+    <string name="encrypt_anim_cd">正在加密动画</string>
     <string name="cd_decrease">减少</string>
     <string name="cd_increase">增加</string>
 
@@ -409,6 +426,8 @@
     <!-- Editor: Pickers, Debrief & Discard Guard -->
     <string name="editor_timed_title">本次计时起飞</string>
     <string name="editor_timed_subtitle">请核对或补充本次航程记录</string>
+    <string name="editor_timed_duration_label">持续时间</string>
+    <string name="editor_timed_duration_precision">精确到毫秒</string>
     <string name="editor_optional_tag">可选</string>
     <string name="editor_duration_section_title">持续时长</string>
     <string name="editor_mood_section_title">当时状态</string>

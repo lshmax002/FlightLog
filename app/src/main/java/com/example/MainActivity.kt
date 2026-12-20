@@ -23,7 +23,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -38,6 +38,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -91,6 +93,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -110,9 +113,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -145,6 +151,8 @@ import com.example.model.UiState
 import com.example.model.UserPreferences
 import com.example.ui.components.AppIcons
 import com.example.ui.components.AtmosphericSkyBackground
+import com.example.ui.components.DeleteSuccessEvent
+import com.example.ui.components.DeleteSuccessOverlay
 import com.example.ui.components.DialogActionButton
 import com.example.ui.components.DialogActionColumn
 import com.example.ui.components.DialogActionStyle
@@ -177,6 +185,7 @@ import com.example.ui.screens.TrendsScreen
 import com.example.ui.screens.WelcomeOnboardingScreen
 import com.example.ui.theme.FlightLogTheme
 import com.example.ui.theme.LocalFlightLogColors
+import com.example.util.AppIconSwitcher
 import com.example.util.FlightSoundEffects
 import com.example.util.OemCompat
 import com.example.viewmodel.FlightLogViewModel
@@ -186,6 +195,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.widget.FlightWidgetUpdater
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 private const val ROUTE_COUNTER = "counter"
@@ -223,6 +234,9 @@ private data class BannerToast(
 )
 
 class MainActivity : ComponentActivity() {
+    private var latestThemeMode: ThemeMode = ThemeMode.SYSTEM
+    private var preferencesLoaded: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val initialDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
@@ -248,6 +262,11 @@ class MainActivity : ComponentActivity() {
                 }
             )
             val preferences by settingsViewModel.preferences.collectAsStateWithLifecycle()
+
+            SideEffect {
+                preferencesLoaded = preferences.loaded
+                latestThemeMode = preferences.themeMode
+            }
 
             val systemDark = isSystemInDarkTheme()
             val isDark = when (preferences.themeMode) {
@@ -285,6 +304,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         FlightWidgetUpdater.refreshIfStale(applicationContext)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && preferencesLoaded) {
+            AppIconSwitcher.syncForTheme(applicationContext, latestThemeMode)
+        }
     }
 
     override fun onDestroy() {
@@ -427,6 +453,12 @@ private fun AppRoot(
                         WelcomeOnboardingScreen(
                             onComplete = { nickname, refGroup, pin ->
                                 settingsViewModel.completeOnboarding(nickname, refGroup, pin)
+                            },
+                            onEncryptPin = { pin ->
+                                settingsViewModel.encryptOnboardingPin(pin)
+                            },
+                            onFinalizeOnboarding = { nickname, refGroup ->
+                                settingsViewModel.finalizeOnboarding(nickname, refGroup)
                             }
                         )
                     }
@@ -508,6 +540,7 @@ private fun FlightLogShell(
     var activeToast by remember { mutableStateOf<BannerToast?>(null) }
     var renderedToast by remember { mutableStateOf<BannerToast?>(null) }
     activeToast?.let { renderedToast = it }
+    var activeDeleteFx by remember { mutableStateOf<DeleteSuccessEvent?>(null) }
     val rocketState = rememberRocketEasterEggState()
     val rocketScope = rememberCoroutineScope()
     val latestSoundEnabled by rememberUpdatedState(preferences.soundEffectsEnabled)
@@ -568,21 +601,19 @@ private fun FlightLogShell(
         }
     }
 
-    // Live sync for split-screen / in-process widget actions while resumed
+    // Live sync for split-screen / in-process widget actions across lifecycle transitions
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, preferences.loaded) {
         if (!preferences.loaded) return@LaunchedEffect
         FlightWidgetUpdater.timerSyncVersion.collect {
-            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                viewModel.syncStopwatchState()
-                widgetStopCheckTick += 1
-            }
+            viewModel.syncStopwatchState()
+            widgetStopCheckTick += 1
         }
     }
 
     // Open timed backfill sheet once the saved entry from a widget Stop is available in entriesState
-    LaunchedEffect(preferences.loaded, entriesState, widgetStopCheckTick) {
-        if (!preferences.loaded) return@LaunchedEffect
+    LaunchedEffect(preferences.loaded, entriesState, widgetStopCheckTick, showEditorSheet) {
+        if (!preferences.loaded || showEditorSheet) return@LaunchedEffect
         val pending = FlightWidgetUpdater.getPendingWidgetStop(context) ?: return@LaunchedEffect
         val success = entriesState as? UiState.Success ?: return@LaunchedEffect
         val savedEntry = success.data.firstOrNull { it.id == pending.entryId }
@@ -595,7 +626,7 @@ private fun FlightLogShell(
             stopwatchElapsedSeconds = (pending.elapsedMillis / 1_000L).toInt()
             stopwatchElapsedMillis = pending.elapsedMillis
             showEditorSheet = true
-        } else if (System.currentTimeMillis() - pending.savedAtMillis > 10_000L) {
+        } else if (System.currentTimeMillis() - pending.savedAtMillis > 24L * 60L * 60L * 1_000L) {
             FlightWidgetUpdater.clearPendingWidgetStop(context)
         }
     }
@@ -666,14 +697,29 @@ private fun FlightLogShell(
                     pulseTrigger += 1
                 }
                 FlightUiEvent.EntrySaved,
-                FlightUiEvent.EntryDeleted,
-                is FlightUiEvent.EntrySwipeDeleted,
                 FlightUiEvent.EntryRestored,
                 FlightUiEvent.EntryUndone,
                 is FlightUiEvent.BatchUpdated,
-                is FlightUiEvent.BatchDeleted,
                 is FlightUiEvent.FavoriteToggled -> Unit
-                FlightUiEvent.AllCleared -> showToast(context.getString(R.string.all_cleared_toast))
+                FlightUiEvent.EntryDeleted,
+                is FlightUiEvent.EntrySwipeDeleted -> {
+                    activeDeleteFx = DeleteSuccessEvent(
+                        id = System.nanoTime(),
+                        label = context.getString(R.string.detail_deleted_toast)
+                    )
+                }
+                is FlightUiEvent.BatchDeleted -> {
+                    activeDeleteFx = DeleteSuccessEvent(
+                        id = System.nanoTime(),
+                        label = context.getString(R.string.batch_deleted_toast, event.count)
+                    )
+                }
+                FlightUiEvent.AllCleared -> {
+                    activeDeleteFx = DeleteSuccessEvent(
+                        id = System.nanoTime(),
+                        label = context.getString(R.string.all_cleared_toast)
+                    )
+                }
                 FlightUiEvent.Error -> showToast(context.getString(R.string.error_write_failed), isError = true)
             }
         }
@@ -1003,6 +1049,7 @@ private fun FlightLogShell(
                                 onQuietGoalChange = { settingsViewModel.setQuietGoalDays(it) },
                                 onScreenSecureChange = { settingsViewModel.setScreenSecure(it) },
                                 onWidgetHideNumbersChange = { settingsViewModel.setWidgetHideNumbers(it) },
+                                onWidgetThemeChange = { settingsViewModel.setWidgetThemeMode(it) },
                                 onVerifyPin = { settingsViewModel.verifyPin(it) },
                                 onSavePin = { pin ->
                                     val wasEnabled = preferences.pinEnabled
@@ -1185,6 +1232,18 @@ private fun FlightLogShell(
                 modifier = Modifier.fillMaxSize()
             )
         }
+
+        activeDeleteFx?.let { fx ->
+            DeleteSuccessOverlay(
+                event = fx,
+                onFinished = { finishedId ->
+                    if (activeDeleteFx?.id == finishedId) {
+                        activeDeleteFx = null
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 
     if (showEditorSheet) {
@@ -1214,21 +1273,20 @@ private fun FlightLogShell(
                         if (shouldPlayLanding) {
                             FlightSoundEffects.playLanding(context)
                         }
-                        showEditorSheet = false
-                        prefilledDuration = null
-                        isFromStopwatch = false
-                        stopwatchElapsedSeconds = null
-                        stopwatchElapsedMillis = null
                     }
                 } else {
                     viewModel.updateEntry(currentEditing.id, draft, occurredAtChanged) {
-                        showEditorSheet = false
-                        editingEntry = null
-                        isFromStopwatch = false
-                        stopwatchElapsedSeconds = null
-                        stopwatchElapsedMillis = null
+                        // Sheet dismisses once the transparent save-dissolve animation finishes
                     }
                 }
+            },
+            onSaveAnimationComplete = {
+                showEditorSheet = false
+                editingEntry = null
+                prefilledDuration = null
+                isFromStopwatch = false
+                stopwatchElapsedSeconds = null
+                stopwatchElapsedMillis = null
             }
         )
     }
@@ -1289,10 +1347,41 @@ private fun FloatingLiquidBottomBar(
     val isDark = LocalFlightLogColors.current.isDark
     val primary = MaterialTheme.colorScheme.primary
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val tabs = MainTab.entries
     val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val latestSelectedIndex by rememberUpdatedState(selectedIndex)
+    val latestOnSelectTab by rememberUpdatedState(onSelectTab)
     val dockShape = remember { RoundedCornerShape(33.dp) }
     val pillShape = remember { RoundedCornerShape(28.dp) }
+
+    val indicatorFraction = remember { Animatable(selectedIndex.toFloat()) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragHoveredIndex by remember { mutableStateOf<Int?>(null) }
+    val activeHighlightIndex = dragHoveredIndex ?: selectedIndex
+
+    LaunchedEffect(selectedIndex, isDragging) {
+        if (!isDragging) {
+            indicatorFraction.animateTo(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+
+    val dragLift by animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.68f,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "glass_nav_pill_lift"
+    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -1307,48 +1396,141 @@ private fun FloatingLiquidBottomBar(
             .padding(5.dp)
     ) {
         val tabWidth = maxWidth / tabs.size
-        val indicatorOffset by animateDpAsState(
-            targetValue = tabWidth * selectedIndex,
-            animationSpec = spring(
-                dampingRatio = 0.72f,
-                stiffness = Spring.StiffnessMediumLow
-            ),
-            label = "glass_nav_indicator"
-        )
+        val tabWidthPx = with(density) { tabWidth.toPx() }.coerceAtLeast(1f)
+        val maxIndexFloat = (tabs.size - 1).coerceAtLeast(0).toFloat()
+
         val indicatorFill = if (isDark) {
-            primary.copy(alpha = 0.24f)
+            primary.copy(alpha = 0.24f + dragLift * 0.08f)
         } else {
-            Color.White.copy(alpha = 0.78f)
+            Color.White.copy(alpha = 0.78f + dragLift * 0.14f)
         }
         val indicatorBorder = remember(isDark, primary) {
             Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = if (isDark) 0.42f else 0.95f),
-                    primary.copy(alpha = if (isDark) 0.36f else 0.24f)
+                    Color.White.copy(alpha = if (isDark) 0.44f else 0.96f),
+                    primary.copy(alpha = if (isDark) 0.38f else 0.26f)
                 )
             )
         }
 
-        // Gliding inner liquid glass active pill
+        // Gliding inner liquid glass active pill driven directly by finger drag or tap spring
         Box(
             modifier = Modifier
-                .offset(x = indicatorOffset)
                 .width(tabWidth)
                 .fillMaxHeight()
+                .graphicsLayer {
+                    translationX = indicatorFraction.value * tabWidthPx
+                    val liftX = 1f + dragLift * 0.055f
+                    val liftY = 1f + dragLift * 0.08f
+                    scaleX = liftX
+                    scaleY = liftY
+                }
                 .clip(pillShape)
                 .background(indicatorFill)
                 .border(1.dp, indicatorBorder, pillShape)
         )
 
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(tabs.size, tabWidthPx) {
+                    val touchSlop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = PointerEventPass.Initial
+                        )
+                        val pointerId = down.id
+                        var startedDrag = false
+                        var totalDx = 0f
+                        var totalDy = 0f
+                        var lastX = down.position.x
+                        var lastY = down.position.y
+
+                        while (true) {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+
+                            if (!change.pressed) {
+                                if (startedDrag) {
+                                    change.consume()
+                                    val targetIdx = (dragHoveredIndex ?: latestSelectedIndex).coerceIn(0, tabs.lastIndex)
+                                    isDragging = false
+                                    dragHoveredIndex = null
+                                    scope.launch {
+                                        indicatorFraction.animateTo(
+                                            targetValue = targetIdx.toFloat(),
+                                            animationSpec = spring(
+                                                dampingRatio = 0.72f,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        )
+                                    }
+                                    if (targetIdx != latestSelectedIndex) {
+                                        latestOnSelectTab(tabs[targetIdx].route)
+                                    }
+                                }
+                                break
+                            }
+
+                            val dx = change.position.x - lastX
+                            val dy = change.position.y - lastY
+                            lastX = change.position.x
+                            lastY = change.position.y
+
+                            if (!startedDrag) {
+                                totalDx += dx
+                                totalDy += dy
+                                if (abs(totalDy) > touchSlop && abs(totalDy) > abs(totalDx)) {
+                                    // Vertical gesture: release control so nothing interferes
+                                    break
+                                }
+                                if (abs(totalDx) > touchSlop && abs(totalDx) >= abs(totalDy)) {
+                                    startedDrag = true
+                                    isDragging = true
+                                    change.consume()
+                                    val targetFrac = ((change.position.x / tabWidthPx) - 0.5f).coerceIn(0f, maxIndexFloat)
+                                    val hovered = targetFrac.roundToInt().coerceIn(0, tabs.lastIndex)
+                                    dragHoveredIndex = hovered
+                                    if (hovered != latestSelectedIndex) {
+                                        view.performTickHaptic()
+                                    }
+                                    scope.launch { indicatorFraction.snapTo(targetFrac) }
+                                }
+                            } else {
+                                change.consume()
+                                val targetFrac = ((change.position.x / tabWidthPx) - 0.5f).coerceIn(0f, maxIndexFloat)
+                                val hovered = targetFrac.roundToInt().coerceIn(0, tabs.lastIndex)
+                                if (hovered != dragHoveredIndex) {
+                                    dragHoveredIndex = hovered
+                                    view.performTickHaptic()
+                                }
+                                scope.launch { indicatorFraction.snapTo(targetFrac) }
+                            }
+                        }
+
+                        if (startedDrag && isDragging) {
+                            isDragging = false
+                            dragHoveredIndex = null
+                            scope.launch {
+                                indicatorFraction.animateTo(
+                                    targetValue = latestSelectedIndex.toFloat(),
+                                    animationSpec = spring(
+                                        dampingRatio = 0.72f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                            }
+                        }
+                    }
+                },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            tabs.forEach { tab ->
-                val selected = currentRoute == tab.route
+            tabs.forEachIndexed { index, tab ->
+                val selected = index == activeHighlightIndex
                 val tint by animateColorAsState(
                     targetValue = if (selected) primary else onSurfaceVariant,
-                    animationSpec = tween(180),
+                    animationSpec = tween(160),
                     label = "nav_tab_tint_${tab.route}"
                 )
                 val interactionSource = remember { MutableInteractionSource() }
@@ -1358,7 +1540,7 @@ private fun FloatingLiquidBottomBar(
                         .fillMaxHeight()
                         .clip(pillShape)
                         .selectable(
-                            selected = selected,
+                            selected = index == selectedIndex,
                             role = Role.Tab,
                             interactionSource = interactionSource,
                             indication = ripple(bounded = true, color = primary),
