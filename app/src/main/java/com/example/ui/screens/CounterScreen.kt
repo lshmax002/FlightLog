@@ -368,7 +368,8 @@ fun CounterScreen(
                                         progress = targetRatio,
                                         accentColor = goalAccent,
                                         height = 7.dp,
-                                        animateFromZero = true
+                                        animateFromZero = true,
+                                        showTipDot = goalZone == WeeklyGoalZone.UNDER
                                     )
                                 }
 

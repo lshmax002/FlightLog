@@ -343,13 +343,19 @@ fun AvionicsProgressBar(
     height: Dp = 8.dp,
     trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     animateFromZero: Boolean = false,
-    delayMs: Int = 0
+    delayMs: Int = 0,
+    showTipDot: Boolean = true
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     val animatedColor by animateColorAsState(
         targetValue = accentColor,
         animationSpec = tween(260, easing = FlightMotion.StandardEasing),
         label = "bar_accent"
+    )
+    val tipDotAlphaState = animateFloatAsState(
+        targetValue = if (showTipDot) 1f else 0f,
+        animationSpec = tween(220, easing = FlightMotion.StandardEasing),
+        label = "bar_tip_alpha"
     )
     val fillAnim = remember { Animatable(if (animateFromZero) 0f else clamped) }
     LaunchedEffect(clamped, delayMs) {
@@ -393,19 +399,23 @@ fun AvionicsProgressBar(
                             size = Size(fillW, size.height),
                             cornerRadius = corner
                         )
-                        val tipX = (fillW - r).coerceIn(r, size.width - r)
-                        drawContext.transform.translate(tipX, r)
-                        drawCircle(
-                            brush = tipGlowBrush,
-                            radius = tipHaloR,
-                            center = Offset.Zero
-                        )
-                        drawCircle(
-                            color = bright.copy(alpha = 0.92f),
-                            radius = r * 0.52f,
-                            center = Offset.Zero
-                        )
-                        drawContext.transform.translate(-tipX, -r)
+                        val tipAlpha = tipDotAlphaState.value
+                        if (tipAlpha > 0.01f) {
+                            val tipX = (fillW - r).coerceIn(r, size.width - r)
+                            drawContext.transform.translate(tipX, r)
+                            drawCircle(
+                                brush = tipGlowBrush,
+                                radius = tipHaloR,
+                                center = Offset.Zero,
+                                alpha = tipAlpha
+                            )
+                            drawCircle(
+                                color = bright.copy(alpha = 0.92f * tipAlpha),
+                                radius = r * 0.52f,
+                                center = Offset.Zero
+                            )
+                            drawContext.transform.translate(-tipX, -r)
+                        }
                     }
                 }
             }

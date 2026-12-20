@@ -274,6 +274,7 @@ fun OrbitalTakeoffDial(
     val borderColor = extended.hairlineBorder
     val onBackground = MaterialTheme.colorScheme.onBackground
     val bright = if (extended.isDark) Color(0xFFF0F9FF) else Color.White
+    val goalZone = resolveWeeklyGoalZone(weekCount = weekCount, weeklyGoal = weeklyGoal)
     val goalTargetColor = weeklyGoalProgressColor(weekCount = weekCount, weeklyGoal = weeklyGoal)
     val goalColorState = animateColorAsState(
         targetValue = goalTargetColor,
@@ -284,6 +285,11 @@ fun OrbitalTakeoffDial(
         targetValue = lerp(goalTargetColor, bright, 0.45f),
         animationSpec = tween(280),
         label = "goal_tip_color"
+    )
+    val goalTipAlphaState = animateFloatAsState(
+        targetValue = if (goalZone == WeeklyGoalZone.UNDER) 1f else 0f,
+        animationSpec = tween(220),
+        label = "goal_tip_alpha"
     )
 
     Box(
@@ -524,13 +530,24 @@ fun OrbitalTakeoffDial(
                                 size = goalArcSize,
                                 style = goalArcStroke
                             )
-                            val endRad = ((sweep - 90f) * PI / 180.0)
-                            val tip = Offset(
-                                center.x + (cos(endRad) * ringR).toFloat(),
-                                center.y + (sin(endRad) * ringR).toFloat()
-                            )
-                            drawCircle(color = goalTipColor.copy(alpha = 0.42f), radius = 6.5.dp.toPx(), center = tip)
-                            drawCircle(color = bright, radius = 2.6.dp.toPx(), center = tip)
+                            val tipAlpha = goalTipAlphaState.value
+                            if (tipAlpha > 0.01f) {
+                                val endRad = ((sweep - 90f) * PI / 180.0)
+                                val tip = Offset(
+                                    center.x + (cos(endRad) * ringR).toFloat(),
+                                    center.y + (sin(endRad) * ringR).toFloat()
+                                )
+                                drawCircle(
+                                    color = goalTipColor.copy(alpha = 0.42f * tipAlpha),
+                                    radius = 6.5.dp.toPx(),
+                                    center = tip
+                                )
+                                drawCircle(
+                                    color = bright.copy(alpha = tipAlpha),
+                                    radius = 2.6.dp.toPx(),
+                                    center = tip
+                                )
+                            }
                         }
 
                         // Blazing plasma charge-up arc while holding for rocket Easter egg
