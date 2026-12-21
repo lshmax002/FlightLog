@@ -57,6 +57,36 @@ object RocketHaptics {
         return nextDelayMs
     }
 
+    /**
+     * Gentle, smoothly escalating micro-vibration for holding a recent record to dissolve.
+     * Cadence speeds up and amplitude rises subtly over [progress] in `[0, 1]`, keeping peak
+     * motor force soft and refined rather than harsh.
+     */
+    fun pulseGentleDissolve(context: Context, progress: Float): Long {
+        val p = progress.coerceIn(0f, 1f)
+        val nextDelayMs = (148.0 - 86.0 * p.toDouble().pow(1.1)).roundToLong().coerceIn(60L, 150L)
+        val vibrator = getVibrator(context) ?: return nextDelayMs
+
+        val supportsAmp = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            runCatching { vibrator.hasAmplitudeControl() }.getOrDefault(false)
+
+        if (supportsAmp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val durationMs = (8.0 + 8.0 * p).roundToLong().coerceIn(8L, 16L)
+            val amplitude = (14.0 + 62.0 * p.toDouble().pow(1.45)).roundToInt().coerceIn(12, 76)
+            vibrateEffect(vibrator, VibrationEffect.createOneShot(durationMs, amplitude))
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val durationMs = (6.0 + 6.0 * p.toDouble().pow(1.2)).roundToLong().coerceIn(6L, 12L)
+            vibrateEffect(vibrator, VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            val durationMs = (6.0 + 6.0 * p.toDouble().pow(1.2)).roundToLong().coerceIn(6L, 12L)
+            runCatching {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(durationMs)
+            }
+        }
+        return nextDelayMs
+    }
+
     /** Crisp accent thump when stepping into T-3, T-2, or T-1. */
     fun playCountdownTick(context: Context, stage: Int) {
         val vibrator = getVibrator(context) ?: return

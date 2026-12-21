@@ -942,7 +942,8 @@ fun PinPadContent(
                 )
                 val animatedProgress = animatedProgressState.value
                 if (animatedProgress > 0.005f) {
-                    val sweep = 360f * animatedProgress
+                    val clampedProgress = animatedProgress.coerceIn(0f, 1f)
+                    val sweep = 360f * clampedProgress
                     drawArc(
                         color = accentColor,
                         startAngle = -90f,
@@ -952,23 +953,30 @@ fun PinPadContent(
                         size = arcSize,
                         style = Stroke(width = stroke + 0.6.dp.toPx(), cap = StrokeCap.Round)
                     )
-                    // Delicate luminous tip bead gliding along the charge arc
-                    val tipRad = Math.toRadians((-90f + sweep).toDouble())
-                    val r = arcSize.width * 0.5f
-                    val tip = Offset(
-                        x = inset + r + (cos(tipRad) * r).toFloat(),
-                        y = inset + r + (sin(tipRad) * r).toFloat()
-                    )
-                    drawCircle(
-                        color = lerp(accentColor, Color.White, 0.55f).copy(alpha = 0.40f),
-                        radius = stroke * 1.9f,
-                        center = tip
-                    )
-                    drawCircle(
-                        color = lerp(accentColor, Color.White, 0.78f).copy(alpha = 0.85f),
-                        radius = stroke * 0.72f,
-                        center = tip
-                    )
+                    // Delicate luminous tip bead gliding along the charge arc; fades out once the ring is full
+                    val tipAlpha = if (isSuccess) {
+                        0f
+                    } else {
+                        ((0.992f - animatedProgress) / 0.036f).coerceIn(0f, 1f)
+                    }
+                    if (tipAlpha > 0.01f) {
+                        val tipRad = Math.toRadians((-90f + sweep).toDouble())
+                        val r = arcSize.width * 0.5f
+                        val tip = Offset(
+                            x = inset + r + (cos(tipRad) * r).toFloat(),
+                            y = inset + r + (sin(tipRad) * r).toFloat()
+                        )
+                        drawCircle(
+                            color = lerp(accentColor, Color.White, 0.55f).copy(alpha = 0.40f * tipAlpha),
+                            radius = stroke * 1.9f,
+                            center = tip
+                        )
+                        drawCircle(
+                            color = lerp(accentColor, Color.White, 0.78f).copy(alpha = 0.85f * tipAlpha),
+                            radius = stroke * 0.72f,
+                            center = tip
+                        )
+                    }
                 }
             }
             val emblemScaleState = animateFloatAsState(

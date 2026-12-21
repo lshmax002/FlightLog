@@ -2,10 +2,12 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -22,9 +25,17 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.util.RocketHaptics
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -48,10 +59,10 @@ private fun buildDissolveParticles(seed: Int, count: Int = 132): List<DissolvePa
     return List(count) {
         val nx = rng.nextFloat()
         val ny = rng.nextFloat()
-        // Match the slanted left-to-right sweep front so motes peel straight off the dissolving edge.
-        val sweepCoord = (nx * 0.78f + (1f - ny) * 0.14f).coerceIn(0f, 1f)
-        val spawnT = (0.04f + sweepCoord * 0.64f + (rng.nextFloat() - 0.5f) * 0.055f)
-            .coerceIn(0.02f, 0.72f)
+        // Align particle emergence strictly with the slender slanted card scan front.
+        val sweepCoord = (nx + (ny - 0.5f) * 0.04f).coerceIn(0f, 1f)
+        val spawnT = (0.06f + sweepCoord * 0.64f + (rng.nextFloat() - 0.5f) * 0.045f)
+            .coerceIn(0.03f, 0.74f)
         val maxLife = (0.99f - spawnT).coerceAtLeast(0.22f)
         val life = (0.26f + rng.nextFloat() * 0.18f).coerceAtMost(maxLife)
         val isAccentSpark = rng.nextFloat() < 0.30f
@@ -60,12 +71,12 @@ private fun buildDissolveParticles(seed: Int, count: Int = 132): List<DissolvePa
             ny = ny,
             spawnT = spawnT,
             life = life,
-            driftXDp = 20f + rng.nextFloat() * 58f,
-            driftYDp = -(16f + rng.nextFloat() * 56f),
-            sizeDp = if (isAccentSpark) 1.6f + rng.nextFloat() * 2.4f else 1.2f + rng.nextFloat() * 2.8f,
+            driftXDp = 18f + rng.nextFloat() * 52f,
+            driftYDp = -(14f + rng.nextFloat() * 48f),
+            sizeDp = if (isAccentSpark) 1.5f + rng.nextFloat() * 2.2f else 1.1f + rng.nextFloat() * 2.5f,
             flutterFreq = 2.0f + rng.nextFloat() * 3.0f,
             flutterPhase = rng.nextFloat() * (2f * PI.toFloat()),
-            flutterAmpDp = 3f + rng.nextFloat() * 8f,
+            flutterAmpDp = 2.8f + rng.nextFloat() * 7.2f,
             isDiamond = isAccentSpark && rng.nextFloat() < 0.72f,
             colorSlot = when {
                 isAccentSpark && rng.nextFloat() < 0.45f -> 2
@@ -83,9 +94,10 @@ private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
 }
 
 /**
- * Wraps a list card and plays a graceful ~2-second diagonal disintegration dissolve
- * with a luminous sweeping erosion edge and drifting unclipped stardust motes.
- * Uses zero offscreen compositing overhead when [isDissolving] is false.
+ * Wraps a list card and plays a ~2-second diagonal disintegration dissolve while held:
+ * - Escalating yet overall gentle tremor (visual + physical tactile pulses)
+ * - Slender luminous scan beam strictly clipped inside the card's rounded-rectangle bounds
+ * - Smooth reverse-playback rewind if released before completion
  */
 @Composable
 fun DissolvingRecordContainer(
@@ -93,6 +105,7 @@ fun DissolvingRecordContainer(
     isDissolving: Boolean,
     onDissolveFinished: () -> Unit,
     modifier: Modifier = Modifier,
+    cornerRadius: Dp = 18.dp,
     isFavorite: Boolean = false,
     accentPrimary: Color = MaterialTheme.colorScheme.primary,
     accentSecondary: Color = MaterialTheme.colorScheme.secondary,
@@ -101,25 +114,62 @@ fun DissolvingRecordContainer(
     durationMillis: Int = 2000,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
     val currentOnFinished by rememberUpdatedState(onDissolveFinished)
     val progressAnim = remember(seedKey) { Animatable(0f) }
     val particles = remember(seedKey) { buildDissolveParticles(seedKey.hashCode()) }
     val diamondPath = remember { Path() }
+    val cardShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+
+    // Smooth tremor envelope so shake settles immediately & calmly when finger lifts to rewind.
+    val tremorWeight by animateFloatAsState(
+        targetValue = if (isDissolving) 1f else 0f,
+        animationSpec = tween(durationMillis = if (isDissolving) 120 else 180),
+        label = "dissolve_tremor_weight"
+    )
 
     LaunchedEffect(isDissolving, seedKey) {
         if (isDissolving) {
-            progressAnim.snapTo(0f)
+            val current = progressAnim.value.coerceIn(0f, 1f)
+            val remainingMs = ((1f - current) * durationMillis).roundToInt().coerceAtLeast(1)
             progressAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = durationMillis, easing = LinearEasing)
+                animationSpec = tween(durationMillis = remainingMs, easing = LinearEasing)
             )
             currentOnFinished()
         } else {
-            progressAnim.snapTo(0f)
+            val current = progressAnim.value.coerceIn(0f, 1f)
+            if (current > 0.002f) {
+                val rewindMs = (current * 1050f).roundToInt().coerceIn(180, 1050)
+                progressAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = rewindMs, easing = LinearEasing)
+                )
+            } else {
+                progressAnim.snapTo(0f)
+            }
         }
     }
 
-    val activeDissolve = isDissolving || progressAnim.value > 0f
+    // Gentle, escalating micro-haptic pulses while holding to dissolve; stops immediately on release.
+    LaunchedEffect(isDissolving, seedKey) {
+        if (isDissolving) {
+            try {
+                while (isActive) {
+                    val p = progressAnim.value.coerceIn(0f, 1f)
+                    if (p >= 0.992f) break
+                    val nextDelay = RocketHaptics.pulseGentleDissolve(context, p)
+                    delay(nextDelay)
+                }
+            } finally {
+                RocketHaptics.cancel(context)
+            }
+        } else {
+            RocketHaptics.cancel(context)
+        }
+    }
+
+    val activeDissolve = isDissolving || progressAnim.value > 0.001f
     if (!activeDissolve) {
         Box(modifier = modifier.fillMaxWidth()) {
             content()
@@ -128,63 +178,80 @@ fun DissolvingRecordContainer(
     }
 
     Box(modifier = modifier.fillMaxWidth()) {
-        // Offscreen-masked card content with sweeping diagonal fade + luminous erosion rim.
+        // Offscreen-masked card content clipped strictly inside its rounded rectangle.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
                     val p = progressAnim.value
                     compositingStrategy = CompositingStrategy.Offscreen
-                    val lift = sin((p / 0.14f).coerceIn(0f, 1f) * PI.toFloat()) * 0.014f
+                    val lift = sin((p / 0.14f).coerceIn(0f, 1f) * PI.toFloat()) * 0.012f
                     val settle = smoothStep(0.14f, 0.92f, p)
-                    val s = (1f + lift) - settle * 0.035f
+                    val s = (1f + lift) - settle * 0.032f
                     scaleX = s
                     scaleY = s
-                    translationY = -8.dp.toPx() * settle
+
+                    // Gradually intensifying yet overall gentle harmonic tremor
+                    val ramp = smoothStep(0.02f, 0.88f, p).pow(1.25f) *
+                        (1f - smoothStep(0.86f, 0.99f, p) * 0.45f) *
+                        tremorWeight
+                    val phase = p * 2f * PI.toFloat() * 26f
+                    val waveX = sin(phase) * 0.66f + sin(phase * 1.63f + 0.8f) * 0.34f
+                    val waveY = cos(phase * 1.29f + 0.3f) * 0.62f + sin(phase * 2.11f) * 0.38f
+                    translationX = waveX * 1.45.dp.toPx() * ramp
+                    translationY = (waveY * 0.82.dp.toPx() * ramp) - 6.dp.toPx() * settle
+                    rotationZ = (waveX * 0.72f + waveY * 0.28f) * 0.40f * ramp
                 }
+                .clip(cardShape)
                 .drawWithContent {
                     val p = progressAnim.value
-                    val tailFade = 1f - smoothStep(0.76f, 0.94f, p)
+                    val tailFade = 1f - smoothStep(0.78f, 0.95f, p)
                     if (tailFade <= 0.004f) return@drawWithContent
 
                     drawContent()
 
                     val w = size.width
                     val h = size.height
-                    // Sweeping tilted gradient front from left to right.
-                    val frontNorm = -0.26f + smoothStep(0.02f, 0.84f, p) * 1.54f
-                    val band = 0.24f
-                    val slantPx = h * 0.18f
-                    val startX = (frontNorm - band) * w
-                    val endX = (frontNorm + band) * w
+                    val slantPx = h * 0.14f
+                    val frontX = (-0.12f + smoothStep(0.02f, 0.84f, p) * 1.24f) * w
 
+                    // Unit normal perpendicular to the slanted disintegration line
+                    val len = hypot(h.toDouble(), slantPx.toDouble()).toFloat().coerceAtLeast(1f)
+                    val nx = h / len
+                    val ny = slantPx / len
+
+                    // 1. Crisp slanted erosion mask (transparent left -> intact card right)
+                    val maskHalfPx = 16.dp.toPx()
                     val maskBrush = Brush.linearGradient(
                         0.0f to Color.Transparent,
-                        0.28f to Color.Transparent,
-                        0.72f to Color.Black.copy(alpha = tailFade),
+                        0.20f to Color.Transparent,
+                        0.80f to Color.Black.copy(alpha = tailFade),
                         1.0f to Color.Black.copy(alpha = tailFade),
-                        start = Offset(startX, h + slantPx),
-                        end = Offset(endX, -slantPx)
+                        start = Offset(frontX - nx * maskHalfPx, h * 0.5f - ny * maskHalfPx),
+                        end = Offset(frontX + nx * maskHalfPx, h * 0.5f + ny * maskHalfPx)
                     )
                     drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
 
-                    // Subtle glowing rim riding strictly across the disintegrating card surface.
-                    val edgeStrength = sin(smoothStep(0.01f, 0.12f, p) * PI.toFloat() * 0.5f) *
-                        (1f - smoothStep(0.72f, 0.90f, p))
+                    // 2. Slender luminous scan streak strictly inside the rounded card shape
+                    val edgeStrength = sin(smoothStep(0.01f, 0.10f, p) * PI.toFloat() * 0.5f) *
+                        (1f - smoothStep(0.74f, 0.90f, p))
                     if (edgeStrength > 0.01f) {
                         val rimColor = if (isFavorite) {
                             lerp(accentHighlight, accentPrimary, 0.35f)
                         } else {
                             lerp(accentPrimary, accentSecondary, 0.40f)
                         }
+                        val beamCenterX = frontX + nx * 2.dp.toPx()
+                        val beamCenterY = h * 0.5f + ny * 2.dp.toPx()
+                        val scanHalfPx = 5.5.dp.toPx()
                         val rimBrush = Brush.linearGradient(
                             0.0f to Color.Transparent,
-                            0.36f to rimColor.copy(alpha = 0.22f * edgeStrength),
-                            0.52f to lerp(rimColor, Color.White, 0.48f).copy(alpha = 0.56f * edgeStrength),
-                            0.68f to accentSecondary.copy(alpha = 0.18f * edgeStrength),
+                            0.28f to rimColor.copy(alpha = 0.24f * edgeStrength),
+                            0.50f to lerp(rimColor, Color.White, 0.62f).copy(alpha = 0.78f * edgeStrength),
+                            0.72f to accentSecondary.copy(alpha = 0.20f * edgeStrength),
                             1.0f to Color.Transparent,
-                            start = Offset(startX, h + slantPx),
-                            end = Offset(endX, -slantPx)
+                            start = Offset(beamCenterX - nx * scanHalfPx, beamCenterY - ny * scanHalfPx),
+                            end = Offset(beamCenterX + nx * scanHalfPx, beamCenterY + ny * scanHalfPx)
                         )
                         drawRect(brush = rimBrush, blendMode = BlendMode.SrcAtop)
                     }
@@ -193,7 +260,7 @@ fun DissolvingRecordContainer(
             content()
         }
 
-        // Unclipped drifting dust & luminous spark overlay so motes float naturally past card bounds.
+        // Unclipped drifting stardust motes & sparks only (no wide glow block over surrounding space).
         Canvas(modifier = Modifier.matchParentSize()) {
             val p = progressAnim.value
             if (p <= 0.005f || p >= 1f) return@Canvas
@@ -204,31 +271,11 @@ fun DissolvingRecordContainer(
             val secondaryTone = accentSecondary
             val highlightTone = lerp(if (isFavorite) accentHighlight else accentPrimary, Color.White, 0.45f)
 
-            // Faint glowing vertical-diagonal wisp trailing the disintegration line.
-            val frontNorm = -0.26f + smoothStep(0.02f, 0.84f, p) * 1.54f
-            val wispAlpha = sin(smoothStep(0.02f, 0.14f, p) * PI.toFloat() * 0.5f) *
-                (1f - smoothStep(0.68f, 0.88f, p)) * 0.18f
-            if (wispAlpha > 0.005f && frontNorm in -0.05f..1.05f) {
-                val wx = frontNorm * w
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        0.0f to Color.Transparent,
-                        0.5f to primaryTone.copy(alpha = wispAlpha),
-                        1.0f to Color.Transparent,
-                        startX = wx - 28.dp.toPx(),
-                        endX = wx + 22.dp.toPx()
-                    ),
-                    topLeft = Offset(wx - 28.dp.toPx(), -6.dp.toPx()),
-                    size = androidx.compose.ui.geometry.Size(50.dp.toPx(), h + 12.dp.toPx())
-                )
-            }
-
             for (i in particles.indices) {
                 val pt = particles[i]
                 val u = (p - pt.spawnT) / pt.life
                 if (u <= 0f || u >= 1f) continue
 
-                // Fast bright emergence, slow buoyant drift & graceful fade-out.
                 val easeOut = 1f - (1f - u) * (1f - u)
                 val alpha = smoothStep(0f, 0.12f, u) * (1f - smoothStep(0.32f, 1f, u))
                 if (alpha <= 0.01f) continue
@@ -250,7 +297,7 @@ fun DissolvingRecordContainer(
                 if (pt.colorSlot != 3) {
                     drawCircle(
                         color = baseColor.copy(alpha = alpha * 0.28f),
-                        radius = radius * 2.35f,
+                        radius = radius * 2.2f,
                         center = Offset(px, py)
                     )
                 }

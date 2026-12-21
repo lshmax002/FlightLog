@@ -61,9 +61,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -106,6 +104,7 @@ import com.example.ui.components.WeeklyGoalZone
 import com.example.ui.components.performConfirmHaptic
 import com.example.ui.components.performRejectHaptic
 import com.example.ui.components.performTapHaptic
+import com.example.ui.components.performTickHaptic
 import com.example.ui.components.pressScale
 import com.example.ui.components.resolveWeeklyGoalZone
 import com.example.ui.components.weeklyGoalProgressColor
@@ -155,9 +154,10 @@ fun CounterScreen(
         is UiState.Error -> ErrorStateCard(message = entriesState.message, onRetry = onRetry, modifier = modifier)
         is UiState.Success -> {
             val entries = entriesState.data
-            val haptic = LocalHapticFeedback.current
             val view = LocalView.current
             var dissolvingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var pressedRecentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var touchAnchoredDissolveIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             var pendingCommitHiddenIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             // Only wake fallback summary computation when precomputed CPU state is not supplied.
             var minuteBucket by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
@@ -216,11 +216,23 @@ fun CounterScreen(
                 }
             }
             LaunchedEffect(activeRecent, dissolvingIds) {
+                val visibleIds = activeRecent.mapTo(HashSet()) { it.id }
                 if (dissolvingIds.isNotEmpty()) {
-                    val visibleIds = activeRecent.mapTo(HashSet()) { it.id }
                     val validDissolving = dissolvingIds.filterTo(LinkedHashSet()) { it in visibleIds }
                     if (validDissolving.size != dissolvingIds.size) {
                         dissolvingIds = validDissolving
+                    }
+                }
+                if (touchAnchoredDissolveIds.isNotEmpty()) {
+                    val validAnchored = touchAnchoredDissolveIds.filterTo(LinkedHashSet()) { it in visibleIds }
+                    if (validAnchored.size != touchAnchoredDissolveIds.size) {
+                        touchAnchoredDissolveIds = validAnchored
+                    }
+                }
+                if (pressedRecentIds.isNotEmpty()) {
+                    val validPressed = pressedRecentIds.filterTo(LinkedHashSet()) { it in visibleIds }
+                    if (validPressed.size != pressedRecentIds.size) {
+                        pressedRecentIds = validPressed
                     }
                 }
             }
@@ -530,12 +542,16 @@ fun CounterScreen(
                             DissolvingRecordContainer(
                                 seedKey = entry.id,
                                 isDissolving = isDissolving,
+                                cornerRadius = 18.dp,
                                 isFavorite = entry.isFavorite,
                                 durationMillis = 2000,
                                 onDissolveFinished = {
                                     if (entry.id !in pendingCommitHiddenIds) {
+                                        view.performConfirmHaptic()
                                         pendingCommitHiddenIds = pendingCommitHiddenIds + entry.id
                                         dissolvingIds = dissolvingIds - entry.id
+                                        touchAnchoredDissolveIds = touchAnchoredDissolveIds - entry.id
+                                        pressedRecentIds = pressedRecentIds - entry.id
                                         onHideFromRecent(entry.id)
                                     }
                                 },
@@ -559,8 +575,22 @@ fun CounterScreen(
                                     },
                                     onLongClick = {
                                         if (!isDissolving) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            view.performTickHaptic()
                                             dissolvingIds = dissolvingIds + entry.id
+                                            if (entry.id in pressedRecentIds) {
+                                                touchAnchoredDissolveIds = touchAnchoredDissolveIds + entry.id
+                                            }
+                                        }
+                                    },
+                                    onPressChange = { pressed ->
+                                        if (pressed) {
+                                            pressedRecentIds = pressedRecentIds + entry.id
+                                        } else {
+                                            pressedRecentIds = pressedRecentIds - entry.id
+                                            if (entry.id in touchAnchoredDissolveIds) {
+                                                touchAnchoredDissolveIds = touchAnchoredDissolveIds - entry.id
+                                                dissolvingIds = dissolvingIds - entry.id
+                                            }
                                         }
                                     },
                                     showDatePrefix = true,

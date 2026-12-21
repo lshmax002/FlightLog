@@ -28,6 +28,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,11 +59,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -156,6 +159,7 @@ fun AvionicsCard(
     glassTier: LiquidGlassTier = LiquidGlassTier.CARD,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    onPressChange: ((Boolean) -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -170,6 +174,13 @@ fun AvionicsCard(
     when {
         onLongClick != null -> {
             val interactionSource = remember { MutableInteractionSource() }
+            if (onPressChange != null) {
+                val isPressed by interactionSource.collectIsPressedAsState()
+                val currentOnPressChange by rememberUpdatedState(onPressChange)
+                LaunchedEffect(isPressed) {
+                    currentOnPressChange(isPressed)
+                }
+            }
             Surface(
                 modifier = modifier
                     .pressScale(interactionSource, pressedScale = 0.98f)
@@ -335,6 +346,7 @@ fun EntryListItemCard(
     modifier: Modifier = Modifier,
     showDatePrefix: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    onPressChange: ((Boolean) -> Unit)? = null,
     selectionMode: Boolean = false,
     selected: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null
@@ -387,6 +399,7 @@ fun EntryListItemCard(
         borderColor = if ((selectionMode && selected) || entry.isFavorite) borderColor else Color.Unspecified,
         onClick = onClick,
         onLongClick = onLongClick,
+        onPressChange = onPressChange,
         cornerRadius = 18.dp
     ) {
         Row(

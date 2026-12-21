@@ -146,34 +146,34 @@ fun DrawScope.drawPaperPlane3D(
     val f = wingFold.coerceIn(0f, 1f)
     val glow = energyGlow.coerceIn(0f, 1f)
 
-    // Sleek elongated silhouette with a deeply carved V-trough keel matching the launcher icons
+    // Balanced sculpted silhouette with iconic wingspan and compact V-trough keel
     val sTip = 1f + (0.22f - 1f) * f
     val sRidge = 1f + (0.48f - 1f) * f
-    val keelZ = -0.82f + (-0.42f - (-0.82f)) * f
-    val noseY = 1.72f + (1.78f - 1.72f) * f
-    val tailY = -0.82f + (-0.80f - (-0.82f)) * f
-    val thick = 0.052f
+    val keelZ = -0.44f + (-0.28f - (-0.44f)) * f
+    val noseY = 1.42f + (1.54f - 1.42f) * f
+    val tailY = -0.76f + (-0.74f - (-0.76f)) * f
+    val thick = 0.050f
 
-    val xTip = 0.60f * sTip
-    val xRidge = 0.094f * sRidge
-    val xKeelHalf = 0.017f * sRidge
-    val keelRearY = tailY + (0.14f + (0.04f - 0.14f) * f) // Slightly tucked forward like real folded paper
+    val xTip = 0.80f * sTip
+    val xRidge = 0.128f * sRidge
+    val xKeelHalf = 0.022f * sRidge
+    val keelRearY = tailY + (0.13f + (0.04f - 0.13f) * f) // Slightly tucked forward like real folded paper
 
     scratch.reset()
 
-    // Core spine vertices (long needle nose, tightly pinched deep V-trough)
-    val iNoseTop = scratch.v(0f, noseY, 0.068f)
-    val iNoseBot = scratch.v(0f, noseY - 0.05f, 0.018f)
-    val iNoseKeel = scratch.v(0f, noseY - 0.22f, -0.004f)
-    val iNoseKeelDeep = scratch.v(0f, noseY - 0.22f, -0.016f)
+    // Core spine vertices
+    val iNoseTop = scratch.v(0f, noseY, 0.064f)
+    val iNoseBot = scratch.v(0f, noseY - 0.04f, 0.018f)
+    val iNoseKeel = scratch.v(0f, noseY - 0.19f, -0.004f)
+    val iNoseKeelDeep = scratch.v(0f, noseY - 0.19f, -0.015f)
 
-    val iLR = scratch.v(-xRidge, tailY + 0.06f, 0.112f)
-    val iRR = scratch.v(xRidge, tailY + 0.06f, 0.112f)
+    val iLR = scratch.v(-xRidge, tailY + 0.06f, 0.102f)
+    val iRR = scratch.v(xRidge, tailY + 0.06f, 0.102f)
     val iKbl = scratch.v(-xKeelHalf, keelRearY, keelZ)
     val iKbr = scratch.v(xKeelHalf, keelRearY, keelZ)
-    val iKbb = scratch.v(0f, keelRearY - 0.016f, keelZ - thick * 0.85f)
-    val iLRb = scratch.v(-xRidge - 0.022f, tailY + 0.054f, 0.112f - thick)
-    val iRRb = scratch.v(xRidge + 0.022f, tailY + 0.054f, 0.112f - thick)
+    val iKbb = scratch.v(0f, keelRearY - 0.014f, keelZ - thick * 0.84f)
+    val iLRb = scratch.v(-xRidge - 0.022f, tailY + 0.054f, 0.102f - thick)
+    val iRRb = scratch.v(xRidge + 0.022f, tailY + 0.054f, 0.102f - thick)
 
     // 1. Deep shadowed V-trough INNER walls
     scratch.tri(iNoseTop, iLR, iKbl, MAT_KEEL_INNER, bias = -0.003f, cullBack = false)
@@ -204,17 +204,17 @@ fun DrawScope.drawPaperPlane3D(
         val rTop = if (sign < 0f) iLR else iRR
         val rBot = if (sign < 0f) iLRb else iRRb
 
-        val tz = -0.068f
-        val a0 = scratch.v(sign * xTip * 0.79f, tailY - 0.014f, tz + 0.026f)
-        val a1 = scratch.v(sign * xTip * 0.91f, tailY + 0.008f, tz + 0.010f)
+        val tz = -0.028f
+        val a0 = scratch.v(sign * xTip * 0.80f, tailY - 0.014f, tz + 0.018f)
+        val a1 = scratch.v(sign * xTip * 0.92f, tailY + 0.008f, tz + 0.006f)
         val a2 = scratch.v(sign * xTip * 0.985f, tailY + 0.054f, tz + 0.002f)
-        val a3 = scratch.v(sign * xTip * 0.96f, tailY + 0.138f, tz + 0.012f)
+        val a3 = scratch.v(sign * xTip * 0.96f, tailY + 0.136f, tz + 0.012f)
         cornerRearTop[sIdx][0] = a0; cornerRearTop[sIdx][1] = a1; cornerRearTop[sIdx][2] = a2; cornerRearTop[sIdx][3] = a3
 
-        val b0 = scratch.v(sign * xTip * 0.984f * 0.79f, tailY - 0.003f, tz - thick + 0.026f)
-        val b1 = scratch.v(sign * xTip * 0.984f * 0.91f, tailY + 0.019f, tz - thick + 0.010f)
+        val b0 = scratch.v(sign * xTip * 0.984f * 0.80f, tailY - 0.003f, tz - thick + 0.018f)
+        val b1 = scratch.v(sign * xTip * 0.984f * 0.92f, tailY + 0.019f, tz - thick + 0.006f)
         val b2 = scratch.v(sign * xTip * 0.984f * 0.985f, tailY + 0.065f, tz - thick + 0.002f)
-        val b3 = scratch.v(sign * xTip * 0.984f * 0.96f, tailY + 0.149f, tz - thick + 0.012f)
+        val b3 = scratch.v(sign * xTip * 0.984f * 0.96f, tailY + 0.147f, tz - thick + 0.012f)
         cornerRearBot[sIdx][0] = b0; cornerRearBot[sIdx][1] = b1; cornerRearBot[sIdx][2] = b2; cornerRearBot[sIdx][3] = b3
 
         if (sign < 0f) {
@@ -252,22 +252,22 @@ fun DrawScope.drawPaperPlane3D(
         }
 
         // 4. Layered matte-white upper folded wing flap (clearly raised over the steel-blue inner deck!)
-        val zLift = 0.036f
-        val fNose = scratch.v(sign * (0.042f + (0.016f - 0.042f) * f), noseY - 0.28f, 0.072f + zLift)
-        val fInM2 = scratch.v(sign * (0.200f * sTip), tailY + (noseY - tailY) * 0.56f, 0.056f + zLift)
-        val fInM1 = scratch.v(sign * (0.290f * sTip), tailY + (noseY - tailY) * 0.29f, 0.032f + zLift)
-        val fInR = scratch.v(sign * (0.338f * sTip), tailY + 0.050f, 0.012f + zLift)
+        val zLift = 0.032f
+        val fNose = scratch.v(sign * (0.048f + (0.018f - 0.048f) * f), noseY - 0.21f, 0.068f + zLift)
+        val fInM2 = scratch.v(sign * (0.245f * sTip), tailY + (noseY - tailY) * 0.54f, 0.056f + zLift)
+        val fInM1 = scratch.v(sign * (0.365f * sTip), tailY + (noseY - tailY) * 0.27f, 0.038f + zLift)
+        val fInR = scratch.v(sign * (0.435f * sTip), tailY + 0.052f, 0.022f + zLift)
         val fy = tailY + 0.020f
-        val fz = tz + zLift + 0.006f
-        val fa0 = scratch.v(sign * xTip * 0.955f * 0.79f, fy - 0.014f, fz + 0.026f)
-        val fa1 = scratch.v(sign * xTip * 0.955f * 0.91f, fy + 0.008f, fz + 0.010f)
+        val fz = tz + zLift + 0.005f
+        val fa0 = scratch.v(sign * xTip * 0.955f * 0.80f, fy - 0.014f, fz + 0.018f)
+        val fa1 = scratch.v(sign * xTip * 0.955f * 0.92f, fy + 0.008f, fz + 0.006f)
         val fa2 = scratch.v(sign * xTip * 0.955f * 0.985f, fy + 0.054f, fz + 0.002f)
-        val fa3 = scratch.v(sign * xTip * 0.955f * 0.96f, fy + 0.138f, fz + 0.012f)
+        val fa3 = scratch.v(sign * xTip * 0.955f * 0.96f, fy + 0.136f, fz + 0.012f)
 
         flapEdgeStart[sIdx] = fNose
         flapCurve[sIdx][0] = fInM2; flapCurve[sIdx][1] = fInM1; flapCurve[sIdx][2] = fInR; flapCurve[sIdx][3] = fa0
 
-        val dZ = -0.028f
+        val dZ = -0.026f
         val dfInM2 = scratch.v(scratch.lx[fInM2], scratch.ly[fInM2], scratch.lz[fInM2] + dZ)
         val dfInM1 = scratch.v(scratch.lx[fInM1], scratch.ly[fInM1], scratch.lz[fInM1] + dZ)
         val dfInR = scratch.v(scratch.lx[fInR], scratch.ly[fInR], scratch.lz[fInR] + dZ)
@@ -310,8 +310,8 @@ fun DrawScope.drawPaperPlane3D(
         }
 
         // Save glossy blue ridge piping endpoints (tucked cleanly inside the sharp nose tip)
-        ridgeTipIdx[sIdx] = scratch.v(sign * 0.008f, noseY - 0.14f, 0.072f)
-        ridgeRearIdx[sIdx] = scratch.v(sign * xRidge, tailY + 0.06f, 0.120f)
+        ridgeTipIdx[sIdx] = scratch.v(sign * 0.009f, noseY - 0.11f, 0.068f)
+        ridgeRearIdx[sIdx] = scratch.v(sign * xRidge, tailY + 0.06f, 0.110f)
     }
 
     // 5. Rear M-shaped keel cross-section cap (true sculpted thickness!)
