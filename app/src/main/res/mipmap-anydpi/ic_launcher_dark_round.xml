@@ -2,13 +2,8 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="oval">
-            <solid android:color="#0A0F1A" />
+            <solid android:color="#0A101C" />
         </shape>
     </item>
-    <item
-        android:bottom="8dp"
-        android:drawable="@drawable/img_app_icon_1797411347616"
-        android:left="8dp"
-        android:right="8dp"
-        android:top="8dp" />
+    <item android:drawable="@drawable/ic_launcher_foreground" />
 </layer-list>
