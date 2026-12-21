@@ -677,9 +677,9 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("entry_card_r2").performTouchInput { up() }
         pumpFrames(60L)
         assertEquals(0f, dissolveProgress("r2"), 0.001f)
-        // r4 backfills into the 3-item Recent window, and restore banner appears
+        // r4 backfills into the 3-item Recent window
         composeRule.onNodeWithTag("entry_card_r4").performScrollTo().assertExists()
-        composeRule.onNodeWithTag("restore_hidden_recent_button").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("restore_hidden_recent_button").assertDoesNotExist()
 
         // 6. Dissolve remaining r2, r3, r4 -> all-hidden card appears, then restore brings back top 3
         for (id in listOf("r2", "r3", "r4")) {

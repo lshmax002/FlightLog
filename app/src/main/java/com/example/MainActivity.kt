@@ -759,12 +759,9 @@ private fun FlightLogShell(
                 is FlightUiEvent.BatchUpdated,
                 is FlightUiEvent.FavoriteToggled -> Unit
                 is FlightUiEvent.RecentVisibilityUpdated -> {
-                    showToast(
-                        context.getString(
-                            if (event.hidden) R.string.recent_hidden_toast
-                            else R.string.recent_unhidden_toast
-                        )
-                    )
+                    if (!event.hidden) {
+                        showToast(context.getString(R.string.recent_unhidden_toast))
+                    }
                 }
                 is FlightUiEvent.RecentAllRestored -> {
                     showToast(context.getString(R.string.recent_all_restored_toast, event.count))
