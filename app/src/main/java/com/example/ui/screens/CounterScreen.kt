@@ -576,37 +576,6 @@ fun CounterScreen(
                                 )
                             }
                         }
-                        if (hiddenRecentCount > 0) {
-                            item(key = "recent_hidden_restore") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .animateItem(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    TextButton(
-                                        onClick = {
-                                            view.performTapHaptic()
-                                            onUnhideAllRecent()
-                                        },
-                                        modifier = Modifier.testTag("restore_hidden_recent_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = AppIcons.Visibility,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = stringResource(R.string.recent_hidden_restore_action, hiddenRecentCount),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
 
                     item { Spacer(modifier = Modifier.height(12.dp)) }
