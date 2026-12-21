@@ -17,7 +17,8 @@ data class FlightEntry(
     val mood: String? = null,
     val intensity: Int? = null,
     val note: String? = null,
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    val hiddenFromRecent: Boolean = false
 ) {
     val moodTags: Set<MoodTag> = MoodTag.parseMultiple(mood)
 

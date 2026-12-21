@@ -7,6 +7,7 @@
 ![Android](https://img.shields.io/badge/Android-7.0%2B%20(推荐%209%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Offline](https://img.shields.io/badge/离线运行-100%25%20零权限-FF8A65?style=flat-square)
 ![Built with AI](https://img.shields.io/badge/协作开发-Google%20Gemini-8E75B2?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT%20%2B%20NO%20CLAUDE%20(MITNC--1.0)-E53935?style=flat-square)
 
 ---
 
@@ -120,8 +121,9 @@
 
 ---
 
-## 📄 开源与免责声明
+## 📄 开源协议与免责声明
 
+- 本项目采用 **[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)**（SPDX: `LicenseRef-MITNC-1.0`）开放源码：在遵循标准 MIT 条款的前提下，明确禁止 Anthropic 及其关联方与 Claude 系列模型/爬虫访问、爬取、训练或使用本仓库内容。
 - 本应用为个人学习与生活记录工具，完全本地离线运行，不会收集、上传或共享任何用户数据 🔒
 - 应用内的节律目标与计时点评仅供日常参考与轻松鼓励，**不构成任何医疗建议或诊断** 🩺
 

@@ -113,6 +113,7 @@ fun EntryDetailScreen(
     onToggleFavorite: (String) -> Unit,
     onEditClick: (FlightEntry) -> Unit,
     onDeleteConfirm: (String) -> Unit,
+    onToggleHiddenFromRecent: ((String, Boolean) -> Unit)? = null,
     nickname: String = "",
     gender: com.example.model.UserGender = com.example.model.UserGender.MALE
 ) {
@@ -482,11 +483,68 @@ fun EntryDetailScreen(
                 )
             }
 
+            if (onToggleHiddenFromRecent != null) {
+                AvionicsCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .staggeredEntrance(6)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (activeEntry.hiddenFromRecent) AppIcons.VisibilityOff else AppIcons.Visibility,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = if (activeEntry.hiddenFromRecent) MaterialTheme.colorScheme.secondary
+                            else MaterialTheme.colorScheme.primary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.detail_recent_visibility_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(
+                                    if (activeEntry.hiddenFromRecent) R.string.detail_recent_hidden_desc
+                                    else R.string.detail_recent_visible_desc
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                view.performTapHaptic()
+                                onToggleHiddenFromRecent(activeEntry.id, !activeEntry.hiddenFromRecent)
+                            },
+                            enabled = !isMutating && !isDeleting,
+                            modifier = Modifier.testTag("detail_toggle_recent_visibility_button")
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (activeEntry.hiddenFromRecent) R.string.detail_recent_show_action
+                                    else R.string.detail_recent_hide_action
+                                ),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
             // Audit timestamps
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .staggeredEntrance(6)
+                    .staggeredEntrance(if (onToggleHiddenFromRecent != null) 7 else 6)
                     .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {

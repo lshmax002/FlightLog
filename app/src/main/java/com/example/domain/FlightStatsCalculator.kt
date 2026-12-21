@@ -120,7 +120,11 @@ object FlightStatsCalculator {
     }
 
     fun recentEntries(entriesDesc: List<FlightEntry>, limit: Int): List<FlightEntry> =
-        entriesDesc.ensureSortedDesc().take(limit)
+        entriesDesc.ensureSortedDesc()
+            .asSequence()
+            .filterNot { it.hiddenFromRecent }
+            .take(limit)
+            .toList()
 
     fun computeDashboard(entriesDesc: List<FlightEntry>, nowMillis: Long): DashboardSummary {
         if (entriesDesc.isEmpty()) return DashboardSummary()

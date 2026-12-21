@@ -462,4 +462,75 @@ class ExampleUnitTest {
     assertTrue(summary.longestCalmDays >= 4)
     assertNotNull(summary.avgIntervalMillis)
   }
+
+  @Test
+  fun widgetThemeHelper_maleAlwaysRestoresOriginalNonPinkResources() {
+    val pinkBgIds = setOf(
+      R.drawable.widget_bg_card_pink_dark,
+      R.drawable.widget_bg_card_pink_light,
+      R.drawable.widget_bg_4x1_card_pink_dark,
+      R.drawable.widget_bg_4x1_card_pink_light,
+      R.drawable.widget_pill_4x1_pink_dark,
+      R.drawable.widget_pill_4x1_pink_light,
+      R.drawable.widget_pill_muted_pink_dark,
+      R.drawable.widget_pill_muted_pink_light,
+      R.drawable.widget_btn_circle_pink_dark,
+      R.drawable.widget_btn_circle_pink_light
+    )
+    val darkOptions = listOf(null, false, true)
+    for (size in WidgetSize.entries) {
+      for (dark in darkOptions) {
+        val cardBg = com.example.widget.WidgetThemeHelper.cardBgRes(size, dark, isFemale = false)
+        assertFalse("Male cardBg must not be pink for $size/$dark", cardBg in pinkBgIds)
+        val pill4x1 = com.example.widget.WidgetThemeHelper.pill4x1BgRes(dark, isFemale = false)
+        assertFalse("Male pill4x1 must not be pink for $dark", pill4x1 in pinkBgIds)
+        val pillMuted = com.example.widget.WidgetThemeHelper.pillMutedBgRes(dark, isFemale = false)
+        assertFalse("Male pillMuted must not be pink for $dark", pillMuted in pinkBgIds)
+        val launchBtn = com.example.widget.WidgetThemeHelper.launchButtonBgRes(dark, isFemale = false)
+        assertFalse("Male launchButton must not be pink for $dark", launchBtn in pinkBgIds)
+      }
+    }
+    assertEquals(
+      R.drawable.widget_bg_4x1_card,
+      com.example.widget.WidgetThemeHelper.cardBgRes(WidgetSize.W4X1, null, isFemale = false)
+    )
+    assertEquals(
+      R.drawable.widget_bg_card,
+      com.example.widget.WidgetThemeHelper.cardBgRes(WidgetSize.W2X1, null, isFemale = false)
+    )
+    assertEquals(
+      R.drawable.widget_bg_card_pink_dark,
+      com.example.widget.WidgetThemeHelper.cardBgRes(WidgetSize.W2X1, true, isFemale = true)
+    )
+    assertEquals(
+      R.drawable.widget_bg_4x1_card_pink_light,
+      com.example.widget.WidgetThemeHelper.cardBgRes(WidgetSize.W4X1, false, isFemale = true)
+    )
+  }
+
+  @Test
+  fun statsCalculator_recentEntries_excludesHiddenWhilePreservingHistoryAndStats() {
+    val now = 1_750_000_000_000L
+    val e1 = FlightEntry(id = "e1", occurredAtMillis = now - 10_000L, hiddenFromRecent = true)
+    val e2 = FlightEntry(id = "e2", occurredAtMillis = now - 60_000L, hiddenFromRecent = false)
+    val e3 = FlightEntry(id = "e3", occurredAtMillis = now - 120_000L, hiddenFromRecent = true)
+    val e4 = FlightEntry(id = "e4", occurredAtMillis = now - 180_000L, hiddenFromRecent = false)
+    val e5 = FlightEntry(id = "e5", occurredAtMillis = now - 240_000L, hiddenFromRecent = false)
+    val all = listOf(e1, e2, e3, e4, e5)
+
+    val recent = com.example.domain.FlightStatsCalculator.recentEntries(all, 3)
+    assertEquals(listOf("e2", "e4", "e5"), recent.map { it.id })
+
+    val dashboard = com.example.domain.FlightStatsCalculator.computeDashboard(all, now)
+    assertEquals(5, dashboard.totalCount)
+    assertEquals(e1.occurredAtMillis, dashboard.lastOccurredAtMillis)
+
+    val intervals = com.example.domain.FlightStatsCalculator.buildIntervalMap(all)
+    assertEquals(5, intervals.size)
+    assertEquals(50_000L, intervals["e1"])
+    assertEquals(60_000L, intervals["e2"])
+
+    val groups = com.example.domain.FlightStatsCalculator.groupEntriesByDay(all)
+    assertEquals(5, groups.sumOf { it.entries.size })
+  }
 }

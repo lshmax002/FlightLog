@@ -8,13 +8,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -290,13 +294,14 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("stopwatch_button").assertExists().performClick()
         assertTrue("Expected stop stopwatch callback", stopClicked)
-        composeRule.onNodeWithTag("detailed_add_button").assertExists()
+        composeRule.onNodeWithTag("stopwatch_pause_button").assertExists()
     }
 
     @Test
     fun batchEditAndDetailScreens_renderFlowRowsWithoutCrash() {
         composeRule.mainClock.autoAdvance = false
         val entry = sampleEntry()
+        var hiddenToggled: Boolean? = null
         composeRule.setContent {
             FlightLogTheme(themeMode = ThemeMode.LIGHT) {
                 EntryDetailScreen(
@@ -308,12 +313,17 @@ class ExampleRobolectricTest {
                     onBack = {},
                     onToggleFavorite = {},
                     onEditClick = {},
-                    onDeleteConfirm = {}
+                    onDeleteConfirm = {},
+                    onToggleHiddenFromRecent = { _, hidden -> hiddenToggled = hidden }
                 )
             }
         }
-        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.mainClock.advanceTimeBy(1_200)
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("detail_toggle_recent_visibility_button")
+            .assertExists()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(true, hiddenToggled)
     }
 
     @Test
@@ -450,5 +460,167 @@ class ExampleRobolectricTest {
         }
         composeRule.mainClock.advanceTimeBy(500)
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun widgetThemeHelper_reapplyFromFemalePinkToMaleFollowSystem_restoresMaleStyle() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val parent = android.widget.FrameLayout(context)
+        val barIds = intArrayOf(
+            R.id.widget_bar_0, R.id.widget_bar_1, R.id.widget_bar_2,
+            R.id.widget_bar_3, R.id.widget_bar_4, R.id.widget_bar_5, R.id.widget_bar_6
+        )
+        val valIds = intArrayOf(
+            R.id.widget_bar_val_0, R.id.widget_bar_val_1, R.id.widget_bar_val_2,
+            R.id.widget_bar_val_3, R.id.widget_bar_val_4, R.id.widget_bar_val_5, R.id.widget_bar_val_6
+        )
+        val dayIds = intArrayOf(
+            R.id.widget_bar_day_0, R.id.widget_bar_day_1, R.id.widget_bar_day_2,
+            R.id.widget_bar_day_3, R.id.widget_bar_day_4, R.id.widget_bar_day_5, R.id.widget_bar_day_6
+        )
+
+        for (size in com.example.widget.WidgetSize.entries) {
+            val femaleViews = android.widget.RemoteViews(context.packageName, size.layoutRes)
+            com.example.widget.WidgetThemeHelper.applyWidgetTheme(
+                context = context,
+                views = femaleViews,
+                size = size,
+                isDarkOverride = false,
+                timerRunning = false,
+                isPaused = false,
+                barViewIds = barIds,
+                barValIds = valIds,
+                barDayIds = dayIds,
+                isFemale = true
+            )
+            val view = femaleViews.apply(context, parent)
+
+            // Switch back to Male + FOLLOW_SYSTEM (isDarkOverride = null) via reapply (recycled AppWidgetHostView)
+            val maleViews = android.widget.RemoteViews(context.packageName, size.layoutRes)
+            com.example.widget.WidgetThemeHelper.applyWidgetTheme(
+                context = context,
+                views = maleViews,
+                size = size,
+                isDarkOverride = null,
+                timerRunning = false,
+                isPaused = false,
+                barViewIds = barIds,
+                barValIds = valIds,
+                barDayIds = dayIds,
+                isFemale = false
+            )
+            maleViews.reapply(context, view)
+
+            val rootBg = view.findViewById<android.view.View>(R.id.widget_root).background
+            val topGrad = when (rootBg) {
+                is android.graphics.drawable.GradientDrawable -> rootBg
+                is android.graphics.drawable.LayerDrawable -> rootBg.getDrawable(0) as android.graphics.drawable.GradientDrawable
+                else -> throw AssertionError("Unexpected background drawable for $size: $rootBg")
+            }
+            val expectedBg = androidx.core.content.ContextCompat.getDrawable(
+                context,
+                if (size == com.example.widget.WidgetSize.W4X1) R.drawable.widget_bg_4x1_card else R.drawable.widget_bg_card
+            )
+            val expectedGrad = when (expectedBg) {
+                is android.graphics.drawable.GradientDrawable -> expectedBg
+                is android.graphics.drawable.LayerDrawable -> expectedBg.getDrawable(0) as android.graphics.drawable.GradientDrawable
+                else -> throw AssertionError("Unexpected expected drawable for $size: $expectedBg")
+            }
+            assertEquals(
+                "Root background gradient colors for $size must match Male XML drawable",
+                expectedGrad.colors?.toList(),
+                topGrad.colors?.toList()
+            )
+            val todayText = view.findViewById<android.widget.TextView>(R.id.widget_today_count)
+            val expectedTodayColor = androidx.core.content.ContextCompat.getColor(
+                context,
+                if (size == com.example.widget.WidgetSize.W4X1 || size == com.example.widget.WidgetSize.W4X2) {
+                    R.color.widget_text_today
+                } else {
+                    R.color.widget_text_primary
+                }
+            )
+            assertEquals(
+                "Today text color for $size must match Male XML color",
+                expectedTodayColor,
+                todayText.currentTextColor
+            )
+        }
+    }
+
+    @Test
+    fun counterScreen_longPressRecent_hidesFromRecentAndAllowsRestore() {
+        composeRule.mainClock.autoAdvance = false
+        val now = System.currentTimeMillis()
+        var entries by mutableStateOf(
+            listOf(
+                FlightEntry(id = "r1", occurredAtMillis = now - 60_000L),
+                FlightEntry(id = "r2", occurredAtMillis = now - 120_000L)
+            )
+        )
+        composeRule.setContent {
+            FlightLogTheme(themeMode = ThemeMode.DARK) {
+                CounterScreen(
+                    entriesState = UiState.Success(entries),
+                    intervalMap = mapOf("r1" to 60_000L, "r2" to null),
+                    preferences = samplePrefs(),
+                    isMutating = false,
+                    stopwatchStartMillis = null,
+                    pulseTrigger = 0,
+                    onQuickAdd = {},
+                    onOpenDetailedAdd = {},
+                    onStartStopwatch = {},
+                    onStopStopwatch = {},
+                    onEntryClick = {},
+                    onToggleFavorite = {},
+                    onViewAllHistory = {},
+                    onRetry = {},
+                    onHideFromRecent = { targetId ->
+                        entries = entries.map { if (it.id == targetId) it.copy(hiddenFromRecent = true) else it }
+                    },
+                    onUnhideAllRecent = {
+                        entries = entries.map { it.copy(hiddenFromRecent = false) }
+                    }
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.waitForIdle()
+
+        // Long-press first recent card -> confirmation dialog appears
+        composeRule.onNodeWithTag("entry_card_r1")
+            .performScrollTo()
+            .performTouchInput { longClick() }
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("hide_recent_confirm_dialog").assertExists()
+
+        // Confirm hide -> r1 removed from Recent, r2 remains, restore button appears, all entries preserved
+        composeRule.onNodeWithTag("confirm_hide_recent_button").performClick()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("entry_card_r1").assertDoesNotExist()
+        composeRule.onNodeWithTag("entry_card_r2").assertExists()
+        composeRule.onNodeWithTag("restore_hidden_recent_button").performScrollTo().assertExists()
+        assertEquals(2, entries.size)
+        assertTrue(entries.first { it.id == "r1" }.hiddenFromRecent)
+
+        // Hide r2 as well -> all-hidden card appears instead of "尚未起飞"
+        composeRule.onNodeWithTag("entry_card_r2")
+            .performScrollTo()
+            .performTouchInput { longClick() }
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_hide_recent_button").performClick()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("recent_all_hidden_card").performScrollTo().assertExists()
+
+        // Restore all -> both cards visible again
+        composeRule.onNodeWithTag("restore_all_recent_button").performScrollTo().performClick()
+        composeRule.mainClock.advanceTimeBy(400)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("entry_card_r1").assertExists()
+        composeRule.onNodeWithTag("entry_card_r2").assertExists()
     }
 }

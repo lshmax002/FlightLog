@@ -39,16 +39,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,7 +60,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -83,6 +88,9 @@ import com.example.ui.components.AnimatedCounterDigit
 import com.example.ui.components.AppIcons
 import com.example.ui.components.AvionicsCard
 import com.example.ui.components.AvionicsProgressBar
+import com.example.ui.components.DialogActionButton
+import com.example.ui.components.DialogActionColumn
+import com.example.ui.components.DialogActionStyle
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.EntryListItemCard
 import com.example.ui.components.ErrorStateCard
@@ -96,6 +104,7 @@ import com.example.ui.components.OrbitalTakeoffDial
 import com.example.ui.components.RocketEasterEggState
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.WeeklyGoalZone
+import com.example.ui.components.performConfirmHaptic
 import com.example.ui.components.performRejectHaptic
 import com.example.ui.components.performTapHaptic
 import com.example.ui.components.pressScale
@@ -137,13 +146,19 @@ fun CounterScreen(
     onRocketChargeCancel: () -> Unit = {},
     onDialCenterChanged: (Offset) -> Unit = {},
     precomputedSummary: DashboardSummary? = null,
-    precomputedRecent: List<FlightEntry>? = null
+    precomputedRecent: List<FlightEntry>? = null,
+    onHideFromRecent: (String) -> Unit = {},
+    onUnhideAllRecent: () -> Unit = {},
+    precomputedHiddenRecentCount: Int? = null
 ) {
     when (entriesState) {
         is UiState.Loading -> LoadingStateBox(modifier)
         is UiState.Error -> ErrorStateCard(message = entriesState.message, onRetry = onRetry, modifier = modifier)
         is UiState.Success -> {
             val entries = entriesState.data
+            val haptic = LocalHapticFeedback.current
+            val view = LocalView.current
+            var hideConfirmTarget by remember { mutableStateOf<FlightEntry?>(null) }
             // Only wake fallback summary computation when precomputed CPU state is not supplied.
             var minuteBucket by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
             LaunchedEffect(precomputedSummary == null) {
@@ -161,6 +176,9 @@ fun CounterScreen(
             }
             val recent = precomputedRecent ?: remember(entries) {
                 FlightStatsCalculator.recentEntries(entries, 3)
+            }
+            val hiddenRecentCount = precomputedHiddenRecentCount ?: remember(entries) {
+                entries.count { it.hiddenFromRecent }
             }
 
             val topBarInset = LocalTopGlassBarInset.current
@@ -423,7 +441,14 @@ fun CounterScreen(
 
                     if (recent.isEmpty()) {
                         item(key = "recent_empty") {
-                            if (preferences.gender == com.example.model.UserGender.FEMALE) {
+                            if (entries.isNotEmpty()) {
+                                RecentAllHiddenCard(
+                                    hiddenCount = hiddenRecentCount.coerceAtLeast(entries.size),
+                                    onRestoreAll = onUnhideAllRecent,
+                                    onViewHistory = onViewAllHistory,
+                                    modifier = Modifier.animateItem()
+                                )
+                            } else if (preferences.gender == com.example.model.UserGender.FEMALE) {
                                 com.example.ui.components.OreTruckEmptyStateCard(
                                     title = stringResource(R.string.counter_no_record_yet_female),
                                     subtitle = stringResource(R.string.ore_truck_subtitle_female),
@@ -443,14 +468,179 @@ fun CounterScreen(
                                 entry = entry,
                                 intervalMillis = intervalMap[entry.id],
                                 onClick = { onEntryClick(entry.id) },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    hideConfirmTarget = entry
+                                },
                                 showDatePrefix = true,
                                 onToggleFavorite = { onToggleFavorite(entry.id) },
                                 modifier = Modifier.animateItem()
                             )
                         }
+                        if (hiddenRecentCount > 0) {
+                            item(key = "recent_hidden_restore") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            view.performTapHaptic()
+                                            onUnhideAllRecent()
+                                        },
+                                        modifier = Modifier.testTag("restore_hidden_recent_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.Visibility,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.recent_hidden_restore_action, hiddenRecentCount),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     item { Spacer(modifier = Modifier.height(12.dp)) }
+                }
+            }
+
+            val pendingHideEntry = hideConfirmTarget
+            if (pendingHideEntry != null) {
+                val formattedStamp = remember(pendingHideEntry.occurredAtMillis) {
+                    "${DateTimeUtils.formatFullDate(pendingHideEntry.occurredAtMillis)} ${DateTimeUtils.formatTimeWithMillis(pendingHideEntry.occurredAtMillis)}"
+                }
+                AlertDialog(
+                    onDismissRequest = { hideConfirmTarget = null },
+                    modifier = Modifier.testTag("hide_recent_confirm_dialog"),
+                    shape = RoundedCornerShape(26.dp),
+                    title = {
+                        Text(
+                            text = stringResource(R.string.recent_hide_dialog_title),
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.recent_hide_dialog_message, formattedStamp)
+                        )
+                    },
+                    confirmButton = {
+                        DialogActionColumn {
+                            DialogActionButton(
+                                text = stringResource(R.string.recent_hide_confirm),
+                                onClick = {
+                                    view.performConfirmHaptic()
+                                    val targetId = pendingHideEntry.id
+                                    hideConfirmTarget = null
+                                    onHideFromRecent(targetId)
+                                },
+                                style = DialogActionStyle.PRIMARY,
+                                testTag = "confirm_hide_recent_button"
+                            )
+                            DialogActionButton(
+                                text = stringResource(R.string.detail_cancel),
+                                onClick = {
+                                    view.performTapHaptic()
+                                    hideConfirmTarget = null
+                                },
+                                style = DialogActionStyle.OUTLINED,
+                                testTag = "cancel_hide_recent_button"
+                            )
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentAllHiddenCard(
+    hiddenCount: Int,
+    onRestoreAll: () -> Unit,
+    onViewHistory: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val view = LocalView.current
+    AvionicsCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("recent_all_hidden_card"),
+        cornerRadius = 22.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = AppIcons.VisibilityOff,
+                contentDescription = null,
+                modifier = Modifier.size(30.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.recent_all_hidden_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.recent_all_hidden_subtitle, hiddenCount),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = {
+                        view.performTapHaptic()
+                        onViewHistory()
+                    },
+                    modifier = Modifier.testTag("view_history_from_hidden_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.recent_view_history_button),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                LiquidGlassButton(
+                    onClick = {
+                        view.performConfirmHaptic()
+                        onRestoreAll()
+                    },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("restore_all_recent_button"),
+                    shape = RoundedCornerShape(999.dp),
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                ) {
+                    Text(
+                        text = stringResource(R.string.recent_restore_all_button),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 18.dp)
+                    )
                 }
             }
         }

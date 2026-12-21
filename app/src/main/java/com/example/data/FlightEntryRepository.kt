@@ -395,6 +395,82 @@ class FlightEntryRepository(context: Context) {
         }
     }
 
+    /** Updates whether an entry is hidden from the home screen's Recent Records list without affecting History or widgets. */
+    suspend fun setHiddenFromRecent(entryId: String, hidden: Boolean): Result<Boolean> =
+        withContext(AppDispatchers.io) {
+            try {
+                require(entryId.isNotBlank()) { "Entry ID must not be blank" }
+                val existing = loadDecryptedById(entryId)
+                    ?: throw IllegalStateException("Entry not found or unreadable")
+                if (existing.hiddenFromRecent == hidden) {
+                    return@withContext Result.success(hidden)
+                }
+                val updated = existing.copy(
+                    hiddenFromRecent = hidden,
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+                val entity = CryptoKeyVault.rotationMutex.withLock {
+                    encryptEntry(updated).also { dao.upsert(it) }
+                }
+                decryptCache[updated.id] = CachedEntry(entity.encryptedPayload, updated)
+                Result.success(hidden)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to update hiddenFromRecent", e)
+                Result.failure(e)
+            }
+        }
+
+    /** Restores all entries currently hidden from Recent Records back to visible in parallel. */
+    suspend fun unhideAllFromRecent(): Result<Int> = withContext(AppDispatchers.io) {
+        try {
+            val now = System.currentTimeMillis()
+            val updatedPairs = CryptoKeyVault.rotationMutex.withLock {
+                CryptoKeyVault.getOrCreateLayer2Key(appContext)
+                CryptoKeyVault.getOrCreateLayer1Key(appContext)
+                val allEntities = dao.getAllOnce()
+                val pairs = AppDispatchers.parallelMapChunked(
+                    items = allEntities,
+                    parallelThreshold = PARALLEL_CRYPTO_THRESHOLD,
+                    dispatcher = AppDispatchers.cpu
+                ) { row ->
+                    val cached = decryptCache[row.id]
+                    val existing = if (cached != null && cached.payload == row.encryptedPayload) {
+                        cached.entry
+                    } else {
+                        decryptEntity(row)
+                    } ?: return@parallelMapChunked null
+                    if (!existing.hiddenFromRecent) return@parallelMapChunked null
+                    val updated = existing.copy(
+                        hiddenFromRecent = false,
+                        updatedAtMillis = now
+                    )
+                    encryptEntry(updated) to updated
+                }.filterNotNull()
+
+                if (pairs.isNotEmpty()) {
+                    val toSave = pairs.map { it.first }
+                    database.withTransaction {
+                        for (chunk in toSave.chunked(SQLITE_BIND_CHUNK)) {
+                            dao.upsertAll(chunk)
+                        }
+                    }
+                }
+                pairs
+            }
+            for ((entity, entry) in updatedPairs) {
+                decryptCache[entry.id] = CachedEntry(entity.encryptedPayload, entry)
+            }
+            Result.success(updatedPairs.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to unhide all recent entries", e)
+            Result.failure(e)
+        }
+    }
+
     /** Atomically applies selected field updates across multiple entries using multi-core crypto. */
     suspend fun batchUpdate(ids: Collection<String>, update: BatchEntryUpdate): Result<Int> =
         withContext(AppDispatchers.io) {
@@ -580,6 +656,7 @@ class FlightEntryRepository(context: Context) {
             entry.intensity?.let { put("intensity", it) }
             entry.note?.let { put("note", it) }
             if (entry.isFavorite) put("isFavorite", true)
+            if (entry.hiddenFromRecent) put("hiddenFromRecent", true)
         }
         val encrypted = if (explicitLayer1Key != null) {
             CryptoManager.encryptWithKey(appContext, explicitLayer1Key, json.toString(), aadContext = entry.id)
@@ -620,7 +697,8 @@ class FlightEntryRepository(context: Context) {
                 note = if (json.has("note") && !json.isNull("note")) {
                     json.getString("note")
                 } else null,
-                isFavorite = json.optBoolean("isFavorite", false)
+                isFavorite = json.optBoolean("isFavorite", false),
+                hiddenFromRecent = json.optBoolean("hiddenFromRecent", false)
             )
         } catch (_: Exception) {
             null

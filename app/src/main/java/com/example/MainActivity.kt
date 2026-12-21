@@ -745,6 +745,17 @@ private fun FlightLogShell(
                 FlightUiEvent.EntryUndone,
                 is FlightUiEvent.BatchUpdated,
                 is FlightUiEvent.FavoriteToggled -> Unit
+                is FlightUiEvent.RecentVisibilityUpdated -> {
+                    showToast(
+                        context.getString(
+                            if (event.hidden) R.string.recent_hidden_toast
+                            else R.string.recent_unhidden_toast
+                        )
+                    )
+                }
+                is FlightUiEvent.RecentAllRestored -> {
+                    showToast(context.getString(R.string.recent_all_restored_toast, event.count))
+                }
                 FlightUiEvent.EntryDeleted,
                 is FlightUiEvent.EntrySwipeDeleted -> {
                     activeDeleteFx = DeleteSuccessEvent(
@@ -1021,7 +1032,10 @@ private fun FlightLogShell(
                                                 rocketState.dialCenterInRoot = center
                                             },
                                             precomputedSummary = shellComputed.takeIf { it.entriesState === entriesState }?.dashboardSummary,
-                                            precomputedRecent = shellComputed.takeIf { it.entriesState === entriesState }?.recentEntries
+                                            precomputedRecent = shellComputed.takeIf { it.entriesState === entriesState }?.recentEntries,
+                                            precomputedHiddenRecentCount = shellComputed.takeIf { it.entriesState === entriesState }?.hiddenRecentCount,
+                                            onHideFromRecent = { id -> viewModel.setHiddenFromRecent(id, hidden = true) },
+                                            onUnhideAllRecent = { viewModel.unhideAllFromRecent() }
                                         )
 
                                         1 -> {
@@ -1111,6 +1125,9 @@ private fun FlightLogShell(
                                 gender = preferences.gender,
                                 onBack = { navController.popBackStack() },
                                 onToggleFavorite = { id -> viewModel.toggleFavorite(id) },
+                                onToggleHiddenFromRecent = { id, hidden ->
+                                    viewModel.setHiddenFromRecent(id, hidden)
+                                },
                                 onEditClick = { target ->
                                     editingEntry = target
                                     prefilledDuration = null

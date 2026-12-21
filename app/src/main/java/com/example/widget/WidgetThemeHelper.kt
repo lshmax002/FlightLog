@@ -189,27 +189,71 @@ object WidgetThemeHelper {
     fun stopIconTint(isDark: Boolean): Int =
         if (isDark) 0xFFF87171.toInt() else 0xFFDC2626.toInt()
 
+    private fun applyTextColorRes(
+        context: Context,
+        views: RemoteViews,
+        viewId: Int,
+        colorRes: Int
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setColor(viewId, "setTextColor", colorRes)
+        } else {
+            views.setTextColor(viewId, ContextCompat.getColor(context, colorRes))
+        }
+    }
+
+    private fun applyIconTintRes(
+        context: Context,
+        views: RemoteViews,
+        viewId: Int,
+        colorRes: Int
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setColor(viewId, "setColorFilter", colorRes)
+        } else {
+            views.setInt(viewId, "setColorFilter", ContextCompat.getColor(context, colorRes))
+        }
+    }
+
     fun applyButtonIconTint(
+        context: Context,
         views: RemoteViews,
         timerRunning: Boolean,
         isPaused: Boolean,
         isDarkOverride: Boolean?,
         isFemale: Boolean = false
     ) {
-        if (isDarkOverride == null) return
+        val resolvedDark = isDarkOverride ?: if (isFemale) isSystemNight(context) else null
+        if (resolvedDark == null) {
+            if (timerRunning) {
+                applyIconTintRes(
+                    context,
+                    views,
+                    R.id.widget_btn_pause_icon,
+                    if (isPaused) R.color.widget_icon_play else R.color.widget_icon_pause
+                )
+                applyIconTintRes(context, views, R.id.widget_btn_icon, R.color.widget_icon_stop)
+            } else {
+                applyIconTintRes(context, views, R.id.widget_btn_icon, R.color.widget_icon_plane)
+            }
+            return
+        }
         if (timerRunning) {
-            views.setInt(R.id.widget_btn_pause_icon, "setColorFilter", pauseIconTint(isPaused, isDarkOverride))
-            views.setInt(R.id.widget_btn_icon, "setColorFilter", stopIconTint(isDarkOverride))
+            views.setInt(R.id.widget_btn_pause_icon, "setColorFilter", pauseIconTint(isPaused, resolvedDark))
+            views.setInt(R.id.widget_btn_icon, "setColorFilter", stopIconTint(resolvedDark))
         } else {
-            views.setInt(R.id.widget_btn_icon, "setColorFilter", craftIconTint(isDarkOverride, isFemale))
+            views.setInt(R.id.widget_btn_icon, "setColorFilter", craftIconTint(resolvedDark, isFemale))
         }
     }
 
     /**
-     * Applies locked Light/Dark (and Female Sakura Pink) styling across the entire widget RemoteViews.
+     * Applies theme styling across the entire widget RemoteViews.
+     * Explicitly restores default Male XML drawables/colors when [isDarkOverride] is `null`
+     * so recycled AppWidgetHostView layouts never retain stale Female Sakura Pink backgrounds or tints.
      * Semantic status colors (emerald calm streak, amber pause/blocked/tag, red stop) are strictly preserved.
      */
     fun applyWidgetTheme(
+        context: Context,
         views: RemoteViews,
         size: WidgetSize,
         isDarkOverride: Boolean?,
@@ -220,68 +264,163 @@ object WidgetThemeHelper {
         barDayIds: IntArray,
         isFemale: Boolean = false
     ) {
-        if (isDarkOverride == null) return
+        val resolvedDark = isDarkOverride ?: if (isFemale) isSystemNight(context) else null
+        if (resolvedDark == null) {
+            val gaugeTicksRes = if (size == WidgetSize.W2X2) {
+                R.drawable.ic_widget_gauge_dial_ticks
+            } else {
+                R.drawable.ic_widget_gauge_ticks
+            }
+
+            // Explicitly restore dynamic Male XML card/overlay backgrounds & icons
+            views.setInt(R.id.widget_root, "setBackgroundResource", cardBgRes(size, null, isFemale = false))
+            views.setInt(R.id.widget_blocked_overlay, "setBackgroundResource", R.drawable.widget_bg_blocked)
+            applyIconTintRes(context, views, R.id.widget_blocked_icon, R.color.widget_icon_blocked)
+            applyTextColorRes(context, views, R.id.widget_blocked_title, R.color.widget_blocked_title)
+            applyTextColorRes(context, views, R.id.widget_blocked_reason, R.color.widget_blocked_reason)
+
+            // Common timer gauge accents
+            views.setImageViewResource(R.id.widget_gauge_ticks, gaugeTicksRes)
+            views.setImageViewResource(R.id.widget_beacon_dot, R.drawable.ic_widget_beacon_dot)
+            applyTextColorRes(context, views, R.id.widget_gauge_tag, R.color.widget_gauge_tag)
+            applyTextColorRes(context, views, R.id.widget_timer_chronometer, R.color.widget_gauge_time)
+            applyTextColorRes(context, views, R.id.widget_timer_paused_text, R.color.widget_gauge_time)
+
+            when (size) {
+                WidgetSize.W2X1 -> {
+                    applyTextColorRes(context, views, R.id.widget_label_today, R.color.widget_text_secondary)
+                    applyTextColorRes(context, views, R.id.widget_today_count, R.color.widget_text_primary)
+                    applyTextColorRes(context, views, R.id.widget_today_unit, R.color.widget_text_muted)
+                    applyTextColorRes(context, views, R.id.widget_streak_text, R.color.widget_text_streak)
+                    views.setInt(R.id.widget_timer_panel, "setBackgroundResource", R.drawable.widget_bg_gauge)
+                }
+                WidgetSize.W4X1 -> {
+                    views.setImageViewResource(R.id.widget_hud_bg, R.drawable.ic_widget_4x1_hud_bg)
+                    views.setInt(R.id.widget_pill_today, "setBackgroundResource", R.drawable.widget_pill_4x1)
+                    views.setInt(R.id.widget_pill_week, "setBackgroundResource", R.drawable.widget_pill_4x1)
+                    views.setInt(R.id.widget_pill_streak, "setBackgroundResource", R.drawable.widget_pill_4x1)
+                    applyTextColorRes(context, views, R.id.widget_label_today, R.color.widget_text_muted)
+                    applyTextColorRes(context, views, R.id.widget_label_week, R.color.widget_text_muted)
+                    applyTextColorRes(context, views, R.id.widget_label_streak, R.color.widget_text_muted)
+                    applyTextColorRes(context, views, R.id.widget_today_count, R.color.widget_text_today)
+                    applyTextColorRes(context, views, R.id.widget_week_count, R.color.widget_text_primary)
+                    applyTextColorRes(context, views, R.id.widget_streak_text, R.color.widget_text_streak)
+                    views.setInt(R.id.widget_timer_panel, "setBackgroundResource", R.drawable.widget_bg_gauge)
+                    applyTextColorRes(context, views, R.id.widget_gauge_sub, R.color.widget_text_secondary)
+                    applyTextColorRes(context, views, R.id.widget_timer_ms_text, R.color.widget_gauge_tag)
+                }
+                WidgetSize.W2X2 -> {
+                    applyTextColorRes(context, views, R.id.widget_app_title, R.color.widget_text_secondary)
+                    views.setInt(R.id.widget_week_badge, "setBackgroundResource", R.drawable.widget_pill_muted)
+                    applyTextColorRes(context, views, R.id.widget_week_badge, R.color.widget_text_primary)
+                    applyTextColorRes(context, views, R.id.widget_today_count, R.color.widget_text_primary)
+                    applyTextColorRes(context, views, R.id.widget_footer_text, R.color.widget_text_streak)
+                }
+                WidgetSize.W4X2 -> {
+                    views.setImageViewResource(R.id.widget_top_plane_icon, R.drawable.ic_widget_plane)
+                    applyIconTintRes(context, views, R.id.widget_top_plane_icon, R.color.widget_icon_plane)
+                    applyTextColorRes(context, views, R.id.widget_app_title, R.color.widget_text_primary)
+                    applyTextColorRes(context, views, R.id.widget_last_elapsed, R.color.widget_text_muted)
+                    views.setInt(R.id.widget_pill_today, "setBackgroundResource", R.drawable.widget_pill_muted)
+                    views.setInt(R.id.widget_pill_week, "setBackgroundResource", R.drawable.widget_pill_muted)
+                    views.setInt(R.id.widget_pill_streak, "setBackgroundResource", R.drawable.widget_pill_muted)
+                    applyTextColorRes(context, views, R.id.widget_label_today, R.color.widget_text_secondary)
+                    applyTextColorRes(context, views, R.id.widget_label_week, R.color.widget_text_secondary)
+                    applyTextColorRes(context, views, R.id.widget_label_streak, R.color.widget_text_secondary)
+                    applyTextColorRes(context, views, R.id.widget_today_count, R.color.widget_text_today)
+                    applyTextColorRes(context, views, R.id.widget_week_count, R.color.widget_text_primary)
+                    applyTextColorRes(context, views, R.id.widget_streak_text, R.color.widget_text_streak)
+                    views.setInt(R.id.widget_normal_content, "setBackgroundResource", R.drawable.widget_pill_muted)
+                    applyTextColorRes(context, views, R.id.widget_label_last_7_days, R.color.widget_text_muted)
+                    views.setInt(R.id.widget_timer_panel, "setBackgroundResource", R.drawable.widget_bg_gauge)
+                    applyTextColorRes(context, views, R.id.widget_gauge_sub, R.color.widget_text_muted)
+
+                    for (i in 0 until 7) {
+                        val isToday = i == 6
+                        applyTextColorRes(
+                            context,
+                            views,
+                            barValIds[i],
+                            if (isToday) R.color.widget_text_today_val else R.color.widget_text_secondary
+                        )
+                        applyTextColorRes(
+                            context,
+                            views,
+                            barDayIds[i],
+                            if (isToday) R.color.widget_text_today_soft else R.color.widget_text_muted
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            views.setColorStateList(barViewIds[i], "setProgressBackgroundTintList", null)
+                            views.setColorStateList(barViewIds[i], "setProgressTintList", null)
+                        }
+                    }
+                }
+            }
+
+            applyButtonIconTint(context, views, timerRunning, isPaused, null, isFemale = false)
+            return
+        }
 
         val textPrimary = when {
-            isFemale && isDarkOverride -> 0xFFFFFFFF.toInt()
+            isFemale && resolvedDark -> 0xFFFFFFFF.toInt()
             isFemale -> 0xFF240D19.toInt()
-            isDarkOverride -> 0xFFFFFFFF.toInt()
+            resolvedDark -> 0xFFFFFFFF.toInt()
             else -> 0xFF0B0D12.toInt()
         }
         val textSecondary = when {
-            isFemale && isDarkOverride -> 0xFFE8D0DF.toInt()
+            isFemale && resolvedDark -> 0xFFE8D0DF.toInt()
             isFemale -> 0xFF5D3A4C.toInt()
-            isDarkOverride -> 0xFFD8DEE9.toInt()
+            resolvedDark -> 0xFFD8DEE9.toInt()
             else -> 0xFF3B4252.toInt()
         }
         val textMuted = when {
-            isFemale && isDarkOverride -> 0xFFB896AD.toInt()
+            isFemale && resolvedDark -> 0xFFB896AD.toInt()
             isFemale -> 0xFF845E72.toInt()
-            isDarkOverride -> 0xFF9AA3B5.toInt()
+            resolvedDark -> 0xFF9AA3B5.toInt()
             else -> 0xFF5F687A.toInt()
         }
         val textToday = when {
-            isFemale && isDarkOverride -> 0xFFF472B6.toInt()
+            isFemale && resolvedDark -> 0xFFF472B6.toInt()
             isFemale -> 0xFFDB2777.toInt()
-            isDarkOverride -> 0xFF60A5FA.toInt()
+            resolvedDark -> 0xFF60A5FA.toInt()
             else -> 0xFF1D4ED8.toInt()
         }
         val textTodaySoft = when {
-            isFemale && isDarkOverride -> 0xFFF9A8D4.toInt()
+            isFemale && resolvedDark -> 0xFFF9A8D4.toInt()
             isFemale -> 0xFFBE185D.toInt()
-            isDarkOverride -> 0xFF93C5FD.toInt()
+            resolvedDark -> 0xFF93C5FD.toInt()
             else -> 0xFF1E40AF.toInt()
         }
         val textTodayVal = when {
-            isFemale && isDarkOverride -> 0xFFFCE7F3.toInt()
+            isFemale && resolvedDark -> 0xFFFCE7F3.toInt()
             isFemale -> 0xFF831843.toInt()
-            isDarkOverride -> 0xFFDBEAFE.toInt()
+            resolvedDark -> 0xFFDBEAFE.toInt()
             else -> 0xFF1E3A8A.toInt()
         }
         // STRICTLY preserved semantic status colors (Green / Amber / Red)
-        val textStreak = if (isDarkOverride) 0xFF34D399.toInt() else 0xFF047857.toInt()
-        val gaugeTag = if (isDarkOverride) 0xFFFBBF24.toInt() else 0xFFB45309.toInt()
-        val gaugeTime = if (isDarkOverride) 0xFFFFFFFF.toInt() else 0xFF0B0D12.toInt()
-        val blockedTitle = if (isDarkOverride) 0xFFFEF3C7.toInt() else 0xFF78350F.toInt()
-        val blockedReason = if (isDarkOverride) 0xFFFCD34D.toInt() else 0xFF92400E.toInt()
-        val blockedIconTint = if (isDarkOverride) 0xFFFBBF24.toInt() else 0xFFD97706.toInt()
+        val textStreak = if (resolvedDark) 0xFF34D399.toInt() else 0xFF047857.toInt()
+        val gaugeTag = if (resolvedDark) 0xFFFBBF24.toInt() else 0xFFB45309.toInt()
+        val gaugeTime = if (resolvedDark) 0xFFFFFFFF.toInt() else 0xFF0B0D12.toInt()
+        val blockedTitle = if (resolvedDark) 0xFFFEF3C7.toInt() else 0xFF78350F.toInt()
+        val blockedReason = if (resolvedDark) 0xFFFCD34D.toInt() else 0xFF92400E.toInt()
+        val blockedIconTint = if (resolvedDark) 0xFFFBBF24.toInt() else 0xFFD97706.toInt()
         val barTrack = when {
-            isFemale && isDarkOverride -> 0xFF2B1325.toInt()
+            isFemale && resolvedDark -> 0xFF2B1325.toInt()
             isFemale -> 0xFFF6DFEA.toInt()
-            isDarkOverride -> 0xFF1E222D.toInt()
+            resolvedDark -> 0xFF1E222D.toInt()
             else -> 0xFFE3E8F0.toInt()
         }
 
         val gaugeTicksRes = if (size == WidgetSize.W2X2) {
-            if (isDarkOverride) R.drawable.ic_widget_gauge_dial_ticks_dark else R.drawable.ic_widget_gauge_dial_ticks_light
+            if (resolvedDark) R.drawable.ic_widget_gauge_dial_ticks_dark else R.drawable.ic_widget_gauge_dial_ticks_light
         } else {
-            if (isDarkOverride) R.drawable.ic_widget_gauge_ticks_dark else R.drawable.ic_widget_gauge_ticks_light
+            if (resolvedDark) R.drawable.ic_widget_gauge_ticks_dark else R.drawable.ic_widget_gauge_ticks_light
         }
-        val beaconRes = if (isDarkOverride) R.drawable.ic_widget_beacon_dot_dark else R.drawable.ic_widget_beacon_dot_light
+        val beaconRes = if (resolvedDark) R.drawable.ic_widget_beacon_dot_dark else R.drawable.ic_widget_beacon_dot_light
 
         // Root card & blocked overlay
-        views.setInt(R.id.widget_root, "setBackgroundResource", cardBgRes(size, isDarkOverride, isFemale))
-        views.setInt(R.id.widget_blocked_overlay, "setBackgroundResource", blockedOverlayBgRes(isDarkOverride))
+        views.setInt(R.id.widget_root, "setBackgroundResource", cardBgRes(size, resolvedDark, isFemale))
+        views.setInt(R.id.widget_blocked_overlay, "setBackgroundResource", blockedOverlayBgRes(resolvedDark))
         views.setInt(R.id.widget_blocked_icon, "setColorFilter", blockedIconTint)
         views.setTextColor(R.id.widget_blocked_title, blockedTitle)
         views.setTextColor(R.id.widget_blocked_reason, blockedReason)
@@ -299,16 +438,16 @@ object WidgetThemeHelper {
                 views.setTextColor(R.id.widget_today_count, textPrimary)
                 views.setTextColor(R.id.widget_today_unit, textMuted)
                 views.setTextColor(R.id.widget_streak_text, textStreak)
-                views.setInt(R.id.widget_timer_panel, "setBackgroundResource", gaugeBgRes(isDarkOverride))
+                views.setInt(R.id.widget_timer_panel, "setBackgroundResource", gaugeBgRes(resolvedDark))
             }
             WidgetSize.W4X1 -> {
                 val hudRes = when {
-                    isFemale && isDarkOverride -> R.drawable.ic_widget_4x1_hud_bg_pink_dark
+                    isFemale && resolvedDark -> R.drawable.ic_widget_4x1_hud_bg_pink_dark
                     isFemale -> R.drawable.ic_widget_4x1_hud_bg_pink_light
-                    isDarkOverride -> R.drawable.ic_widget_4x1_hud_bg_dark
+                    resolvedDark -> R.drawable.ic_widget_4x1_hud_bg_dark
                     else -> R.drawable.ic_widget_4x1_hud_bg_light
                 }
-                val pillBg = pill4x1BgRes(isDarkOverride, isFemale)
+                val pillBg = pill4x1BgRes(resolvedDark, isFemale)
                 views.setImageViewResource(R.id.widget_hud_bg, hudRes)
                 views.setInt(R.id.widget_pill_today, "setBackgroundResource", pillBg)
                 views.setInt(R.id.widget_pill_week, "setBackgroundResource", pillBg)
@@ -319,24 +458,24 @@ object WidgetThemeHelper {
                 views.setTextColor(R.id.widget_today_count, textToday)
                 views.setTextColor(R.id.widget_week_count, textPrimary)
                 views.setTextColor(R.id.widget_streak_text, textStreak)
-                views.setInt(R.id.widget_timer_panel, "setBackgroundResource", gaugeBgRes(isDarkOverride))
+                views.setInt(R.id.widget_timer_panel, "setBackgroundResource", gaugeBgRes(resolvedDark))
                 views.setTextColor(R.id.widget_gauge_sub, textSecondary)
                 views.setTextColor(R.id.widget_timer_ms_text, gaugeTag)
             }
             WidgetSize.W2X2 -> {
                 views.setTextColor(R.id.widget_app_title, textSecondary)
-                views.setInt(R.id.widget_week_badge, "setBackgroundResource", pillMutedBgRes(isDarkOverride, isFemale))
+                views.setInt(R.id.widget_week_badge, "setBackgroundResource", pillMutedBgRes(resolvedDark, isFemale))
                 views.setTextColor(R.id.widget_week_badge, textPrimary)
                 views.setTextColor(R.id.widget_today_count, textPrimary)
                 views.setTextColor(R.id.widget_footer_text, textStreak)
             }
             WidgetSize.W4X2 -> {
-                val pillBg = pillMutedBgRes(isDarkOverride, isFemale)
+                val pillBg = pillMutedBgRes(resolvedDark, isFemale)
                 views.setImageViewResource(
                     R.id.widget_top_plane_icon,
                     if (isFemale) R.drawable.ic_widget_excavator else R.drawable.ic_widget_plane
                 )
-                views.setInt(R.id.widget_top_plane_icon, "setColorFilter", craftIconTint(isDarkOverride, isFemale))
+                views.setInt(R.id.widget_top_plane_icon, "setColorFilter", craftIconTint(resolvedDark, isFemale))
                 views.setTextColor(R.id.widget_app_title, textPrimary)
                 views.setTextColor(R.id.widget_last_elapsed, textMuted)
                 views.setInt(R.id.widget_pill_today, "setBackgroundResource", pillBg)
@@ -350,7 +489,7 @@ object WidgetThemeHelper {
                 views.setTextColor(R.id.widget_streak_text, textStreak)
                 views.setInt(R.id.widget_normal_content, "setBackgroundResource", pillBg)
                 views.setTextColor(R.id.widget_label_last_7_days, textMuted)
-                views.setInt(R.id.widget_timer_panel, "setBackgroundResource", gaugeBgRes(isDarkOverride))
+                views.setInt(R.id.widget_timer_panel, "setBackgroundResource", gaugeBgRes(resolvedDark))
                 views.setTextColor(R.id.widget_gauge_sub, textMuted)
 
                 val trackTint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -359,12 +498,12 @@ object WidgetThemeHelper {
                     null
                 }
                 val pinkTodayBarTint = if (isFemale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    ColorStateList.valueOf(if (isDarkOverride) 0xFFF472B6.toInt() else 0xFFDB2777.toInt())
+                    ColorStateList.valueOf(if (resolvedDark) 0xFFF472B6.toInt() else 0xFFDB2777.toInt())
                 } else {
                     null
                 }
                 val pinkPastBarTint = if (isFemale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    ColorStateList.valueOf(if (isDarkOverride) 0xFF9D2464.toInt() else 0xFFF472B6.toInt())
+                    ColorStateList.valueOf(if (resolvedDark) 0xFF9D2464.toInt() else 0xFFF472B6.toInt())
                 } else {
                     null
                 }
@@ -388,6 +527,6 @@ object WidgetThemeHelper {
             }
         }
 
-        applyButtonIconTint(views, timerRunning, isPaused, isDarkOverride, isFemale)
+        applyButtonIconTint(context, views, timerRunning, isPaused, resolvedDark, isFemale)
     }
 }

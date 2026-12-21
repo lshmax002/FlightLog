@@ -52,7 +52,8 @@ data class ShellComputedData(
     val entriesState: UiState<List<FlightEntry>> = UiState.Loading,
     val intervalMap: Map<String, Long?> = emptyMap(),
     val dashboardSummary: DashboardSummary = DashboardSummary(),
-    val recentEntries: List<FlightEntry> = emptyList()
+    val recentEntries: List<FlightEntry> = emptyList(),
+    val hiddenRecentCount: Int = 0
 )
 
 @Immutable
@@ -92,6 +93,8 @@ sealed interface FlightUiEvent {
     data object EntryRestored : FlightUiEvent
     data object EntryUndone : FlightUiEvent
     data class FavoriteToggled(val isFavorite: Boolean) : FlightUiEvent
+    data class RecentVisibilityUpdated(val hidden: Boolean) : FlightUiEvent
+    data class RecentAllRestored(val count: Int) : FlightUiEvent
     data class BatchUpdated(val count: Int) : FlightUiEvent
     data class BatchDeleted(val count: Int) : FlightUiEvent
     data object AllCleared : FlightUiEvent
@@ -154,6 +157,7 @@ class FlightLogViewModel(
     val isMutating: StateFlow<Boolean> = _isMutating.asStateFlow()
     private val swipeDeleteMutex = Mutex()
     private val favoriteMutex = Mutex()
+    private val recentVisibilityMutex = Mutex()
 
     private val _historyRange = MutableStateFlow(HistoryRangeFilter.ALL)
     val historyRange: StateFlow<HistoryRangeFilter> = _historyRange.asStateFlow()
@@ -204,7 +208,8 @@ class FlightLogViewModel(
                     entriesState = state,
                     intervalMap = FlightStatsCalculator.buildIntervalMap(entries),
                     dashboardSummary = FlightStatsCalculator.computeDashboard(entries, now),
-                    recentEntries = FlightStatsCalculator.recentEntries(entries, 3)
+                    recentEntries = FlightStatsCalculator.recentEntries(entries, 3),
+                    hiddenRecentCount = entries.count { it.hiddenFromRecent }
                 )
             }
             else -> ShellComputedData(entriesState = state)
@@ -443,6 +448,36 @@ class FlightLogViewModel(
             result.fold(
                 onSuccess = { isFav ->
                     if (notify) _events.tryEmit(FlightUiEvent.FavoriteToggled(isFav))
+                },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
+    fun setHiddenFromRecent(entryId: String, hidden: Boolean) {
+        viewModelScope.launch {
+            val result = recentVisibilityMutex.withLock {
+                repository.setHiddenFromRecent(entryId, hidden)
+            }
+            result.fold(
+                onSuccess = { updatedHidden ->
+                    _events.tryEmit(FlightUiEvent.RecentVisibilityUpdated(updatedHidden))
+                },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
+    fun unhideAllFromRecent() {
+        viewModelScope.launch {
+            val result = recentVisibilityMutex.withLock {
+                repository.unhideAllFromRecent()
+            }
+            result.fold(
+                onSuccess = { count ->
+                    if (count > 0) {
+                        _events.tryEmit(FlightUiEvent.RecentAllRestored(count))
+                    }
                 },
                 onFailure = { _events.tryEmit(FlightUiEvent.Error) }
             )

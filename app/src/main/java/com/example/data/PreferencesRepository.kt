@@ -293,6 +293,7 @@ class PreferencesRepository(context: Context) {
                 writeEncryptedProfile(prefs, updated)
             }
         }
+        FlightWidgetUpdater.onGenderChanged(appContext, gender)
     }
 
     suspend fun setReferenceGroup(group: DurationReferenceGroup) {
@@ -301,6 +302,7 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setGender(gender: UserGender) {
         updateProfile { it.copy(gender = gender) }
+        FlightWidgetUpdater.onGenderChanged(appContext, gender)
     }
 
     suspend fun setKeepStartFixed(keepStart: Boolean) {

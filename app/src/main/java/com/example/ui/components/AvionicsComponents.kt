@@ -533,6 +533,14 @@ fun EntryListItemCard(
                             tint = MaterialTheme.colorScheme.tertiary
                         )
                     }
+                    if (entry.hiddenFromRecent) {
+                        Icon(
+                            imageVector = AppIcons.VisibilityOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = LocalFlightLogColors.current.mutedText
+                        )
+                    }
                     if (showDatePrefix) {
                         val monthDayText = remember(entry.occurredAtMillis) {
                             DateTimeUtils.formatMonthDay(entry.occurredAtMillis)

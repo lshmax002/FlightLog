@@ -163,7 +163,7 @@ object FlightWidgetUpdater {
     private var msTickJob: Job? = null
 
     private const val SNAPSHOT_PREFS_NAME = "flight_widget_snapshot"
-    private const val LAYOUT_VERSION = 6
+    private const val LAYOUT_VERSION = 7
     private const val MS_TICK_INTERVAL_MS = 67L
     private const val DEBOUNCE_MS = 160L
     private const val BLOCKED_OVERLAY_DELAY_MS = 2_600L
@@ -809,6 +809,26 @@ object FlightWidgetUpdater {
         }
     }
 
+    /** Immediately updates cached gender flag and forces full widget re-inflate across all sizes. */
+    fun onGenderChanged(context: Context, gender: UserGender) {
+        val appContext = context.applicationContext
+        val isFemale = gender == UserGender.FEMALE
+        synchronized(snapshotLock) {
+            snapshotEpoch += 1L
+            memSnapshot = null
+            getSnapshotPrefs(appContext).edit()
+                .putBoolean(KEY_VALID, false)
+                .putBoolean(KEY_IS_FEMALE, isFemale)
+                .apply()
+        }
+        synchronized(refreshLock) {
+            pendingRefreshJob?.cancel()
+            pendingRefreshJob = scope.launch {
+                runCatching { writeMutex.withLock { refreshAllNowLocked(appContext, forceFull = true) } }
+            }
+        }
+    }
+
     /** Suspends until all placed widgets across all 4 sizes are updated. */
     suspend fun refreshAllNow(context: Context) {
         val appContext = context.applicationContext
@@ -831,10 +851,15 @@ object FlightWidgetUpdater {
             return
         }
 
-        val prevLayoutVer = synchronized(snapshotLock) { loadSnapshotLocked(appContext)?.layoutVersion ?: 0 }
-        val needsFullInflate = forceFull || prevLayoutVer != LAYOUT_VERSION
+        val prevSnap = synchronized(snapshotLock) { loadSnapshotLocked(appContext) }
+        val prevLayoutVer = prevSnap?.layoutVersion ?: 0
         val now = System.currentTimeMillis()
         val snapshot = computeSnapshotFromDb(appContext, now)
+        val needsFullInflate = forceFull ||
+            prevLayoutVer != LAYOUT_VERSION ||
+            prevSnap == null ||
+            prevSnap.isFemale != snapshot.isFemale ||
+            prevSnap.darkOverride != snapshot.darkOverride
         synchronized(snapshotLock) {
             snapshotEpoch += 1L
             saveSnapshotLocked(appContext, snapshot)
@@ -879,6 +904,7 @@ object FlightWidgetUpdater {
                     val effectiveDark = WidgetThemeHelper.effectiveDark(appContext, snapshot.darkOverride, snapshot.isFemale)
                     applyRestingButtonVisuals(appContext, partial, size, timerRunning, isPaused, effectiveDark, snapshot.isFemale)
                     WidgetThemeHelper.applyWidgetTheme(
+                        context = appContext,
                         views = partial,
                         size = size,
                         isDarkOverride = effectiveDark,
@@ -1042,9 +1068,10 @@ object FlightWidgetUpdater {
 
                 if (optimistic != null) {
                     // Fast path: 1 tiny zero-bitmap partial update (counts + active button + 120Hz AVD trigger)
+                    val effectiveDark = WidgetThemeHelper.effectiveDark(appContext, optimistic.darkOverride, optimistic.isFemale)
                     val launchViews = RemoteViews(appContext.packageName, size.layoutRes).apply {
                         bindDataViews(appContext, this, size, optimistic, now)
-                        applyLaunchVisuals(this, size, optimistic.darkOverride, optimistic.isFemale)
+                        applyLaunchVisuals(this, size, effectiveDark, optimistic.isFemale)
                     }
                     runCatching { manager.partiallyUpdateAppWidget(appWidgetId, launchViews) }
                     settleJob = scheduleSettle(appContext, manager, size, appWidgetId)
@@ -1086,7 +1113,15 @@ object FlightWidgetUpdater {
                         val addResult = getEntryRepo(appContext).quickAdd(refreshWidgets = false)
                         if (addResult.isFailure) {
                             if (!isFreshLayout) {
-                                pushButtonState(appContext, manager, size, appWidgetId, active = false)
+                                pushButtonState(
+                                    appContext,
+                                    manager,
+                                    size,
+                                    appWidgetId,
+                                    active = false,
+                                    isDarkOverride = darkOverride,
+                                    isFemale = isFemaleCached
+                                )
                             }
                             return@withLock
                         }
@@ -1635,6 +1670,7 @@ object FlightWidgetUpdater {
             bindDataViews(appContext, this, size, previewSnapshot, now, timerRunning, timerStartElapsed, isPaused)
             applyRestingButtonVisuals(appContext, this, size, timerRunning, isPaused, darkOverride, isFemale)
             WidgetThemeHelper.applyWidgetTheme(
+                context = appContext,
                 views = this,
                 size = size,
                 isDarkOverride = darkOverride,
@@ -1791,7 +1827,7 @@ object FlightWidgetUpdater {
                 WidgetThemeHelper.launchTextColor(context, size == WidgetSize.W2X2, isDarkOverride, isFemale)
             )
         }
-        WidgetThemeHelper.applyButtonIconTint(views, timerRunning, isPaused, isDarkOverride, isFemale)
+        WidgetThemeHelper.applyButtonIconTint(context, views, timerRunning, isPaused, isDarkOverride, isFemale)
     }
 
     private fun applyLaunchVisuals(
@@ -1838,6 +1874,16 @@ object FlightWidgetUpdater {
                 }
             )
             setViewVisibility(R.id.widget_btn_icon, if (active) View.INVISIBLE else View.VISIBLE)
+            if (!active) {
+                WidgetThemeHelper.applyButtonIconTint(
+                    context = context,
+                    views = this,
+                    timerRunning = false,
+                    isPaused = false,
+                    isDarkOverride = isDarkOverride,
+                    isFemale = isFemale
+                )
+            }
         }
         runCatching { manager.partiallyUpdateAppWidget(appWidgetId, partial) }
     }
@@ -2042,6 +2088,7 @@ object FlightWidgetUpdater {
         val effectiveDark = WidgetThemeHelper.effectiveDark(context, snapshot.darkOverride, snapshot.isFemale)
         applyRestingButtonVisuals(context, views, size, timerRunning, isPaused, effectiveDark, snapshot.isFemale)
         WidgetThemeHelper.applyWidgetTheme(
+            context = context,
             views = views,
             size = size,
             isDarkOverride = effectiveDark,

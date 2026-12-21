@@ -79,6 +79,22 @@
     <string name="counter_undone_toast">已撤销该条记录</string>
     <string name="counter_first_record">首次记录</string>
     <string name="counter_interval_prefix">间隔 %1$s</string>
+    <string name="recent_hide_dialog_title">从最近记录中隐藏？</string>
+    <string name="recent_hide_dialog_message">「%1$s」将不再显示在首页「最近记录」中，但仍会完整保留在「历史记录」与趋势统计里，随时可以恢复。</string>
+    <string name="recent_hide_confirm">从最近记录隐藏</string>
+    <string name="recent_hidden_toast">已从最近记录中隐藏，历史记录仍完整保留</string>
+    <string name="recent_unhidden_toast">已恢复在最近记录中显示</string>
+    <string name="recent_all_restored_toast">已恢复全部 %1$d 条隐藏记录</string>
+    <string name="recent_hidden_restore_action">已隐藏 %1$d 条 · 恢复显示</string>
+    <string name="recent_all_hidden_title">最近记录已隐藏</string>
+    <string name="recent_all_hidden_subtitle">共有 %1$d 条记录在首页隐藏，历史记录与统计数据仍完整保留。</string>
+    <string name="recent_restore_all_button">恢复最近显示</string>
+    <string name="recent_view_history_button">查看历史记录</string>
+    <string name="detail_recent_visibility_title">首页最近记录</string>
+    <string name="detail_recent_visible_desc">当前会在首页「最近记录」中展示（若在最新 3 条内）</string>
+    <string name="detail_recent_hidden_desc">已从首页「最近记录」隐藏，仅在历史与统计中保留</string>
+    <string name="detail_recent_hide_action">设为隐藏</string>
+    <string name="detail_recent_show_action">恢复显示</string>
 
     <!-- History -->
     <string name="history_title">历史记录</string>
