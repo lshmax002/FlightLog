@@ -27,8 +27,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,12 +61,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,9 +80,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -88,6 +97,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.example.R
 import com.example.domain.DateTimeUtils
 import com.example.model.FlightEntry
@@ -149,6 +160,8 @@ fun AnimatedCounterDigit(
     }
 }
 
+private const val HOLD_TO_DISSOLVE_DELAY_MS = 220L
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AvionicsCard(
@@ -159,7 +172,10 @@ fun AvionicsCard(
     glassTier: LiquidGlassTier = LiquidGlassTier.CARD,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
-    onPressChange: ((Boolean) -> Unit)? = null,
+    holdToDissolve: Boolean = false,
+    onHoldStart: (() -> Unit)? = null,
+    onHoldCancel: (() -> Unit)? = null,
+    shouldIgnoreHoldTouch: () -> Boolean = { false },
     content: @Composable ColumnScope.() -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -172,15 +188,106 @@ fun AvionicsCard(
     )
 
     when {
+        holdToDissolve && onHoldStart != null && onHoldCancel != null -> {
+            val scope = rememberCoroutineScope()
+            val latestOnClick by rememberUpdatedState(onClick)
+            val latestOnHoldStart by rememberUpdatedState(onHoldStart)
+            val latestOnHoldCancel by rememberUpdatedState(onHoldCancel)
+            val latestShouldIgnore by rememberUpdatedState(shouldIgnoreHoldTouch)
+            var fingerResting by remember { mutableStateOf(false) }
+            val cushionBias by animateFloatAsState(
+                targetValue = if (fingerResting) 1f else 0f,
+                animationSpec = tween(durationMillis = if (fingerResting) 140 else 160),
+                label = "hold_dissolve_cushion"
+            )
+
+            Surface(
+                modifier = modifier
+                    .graphicsLayer {
+                        val s = 1f - 0.005f * cushionBias
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .then(glassModifier)
+                    .clip(shape)
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        if (latestOnClick != null) {
+                            onClick {
+                                latestOnClick?.invoke()
+                                true
+                            }
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (latestShouldIgnore()) {
+                                waitForUpOrCancellation()
+                                return@awaitEachGesture
+                            }
+                            fingerResting = true
+                            val slop = viewConfiguration.touchSlop
+                            val boundsPadPx = 28.dp.toPx()
+                            var holdEngaged = false
+                            var aborted = false
+                            val holdTimerJob = scope.launch {
+                                delay(HOLD_TO_DISSOLVE_DELAY_MS)
+                                holdEngaged = true
+                                fingerResting = false
+                                latestOnHoldStart()
+                            }
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed || change.changedToUpIgnoreConsumed()) {
+                                        if (!holdEngaged &&
+                                            !aborted &&
+                                            !change.isConsumed &&
+                                            (change.position - down.position).getDistance() <= slop
+                                        ) {
+                                            change.consume()
+                                            latestOnClick?.invoke()
+                                        }
+                                        break
+                                    }
+                                    if (!holdEngaged) {
+                                        if (change.isConsumed || (change.position - down.position).getDistance() > slop) {
+                                            aborted = true
+                                            break
+                                        }
+                                    } else {
+                                        val outOfCard = change.position.x < -boundsPadPx ||
+                                            change.position.x > size.width + boundsPadPx ||
+                                            change.position.y < -boundsPadPx ||
+                                            change.position.y > size.height + boundsPadPx
+                                        if (outOfCard) {
+                                            aborted = true
+                                            break
+                                        }
+                                        change.consume()
+                                    }
+                                }
+                            } finally {
+                                holdTimerJob.cancel()
+                                fingerResting = false
+                                if (holdEngaged) {
+                                    latestOnHoldCancel()
+                                }
+                            }
+                        }
+                    },
+                shape = shape,
+                color = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 0.dp
+            ) {
+                Column(content = content)
+            }
+        }
         onLongClick != null -> {
             val interactionSource = remember { MutableInteractionSource() }
-            if (onPressChange != null) {
-                val isPressed by interactionSource.collectIsPressedAsState()
-                val currentOnPressChange by rememberUpdatedState(onPressChange)
-                LaunchedEffect(isPressed) {
-                    currentOnPressChange(isPressed)
-                }
-            }
             Surface(
                 modifier = modifier
                     .pressScale(interactionSource, pressedScale = 0.98f)
@@ -346,7 +453,8 @@ fun EntryListItemCard(
     modifier: Modifier = Modifier,
     showDatePrefix: Boolean = false,
     onLongClick: (() -> Unit)? = null,
-    onPressChange: ((Boolean) -> Unit)? = null,
+    onHoldDissolveStart: (() -> Unit)? = null,
+    onHoldDissolveCancel: (() -> Unit)? = null,
     selectionMode: Boolean = false,
     selected: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null
@@ -385,6 +493,7 @@ fun EntryListItemCard(
         label = "entry_card_sel_scale"
     )
     val showTrailingFavButton = !selectionMode && onToggleFavorite != null
+    var touchOnFavStar by remember { mutableStateOf(false) }
 
     AvionicsCard(
         modifier = modifier
@@ -399,7 +508,10 @@ fun EntryListItemCard(
         borderColor = if ((selectionMode && selected) || entry.isFavorite) borderColor else Color.Unspecified,
         onClick = onClick,
         onLongClick = onLongClick,
-        onPressChange = onPressChange,
+        holdToDissolve = onHoldDissolveStart != null && onHoldDissolveCancel != null,
+        onHoldStart = onHoldDissolveStart,
+        onHoldCancel = onHoldDissolveCancel,
+        shouldIgnoreHoldTouch = { touchOnFavStar },
         cornerRadius = 18.dp
     ) {
         Row(
@@ -636,7 +748,22 @@ fun EntryListItemCard(
                     ),
                     onClick = onToggleFavorite,
                     iconSize = 20.dp,
-                    modifier = Modifier.testTag("entry_fav_${entry.id}")
+                    modifier = Modifier
+                        .testTag("entry_fav_${entry.id}")
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                touchOnFavStar = true
+                                try {
+                                    while (true) {
+                                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (ev.changes.none { it.pressed }) break
+                                    }
+                                } finally {
+                                    touchOnFavStar = false
+                                }
+                            }
+                        }
                 )
             } else if (!selectionMode) {
                 Spacer(modifier = Modifier.width(6.dp))

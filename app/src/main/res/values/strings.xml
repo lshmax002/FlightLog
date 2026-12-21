@@ -79,9 +79,6 @@
     <string name="counter_undone_toast">已撤销该条记录</string>
     <string name="counter_first_record">首次记录</string>
     <string name="counter_interval_prefix">间隔 %1$s</string>
-    <string name="recent_hide_dialog_title">从最近记录中隐藏？</string>
-    <string name="recent_hide_dialog_message">「%1$s」将不再显示在首页「最近记录」中，但仍会完整保留在「历史记录」与趋势统计里，随时可以恢复。</string>
-    <string name="recent_hide_confirm">从最近记录隐藏</string>
     <string name="recent_hidden_toast">已从最近记录中隐藏，历史记录仍完整保留</string>
     <string name="recent_unhidden_toast">已恢复在最近记录中显示</string>
     <string name="recent_all_restored_toast">已恢复全部 %1$d 条隐藏记录</string>

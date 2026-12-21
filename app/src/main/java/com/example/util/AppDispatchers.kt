@@ -86,6 +86,46 @@ object AppDispatchers {
     }
 
     /**
+     * Partitions [items] across up to [workerParallelism] CPU workers when `items.size >= parallelThreshold`,
+     * accumulating a lock-free partial result [A] per worker slice and combining all partials in slice order.
+     * Falls back to a single direct pass with zero coroutine fan-out overhead below [parallelThreshold].
+     */
+    suspend fun <T, A, R> parallelAggregateChunked(
+        items: List<T>,
+        parallelThreshold: Int = 64,
+        dispatcher: CoroutineDispatcher = cpu,
+        mapSlice: (items: List<T>, startInclusive: Int, endExclusive: Int) -> A,
+        combine: (List<A>) -> R
+    ): R {
+        val size = items.size
+        if (size < parallelThreshold) {
+            return withContext(dispatcher) {
+                combine(listOf(mapSlice(items, 0, size)))
+            }
+        }
+        val workers = minOf(workerParallelism, size / 8).coerceAtLeast(2)
+        val chunkSize = (size + workers - 1) / workers
+        return withContext(dispatcher) {
+            coroutineScope {
+                val jobs = ArrayList<Deferred<A>>(workers)
+                var start = 0
+                while (start < size) {
+                    val end = minOf(start + chunkSize, size)
+                    val s = start
+                    val e = end
+                    jobs.add(
+                        async(dispatcher) {
+                            mapSlice(items, s, e)
+                        }
+                    )
+                    start = end
+                }
+                combine(jobs.awaitAll())
+            }
+        }
+    }
+
+    /**
      * Runs independent CPU-bound [tasks] concurrently across the multi-core [dispatcher] pool
      * and suspends until all tasks finish.
      */

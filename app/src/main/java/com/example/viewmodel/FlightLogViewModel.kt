@@ -26,6 +26,8 @@ import com.example.util.AppDispatchers
 import com.example.widget.FlightWidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -202,15 +204,38 @@ class FlightLogViewModel(
     ) { state, _ ->
         when (state) {
             is UiState.Success -> {
-                val entries = state.data
+                val sorted = FlightStatsCalculator.ensureSortedDesc(state.data)
                 val now = System.currentTimeMillis()
-                ShellComputedData(
-                    entriesState = state,
-                    intervalMap = FlightStatsCalculator.buildIntervalMap(entries),
-                    dashboardSummary = FlightStatsCalculator.computeDashboard(entries, now),
-                    recentEntries = FlightStatsCalculator.recentEntries(entries, 3, now),
-                    hiddenRecentCount = FlightStatsCalculator.hiddenRecentCount(entries, now)
-                )
+                if (sorted.size < 24) {
+                    ShellComputedData(
+                        entriesState = state,
+                        intervalMap = FlightStatsCalculator.buildIntervalMap(sorted),
+                        dashboardSummary = FlightStatsCalculator.computeDashboard(sorted, now),
+                        recentEntries = FlightStatsCalculator.recentEntries(sorted, 3, now),
+                        hiddenRecentCount = FlightStatsCalculator.hiddenRecentCount(sorted, now)
+                    )
+                } else {
+                    coroutineScope {
+                        val intervalDeferred = async(AppDispatchers.cpu) {
+                            FlightStatsCalculator.buildIntervalMap(sorted)
+                        }
+                        val dashboardDeferred = async(AppDispatchers.cpu) {
+                            FlightStatsCalculator.computeDashboardParallel(sorted, now)
+                        }
+                        val recentDeferred = async(AppDispatchers.cpu) {
+                            FlightStatsCalculator.recentEntries(sorted, 3, now) to
+                                FlightStatsCalculator.hiddenRecentCount(sorted, now)
+                        }
+                        val (recent, hiddenCount) = recentDeferred.await()
+                        ShellComputedData(
+                            entriesState = state,
+                            intervalMap = intervalDeferred.await(),
+                            dashboardSummary = dashboardDeferred.await(),
+                            recentEntries = recent,
+                            hiddenRecentCount = hiddenCount
+                        )
+                    }
+                }
             }
             else -> ShellComputedData(entriesState = state)
         }
@@ -246,32 +271,61 @@ class FlightLogViewModel(
         minuteBucketFlow
     ) { state, params, _ ->
         when (state) {
-            is UiState.Success -> {
+            is UiState.Success -> coroutineScope {
                 val allEntries = state.data
                 val now = System.currentTimeMillis()
-                val favoriteCount = allEntries.count { it.isFavorite }
                 val weekStart = DateTimeUtils.startOfWeekMonday(now, 0)
                 val monthStart = DateTimeUtils.startOfMonth(now, 0)
-                val filteredEntries = allEntries.filter { entry ->
-                    val t = entry.occurredAtMillis
-                    val matchDay = params.selectedDayKey == null || DateTimeUtils.dayKey(t) == params.selectedDayKey
-                    val matchRange = when (params.rangeFilter) {
-                        HistoryRangeFilter.ALL -> true
-                        HistoryRangeFilter.WEEK -> t >= weekStart
-                        HistoryRangeFilter.MONTH -> t >= monthStart
-                    }
-                    val matchMood = params.moodFilter.isEmpty() || params.moodFilter.all { it in entry.moodTags }
-                    val matchFav = !params.favoritesOnly || entry.isFavorite
-                    matchDay && matchRange && matchMood && matchFav
-                }
-                val dayGroups = FlightStatsCalculator.groupEntriesByDay(filteredEntries)
-                val visibleIds = filteredEntries.mapTo(LinkedHashSet(filteredEntries.size)) { it.id }
                 val calendarMonthStart = DateTimeUtils.startOfMonth(now, params.calendarMonthOffset)
-                val calendarCells = if (params.calendarExpanded) {
-                    FlightStatsCalculator.buildMonthCalendarCounts(allEntries, calendarMonthStart, now)
+
+                val calendarDeferred = if (params.calendarExpanded) {
+                    async(AppDispatchers.cpu) {
+                        FlightStatsCalculator.buildMonthCalendarCounts(allEntries, calendarMonthStart, now)
+                    }
                 } else {
-                    emptyList()
+                    null
                 }
+
+                val (favoriteCount, filteredEntries) = AppDispatchers.parallelAggregateChunked(
+                    items = allEntries,
+                    parallelThreshold = 64,
+                    mapSlice = { list, start, end ->
+                        var favCount = 0
+                        val filtered = ArrayList<FlightEntry>()
+                        for (i in start until end) {
+                            val entry = list[i]
+                            if (entry.isFavorite) favCount++
+                            val t = entry.occurredAtMillis
+                            val matchDay = params.selectedDayKey == null || DateTimeUtils.dayKey(t) == params.selectedDayKey
+                            val matchRange = when (params.rangeFilter) {
+                                HistoryRangeFilter.ALL -> true
+                                HistoryRangeFilter.WEEK -> t >= weekStart
+                                HistoryRangeFilter.MONTH -> t >= monthStart
+                            }
+                            val matchMood = params.moodFilter.isEmpty() || params.moodFilter.all { it in entry.moodTags }
+                            val matchFav = !params.favoritesOnly || entry.isFavorite
+                            if (matchDay && matchRange && matchMood && matchFav) {
+                                filtered.add(entry)
+                            }
+                        }
+                        favCount to filtered
+                    },
+                    combine = { partials ->
+                        var totalFavs = 0
+                        val totalFilteredSize = partials.sumOf { it.second.size }
+                        val merged = ArrayList<FlightEntry>(totalFilteredSize)
+                        for (i in partials.indices) {
+                            val p = partials[i]
+                            totalFavs += p.first
+                            merged.addAll(p.second)
+                        }
+                        totalFavs to merged
+                    }
+                )
+
+                val dayGroups = FlightStatsCalculator.groupEntriesByDay(filteredEntries)
+                val visibleIds = filteredEntries.mapTo(LinkedHashSet(filteredEntries.size * 2)) { it.id }
+                val calendarCells = calendarDeferred?.await() ?: emptyList()
                 HistoryComputedData(
                     entriesState = state,
                     nowMillis = now,
@@ -302,7 +356,7 @@ class FlightLogViewModel(
         when (state) {
             is UiState.Success -> {
                 val now = System.currentTimeMillis()
-                val report = FlightStatsCalculator.computeTrendReport(
+                val report = FlightStatsCalculator.computeTrendReportParallel(
                     entriesDesc = state.data,
                     mode = mode,
                     periodOffset = offset,

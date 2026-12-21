@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -367,12 +368,14 @@ private fun hasActiveSkyMeteor(elapsedSec: Float): Boolean {
 fun AtmosphericSkyBackground(
     isDark: Boolean,
     modifier: Modifier = Modifier,
-    isFemale: Boolean = LocalFlightLogColors.current.isFemale
+    isFemale: Boolean = LocalFlightLogColors.current.isFemale,
+    paused: Boolean = false
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var elapsedSeconds by remember { mutableFloatStateOf(0f) }
     var starFieldSeed by remember { mutableLongStateOf(Random.nextLong()) }
     var previousIsDark by remember { mutableStateOf(isDark) }
+    val latestPaused by rememberUpdatedState(paused)
 
     val darkMixState = animateFloatAsState(
         targetValue = if (isDark) 1f else 0f,
@@ -392,6 +395,11 @@ fun AtmosphericSkyBackground(
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var lastCommitNanos = SystemClock.elapsedRealtimeNanos()
             while (true) {
+                if (latestPaused) {
+                    delay(32L)
+                    lastCommitNanos = SystemClock.elapsedRealtimeNanos()
+                    continue
+                }
                 val mix = darkMixState.value
                 val needsFullRate = (mix > 0.001f && mix < 0.999f) ||
                     (mix >= 0.05f && hasActiveSkyMeteor(elapsedSeconds))

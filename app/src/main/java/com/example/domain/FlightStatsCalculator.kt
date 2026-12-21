@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.example.model.FlightEntry
 import com.example.model.MoodTag
 import com.example.model.TrendPeriodMode
+import com.example.util.AppDispatchers
 
 @Immutable
 data class DashboardSummary(
@@ -82,41 +83,69 @@ data class DayGroup(
     val entries: List<FlightEntry>
 )
 
+private class DashboardSlicePartial(
+    val todayCount: Int,
+    val weekCount: Int,
+    val monthCount: Int,
+    val maxEndedAtMillis: Long,
+    val intervalSum: Long,
+    val maxGapDays: Int
+)
+
+private class TrendSlicePartial(
+    val countsByDay: HashMap<String, Int>,
+    val inPeriod: ArrayList<FlightEntry>,
+    val todCounts: IntArray,
+    val wdCounts: IntArray,
+    val moodCounts: HashMap<MoodTag, Int>,
+    val moodTotal: Int,
+    val previousCount: Int
+)
+
 object FlightStatsCalculator {
 
-    private fun List<FlightEntry>.ensureSortedDesc(): List<FlightEntry> {
-        for (i in 0 until lastIndex) {
-            if (this[i].occurredAtMillis < this[i + 1].occurredAtMillis) {
-                return sortedByDescending { it.occurredAtMillis }
+    private const val PARALLEL_DASHBOARD_THRESHOLD = 96
+    private const val PARALLEL_TREND_THRESHOLD = 96
+
+    internal fun ensureSortedDesc(entries: List<FlightEntry>): List<FlightEntry> {
+        for (i in 0 until entries.lastIndex) {
+            if (entries[i].occurredAtMillis < entries[i + 1].occurredAtMillis) {
+                return entries.sortedByDescending { it.occurredAtMillis }
             }
         }
-        return this
+        return entries
     }
 
     fun groupEntriesByDay(entriesDesc: List<FlightEntry>): List<DayGroup> {
         if (entriesDesc.isEmpty()) return emptyList()
-        val buckets = LinkedHashMap<String, MutableList<FlightEntry>>()
+        val buckets = LinkedHashMap<String, ArrayList<FlightEntry>>()
         val dayStarts = HashMap<String, Long>()
-        for (entry in entriesDesc) {
+        for (i in entriesDesc.indices) {
+            val entry = entriesDesc[i]
             val t = entry.occurredAtMillis
-            val key = DateTimeUtils.dayKey(t)
-            val list = buckets[key]
-            if (list == null) {
-                buckets[key] = ArrayList<FlightEntry>(4).apply { add(entry) }
-                dayStarts[key] = DateTimeUtils.startOfDay(t)
-            } else {
-                list.add(entry)
+            DateTimeUtils.withDayKeyAndStart(t) { key, dayStart ->
+                val list = buckets[key]
+                if (list == null) {
+                    buckets[key] = ArrayList<FlightEntry>(4).apply { add(entry) }
+                    dayStarts[key] = dayStart
+                } else {
+                    list.add(entry)
+                }
             }
         }
-        return buckets.entries
-            .map { (key, list) ->
-                DayGroup(
-                    dayKey = key,
-                    dayStartMillis = dayStarts[key] ?: DateTimeUtils.startOfDay(list.first().occurredAtMillis),
-                    entries = list
-                )
-            }
-            .sortedByDescending { it.dayStartMillis }
+        val groups = ArrayList<DayGroup>(buckets.size)
+        var alreadyDesc = true
+        var prevDayStart = Long.MAX_VALUE
+        for ((key, list) in buckets) {
+            val dayStart = dayStarts[key] ?: DateTimeUtils.startOfDay(list[0].occurredAtMillis)
+            if (dayStart > prevDayStart) alreadyDesc = false
+            prevDayStart = dayStart
+            groups.add(DayGroup(dayKey = key, dayStartMillis = dayStart, entries = list))
+        }
+        if (!alreadyDesc) {
+            groups.sortByDescending { it.dayStartMillis }
+        }
+        return groups
     }
 
     const val RECENT_WINDOW_MILLIS: Long = 24L * 60L * 60L * 1000L
@@ -127,13 +156,19 @@ object FlightStatsCalculator {
         nowMillis: Long = System.currentTimeMillis(),
         excludeIds: Set<String> = emptySet()
     ): List<FlightEntry> {
+        if (entriesDesc.isEmpty() || limit <= 0) return emptyList()
+        val sortedDesc = ensureSortedDesc(entriesDesc)
         val cutoffMillis = nowMillis - RECENT_WINDOW_MILLIS
-        return entriesDesc.ensureSortedDesc()
-            .asSequence()
-            .filter { it.occurredAtMillis >= cutoffMillis }
-            .filterNot { it.hiddenFromRecent || it.id in excludeIds }
-            .take(limit)
-            .toList()
+        val out = ArrayList<FlightEntry>(minOf(limit, sortedDesc.size))
+        for (i in sortedDesc.indices) {
+            val entry = sortedDesc[i]
+            if (entry.occurredAtMillis < cutoffMillis) break
+            if (!entry.hiddenFromRecent && entry.id !in excludeIds) {
+                out.add(entry)
+                if (out.size >= limit) break
+            }
+        }
+        return out
     }
 
     fun hiddenRecentCount(
@@ -141,15 +176,22 @@ object FlightStatsCalculator {
         nowMillis: Long = System.currentTimeMillis(),
         extraHiddenIds: Set<String> = emptySet()
     ): Int {
+        if (entries.isEmpty()) return 0
         val cutoffMillis = nowMillis - RECENT_WINDOW_MILLIS
-        return entries.count { entry ->
-            entry.occurredAtMillis >= cutoffMillis && (entry.hiddenFromRecent || entry.id in extraHiddenIds)
+        var count = 0
+        for (i in entries.indices) {
+            val entry = entries[i]
+            if (entry.occurredAtMillis >= cutoffMillis && (entry.hiddenFromRecent || entry.id in extraHiddenIds)) {
+                count++
+            }
         }
+        return count
     }
 
     fun computeDashboard(entriesDesc: List<FlightEntry>, nowMillis: Long): DashboardSummary {
         if (entriesDesc.isEmpty()) return DashboardSummary()
 
+        val sortedDesc = ensureSortedDesc(entriesDesc)
         val todayStart = DateTimeUtils.startOfDay(nowMillis)
         val weekStart = DateTimeUtils.startOfWeekMonday(nowMillis, 0)
         val monthStart = DateTimeUtils.startOfMonth(nowMillis, 0)
@@ -157,16 +199,18 @@ object FlightStatsCalculator {
         var todayCount = 0
         var weekCount = 0
         var monthCount = 0
-        for (entry in entriesDesc) {
+        var lastEndMillis = Long.MIN_VALUE
+        for (i in sortedDesc.indices) {
+            val entry = sortedDesc[i]
             val t = entry.occurredAtMillis
             if (t >= todayStart) todayCount++
             if (t >= weekStart) weekCount++
             if (t >= monthStart) monthCount++
+            val end = entry.endedAtMillis
+            if (end > lastEndMillis) lastEndMillis = end
         }
 
-        val sortedDesc = entriesDesc.ensureSortedDesc()
-        val lastMillis = sortedDesc.first().occurredAtMillis
-        val lastEndMillis = sortedDesc.maxOf { it.endedAtMillis }
+        val lastMillis = sortedDesc[0].occurredAtMillis
         val currentCalmDays = daysBetweenDayStarts(DateTimeUtils.startOfDay(lastEndMillis), todayStart).coerceAtLeast(0)
 
         var longestCalm = currentCalmDays
@@ -205,6 +249,96 @@ object FlightStatsCalculator {
         )
     }
 
+    suspend fun computeDashboardParallel(entriesDesc: List<FlightEntry>, nowMillis: Long): DashboardSummary {
+        if (entriesDesc.isEmpty()) return DashboardSummary()
+        val sortedDesc = ensureSortedDesc(entriesDesc)
+        if (sortedDesc.size < PARALLEL_DASHBOARD_THRESHOLD) {
+            return computeDashboard(sortedDesc, nowMillis)
+        }
+        val todayStart = DateTimeUtils.startOfDay(nowMillis)
+        val weekStart = DateTimeUtils.startOfWeekMonday(nowMillis, 0)
+        val monthStart = DateTimeUtils.startOfMonth(nowMillis, 0)
+        val lastIndex = sortedDesc.lastIndex
+
+        return AppDispatchers.parallelAggregateChunked(
+            items = sortedDesc,
+            parallelThreshold = PARALLEL_DASHBOARD_THRESHOLD,
+            mapSlice = { list, start, end ->
+                var todayCount = 0
+                var weekCount = 0
+                var monthCount = 0
+                var maxEnd = Long.MIN_VALUE
+                var intervalSum = 0L
+                var maxGap = 0
+                var newerDayStart = DateTimeUtils.startOfDay(list[start].occurredAtMillis)
+                for (i in start until end) {
+                    val current = list[i]
+                    val t = current.occurredAtMillis
+                    if (t >= todayStart) todayCount++
+                    if (t >= weekStart) weekCount++
+                    if (t >= monthStart) monthCount++
+                    val ended = current.endedAtMillis
+                    if (ended > maxEnd) maxEnd = ended
+                    if (i < lastIndex) {
+                        val older = list[i + 1]
+                        val olderEnd = older.endedAtMillis
+                        intervalSum += (t - olderEnd).coerceAtLeast(0L)
+                        val olderEndDayStart = DateTimeUtils.startOfDay(olderEnd)
+                        val gap = daysBetweenDayStarts(olderEndDayStart, newerDayStart).coerceAtLeast(0)
+                        if (gap > maxGap) maxGap = gap
+                        newerDayStart = if (olderEnd == older.occurredAtMillis) {
+                            olderEndDayStart
+                        } else {
+                            DateTimeUtils.startOfDay(older.occurredAtMillis)
+                        }
+                    }
+                }
+                DashboardSlicePartial(
+                    todayCount = todayCount,
+                    weekCount = weekCount,
+                    monthCount = monthCount,
+                    maxEndedAtMillis = maxEnd,
+                    intervalSum = intervalSum,
+                    maxGapDays = maxGap
+                )
+            },
+            combine = { partials ->
+                var todayCount = 0
+                var weekCount = 0
+                var monthCount = 0
+                var lastEndMillis = Long.MIN_VALUE
+                var intervalSum = 0L
+                var longestGap = 0
+                for (i in partials.indices) {
+                    val p = partials[i]
+                    todayCount += p.todayCount
+                    weekCount += p.weekCount
+                    monthCount += p.monthCount
+                    if (p.maxEndedAtMillis > lastEndMillis) lastEndMillis = p.maxEndedAtMillis
+                    intervalSum += p.intervalSum
+                    if (p.maxGapDays > longestGap) longestGap = p.maxGapDays
+                }
+                val lastMillis = sortedDesc[0].occurredAtMillis
+                val currentCalmDays = daysBetweenDayStarts(
+                    DateTimeUtils.startOfDay(lastEndMillis),
+                    todayStart
+                ).coerceAtLeast(0)
+                val intervalCount = (sortedDesc.size - 1).coerceAtLeast(0)
+                DashboardSummary(
+                    todayCount = todayCount,
+                    weekCount = weekCount,
+                    monthCount = monthCount,
+                    totalCount = sortedDesc.size,
+                    lastOccurredAtMillis = lastMillis,
+                    lastEndedAtMillis = lastEndMillis,
+                    currentCalmDays = currentCalmDays,
+                    longestCalmDays = maxOf(currentCalmDays, longestGap),
+                    avgIntervalMillis = if (intervalCount > 0) intervalSum / intervalCount else null
+                )
+            }
+        )
+    }
+
     private fun daysBetweenDayStarts(startDayMillis: Long, endDayMillis: Long): Int {
         val diff = endDayMillis - startDayMillis
         val sign = if (diff >= 0L) 1 else -1
@@ -214,13 +348,14 @@ object FlightStatsCalculator {
 
     fun buildIntervalMap(entriesDesc: List<FlightEntry>): Map<String, Long?> {
         if (entriesDesc.isEmpty()) return emptyMap()
-        val sorted = entriesDesc.ensureSortedDesc()
-        val map = HashMap<String, Long?>(sorted.size)
-        for (i in sorted.indices) {
+        val sorted = ensureSortedDesc(entriesDesc)
+        val map = HashMap<String, Long?>(sorted.size * 2)
+        for (i in 0 until sorted.lastIndex) {
             val current = sorted[i]
-            val previous = sorted.getOrNull(i + 1)
-            map[current.id] = previous?.let { (current.occurredAtMillis - it.endedAtMillis).coerceAtLeast(0L) }
+            val previous = sorted[i + 1]
+            map[current.id] = (current.occurredAtMillis - previous.endedAtMillis).coerceAtLeast(0L)
         }
+        map[sorted[sorted.lastIndex].id] = null
         return map
     }
 
@@ -236,48 +371,7 @@ object FlightStatsCalculator {
         val todayStart = DateTimeUtils.startOfDay(nowMillis)
         val todayKey = DateTimeUtils.dayKey(nowMillis)
 
-        val periodStart: Long
-        val periodEndExclusive: Long
-        val prevStart: Long
-        val prevEndExclusive: Long
-        val totalDaysInPeriod: Int
-        val elapsedDaysInPeriod: Int
-        val periodTitle: String
-        val dateRangeLabel: String
-
-        if (mode == TrendPeriodMode.WEEK) {
-            periodStart = DateTimeUtils.startOfWeekMonday(nowMillis, safeOffset)
-            totalDaysInPeriod = 7
-            periodEndExclusive = DateTimeUtils.addDays(periodStart, 7)
-            prevStart = DateTimeUtils.startOfWeekMonday(nowMillis, safeOffset - 1)
-            prevEndExclusive = periodStart
-            val periodEndInclusive = DateTimeUtils.addDays(periodStart, 6)
-            periodTitle = when (safeOffset) {
-                0 -> "本周"
-                -1 -> "上周"
-                else -> "${DateTimeUtils.formatMonthDay(periodStart)} 所在周"
-            }
-            dateRangeLabel = "${DateTimeUtils.formatDateShort(periodStart)} – ${DateTimeUtils.formatDateShort(periodEndInclusive)}"
-            elapsedDaysInPeriod = if (safeOffset == 0) {
-                (DateTimeUtils.daysBetween(periodStart, todayStart) + 1).coerceIn(1, 7)
-            } else {
-                7
-            }
-        } else {
-            periodStart = DateTimeUtils.startOfMonth(nowMillis, safeOffset)
-            totalDaysInPeriod = DateTimeUtils.daysInMonth(periodStart)
-            periodEndExclusive = DateTimeUtils.addDays(periodStart, totalDaysInPeriod)
-            prevStart = DateTimeUtils.startOfMonth(nowMillis, safeOffset - 1)
-            prevEndExclusive = periodStart
-            periodTitle = DateTimeUtils.formatYearMonth(periodStart)
-            dateRangeLabel = "1日 – ${totalDaysInPeriod}日"
-            elapsedDaysInPeriod = if (safeOffset == 0) {
-                DateTimeUtils.dayOfMonth(nowMillis).coerceIn(1, totalDaysInPeriod)
-            } else {
-                totalDaysInPeriod
-            }
-        }
-
+        val bounds = resolveTrendPeriodBounds(mode, safeOffset, nowMillis, todayStart)
         val countsByDay = HashMap<String, Int>()
         val inPeriod = ArrayList<FlightEntry>()
         val todCounts = IntArray(5)
@@ -286,9 +380,10 @@ object FlightStatsCalculator {
         var moodTotal = 0
         var previousCount = 0
 
-        for (entry in entriesDesc) {
+        for (i in entriesDesc.indices) {
+            val entry = entriesDesc[i]
             val t = entry.occurredAtMillis
-            if (t in periodStart until periodEndExclusive) {
+            if (t >= bounds.periodStart && t < bounds.periodEndExclusive) {
                 inPeriod.add(entry)
                 DateTimeUtils.withCalendarFields(t) { key, hour, mon1Sun7 ->
                     countsByDay[key] = (countsByDay[key] ?: 0) + 1
@@ -307,13 +402,224 @@ object FlightStatsCalculator {
                     moodCounts[tag] = (moodCounts[tag] ?: 0) + 1
                     moodTotal++
                 }
-            } else if (t in prevStart until prevEndExclusive) {
+            } else if (t >= bounds.prevStart && t < bounds.prevEndExclusive) {
                 previousCount++
             }
         }
 
-        val buckets = (0 until totalDaysInPeriod).map { idx ->
-            val dayStart = DateTimeUtils.addDays(periodStart, idx)
+        return assembleTrendReport(
+            mode = mode,
+            safeOffset = safeOffset,
+            todayStart = todayStart,
+            todayKey = todayKey,
+            bounds = bounds,
+            countsByDay = countsByDay,
+            inPeriod = inPeriod,
+            todCounts = todCounts,
+            wdCounts = wdCounts,
+            moodCounts = moodCounts,
+            moodTotal = moodTotal,
+            previousCount = previousCount,
+            todLabels = todLabels,
+            moodLabelProvider = moodLabelProvider
+        )
+    }
+
+    suspend fun computeTrendReportParallel(
+        entriesDesc: List<FlightEntry>,
+        mode: TrendPeriodMode,
+        periodOffset: Int,
+        nowMillis: Long,
+        todLabels: List<String>,
+        moodLabelProvider: (MoodTag) -> String
+    ): TrendReport {
+        if (entriesDesc.size < PARALLEL_TREND_THRESHOLD) {
+            return computeTrendReport(entriesDesc, mode, periodOffset, nowMillis, todLabels, moodLabelProvider)
+        }
+        val safeOffset = periodOffset.coerceAtMost(0)
+        val todayStart = DateTimeUtils.startOfDay(nowMillis)
+        val todayKey = DateTimeUtils.dayKey(nowMillis)
+        val bounds = resolveTrendPeriodBounds(mode, safeOffset, nowMillis, todayStart)
+
+        return AppDispatchers.parallelAggregateChunked(
+            items = entriesDesc,
+            parallelThreshold = PARALLEL_TREND_THRESHOLD,
+            mapSlice = { list, start, end ->
+                val countsByDay = HashMap<String, Int>()
+                val inPeriod = ArrayList<FlightEntry>()
+                val todCounts = IntArray(5)
+                val wdCounts = IntArray(7)
+                val moodCounts = HashMap<MoodTag, Int>()
+                var moodTotal = 0
+                var previousCount = 0
+                for (i in start until end) {
+                    val entry = list[i]
+                    val t = entry.occurredAtMillis
+                    if (t >= bounds.periodStart && t < bounds.periodEndExclusive) {
+                        inPeriod.add(entry)
+                        DateTimeUtils.withCalendarFields(t) { key, hour, mon1Sun7 ->
+                            countsByDay[key] = (countsByDay[key] ?: 0) + 1
+                            val todIdx = when {
+                                hour >= 23 || hour < 4 -> 0
+                                hour < 6 -> 1
+                                hour < 12 -> 2
+                                hour < 18 -> 3
+                                else -> 4
+                            }
+                            todCounts[todIdx]++
+                            wdCounts[(mon1Sun7 - 1).coerceIn(0, 6)]++
+                        }
+                        val tag = entry.moodTag
+                        if (tag != null) {
+                            moodCounts[tag] = (moodCounts[tag] ?: 0) + 1
+                            moodTotal++
+                        }
+                    } else if (t >= bounds.prevStart && t < bounds.prevEndExclusive) {
+                        previousCount++
+                    }
+                }
+                TrendSlicePartial(
+                    countsByDay = countsByDay,
+                    inPeriod = inPeriod,
+                    todCounts = todCounts,
+                    wdCounts = wdCounts,
+                    moodCounts = moodCounts,
+                    moodTotal = moodTotal,
+                    previousCount = previousCount
+                )
+            },
+            combine = { partials ->
+                val countsByDay = HashMap<String, Int>()
+                val totalInPeriodSize = partials.sumOf { it.inPeriod.size }
+                val inPeriod = ArrayList<FlightEntry>(totalInPeriodSize)
+                val todCounts = IntArray(5)
+                val wdCounts = IntArray(7)
+                val moodCounts = HashMap<MoodTag, Int>()
+                var moodTotal = 0
+                var previousCount = 0
+
+                for (pIdx in partials.indices) {
+                    val p = partials[pIdx]
+                    inPeriod.addAll(p.inPeriod)
+                    for ((k, v) in p.countsByDay) {
+                        countsByDay[k] = (countsByDay[k] ?: 0) + v
+                    }
+                    for (i in 0 until 5) todCounts[i] += p.todCounts[i]
+                    for (i in 0 until 7) wdCounts[i] += p.wdCounts[i]
+                    for ((tag, count) in p.moodCounts) {
+                        moodCounts[tag] = (moodCounts[tag] ?: 0) + count
+                    }
+                    moodTotal += p.moodTotal
+                    previousCount += p.previousCount
+                }
+
+                assembleTrendReport(
+                    mode = mode,
+                    safeOffset = safeOffset,
+                    todayStart = todayStart,
+                    todayKey = todayKey,
+                    bounds = bounds,
+                    countsByDay = countsByDay,
+                    inPeriod = inPeriod,
+                    todCounts = todCounts,
+                    wdCounts = wdCounts,
+                    moodCounts = moodCounts,
+                    moodTotal = moodTotal,
+                    previousCount = previousCount,
+                    todLabels = todLabels,
+                    moodLabelProvider = moodLabelProvider
+                )
+            }
+        )
+    }
+
+    private class TrendPeriodBounds(
+        val periodStart: Long,
+        val periodEndExclusive: Long,
+        val prevStart: Long,
+        val prevEndExclusive: Long,
+        val totalDaysInPeriod: Int,
+        val elapsedDaysInPeriod: Int,
+        val periodTitle: String,
+        val dateRangeLabel: String
+    )
+
+    private fun resolveTrendPeriodBounds(
+        mode: TrendPeriodMode,
+        safeOffset: Int,
+        nowMillis: Long,
+        todayStart: Long
+    ): TrendPeriodBounds {
+        if (mode == TrendPeriodMode.WEEK) {
+            val periodStart = DateTimeUtils.startOfWeekMonday(nowMillis, safeOffset)
+            val totalDaysInPeriod = 7
+            val periodEndExclusive = DateTimeUtils.addDays(periodStart, 7)
+            val prevStart = DateTimeUtils.startOfWeekMonday(nowMillis, safeOffset - 1)
+            val periodEndInclusive = DateTimeUtils.addDays(periodStart, 6)
+            val periodTitle = when (safeOffset) {
+                0 -> "本周"
+                -1 -> "上周"
+                else -> "${DateTimeUtils.formatMonthDay(periodStart)} 所在周"
+            }
+            val dateRangeLabel = "${DateTimeUtils.formatDateShort(periodStart)} – ${DateTimeUtils.formatDateShort(periodEndInclusive)}"
+            val elapsedDaysInPeriod = if (safeOffset == 0) {
+                (DateTimeUtils.daysBetween(periodStart, todayStart) + 1).coerceIn(1, 7)
+            } else {
+                7
+            }
+            return TrendPeriodBounds(
+                periodStart = periodStart,
+                periodEndExclusive = periodEndExclusive,
+                prevStart = prevStart,
+                prevEndExclusive = periodStart,
+                totalDaysInPeriod = totalDaysInPeriod,
+                elapsedDaysInPeriod = elapsedDaysInPeriod,
+                periodTitle = periodTitle,
+                dateRangeLabel = dateRangeLabel
+            )
+        } else {
+            val periodStart = DateTimeUtils.startOfMonth(nowMillis, safeOffset)
+            val totalDaysInPeriod = DateTimeUtils.daysInMonth(periodStart)
+            val periodEndExclusive = DateTimeUtils.addDays(periodStart, totalDaysInPeriod)
+            val prevStart = DateTimeUtils.startOfMonth(nowMillis, safeOffset - 1)
+            val periodTitle = DateTimeUtils.formatYearMonth(periodStart)
+            val dateRangeLabel = "1日 – ${totalDaysInPeriod}日"
+            val elapsedDaysInPeriod = if (safeOffset == 0) {
+                DateTimeUtils.dayOfMonth(nowMillis).coerceIn(1, totalDaysInPeriod)
+            } else {
+                totalDaysInPeriod
+            }
+            return TrendPeriodBounds(
+                periodStart = periodStart,
+                periodEndExclusive = periodEndExclusive,
+                prevStart = prevStart,
+                prevEndExclusive = periodStart,
+                totalDaysInPeriod = totalDaysInPeriod,
+                elapsedDaysInPeriod = elapsedDaysInPeriod,
+                periodTitle = periodTitle,
+                dateRangeLabel = dateRangeLabel
+            )
+        }
+    }
+
+    private fun assembleTrendReport(
+        mode: TrendPeriodMode,
+        safeOffset: Int,
+        todayStart: Long,
+        todayKey: String,
+        bounds: TrendPeriodBounds,
+        countsByDay: HashMap<String, Int>,
+        inPeriod: ArrayList<FlightEntry>,
+        todCounts: IntArray,
+        wdCounts: IntArray,
+        moodCounts: HashMap<MoodTag, Int>,
+        moodTotal: Int,
+        previousCount: Int,
+        todLabels: List<String>,
+        moodLabelProvider: (MoodTag) -> String
+    ): TrendReport {
+        val buckets = (0 until bounds.totalDaysInPeriod).map { idx ->
+            val dayStart = DateTimeUtils.addDays(bounds.periodStart, idx)
             val key = DateTimeUtils.dayKey(dayStart)
             val shortLabel = if (mode == TrendPeriodMode.WEEK) {
                 DateTimeUtils.weekdayShortLabel(DateTimeUtils.dayOfWeekMon1Sun7(dayStart))
@@ -332,22 +638,28 @@ object FlightStatsCalculator {
         }
 
         val window = if (mode == TrendPeriodMode.WEEK) 3 else 5
-        val rollingAverage = buckets.indices.map { i ->
-            val from = (i - window + 1).coerceAtLeast(0)
-            var sum = 0
-            var denom = 0
-            for (j in from..i) {
-                if (!buckets[j].isFuture) {
-                    sum += buckets[j].count
-                    denom++
+        val rollingAverage = ArrayList<Float>(buckets.size)
+        var runningSum = 0
+        var runningDenom = 0
+        for (i in buckets.indices) {
+            val entering = buckets[i]
+            if (!entering.isFuture) {
+                runningSum += entering.count
+                runningDenom++
+            }
+            if (i >= window) {
+                val leaving = buckets[i - window]
+                if (!leaving.isFuture) {
+                    runningSum -= leaving.count
+                    runningDenom--
                 }
             }
-            if (denom == 0) 0f else sum.toFloat() / denom.toFloat()
+            rollingAverage.add(if (runningDenom <= 0) 0f else runningSum.toFloat() / runningDenom.toFloat())
         }
 
         val maxDayCount = (countsByDay.values.maxOrNull() ?: 0).coerceAtLeast(1)
         val heatmapCells: List<HeatmapCell?> = if (mode == TrendPeriodMode.MONTH) {
-            val leadingNulls = (DateTimeUtils.dayOfWeekMon1Sun7(periodStart) - 1).coerceIn(0, 6)
+            val leadingNulls = (DateTimeUtils.dayOfWeekMon1Sun7(bounds.periodStart) - 1).coerceIn(0, 6)
             val list = ArrayList<HeatmapCell?>(leadingNulls + buckets.size)
             repeat(leadingNulls) { list.add(null) }
             buckets.forEachIndexed { idx, bucket ->
@@ -369,7 +681,7 @@ object FlightStatsCalculator {
         }
 
         // Intervals inside the selected period
-        val sortedInPeriod = inPeriod.ensureSortedDesc()
+        val sortedInPeriod = ensureSortedDesc(inPeriod)
         var intervalSum = 0L
         val intervalCount = (sortedInPeriod.size - 1).coerceAtLeast(0)
         var shortestInterval: Long? = null
@@ -427,13 +739,13 @@ object FlightStatsCalculator {
         return TrendReport(
             mode = mode,
             periodOffset = safeOffset,
-            periodTitle = periodTitle,
-            dateRangeLabel = dateRangeLabel,
+            periodTitle = bounds.periodTitle,
+            dateRangeLabel = bounds.dateRangeLabel,
             canGoNext = safeOffset < 0,
             totalCount = total,
             previousTotalCount = previousCount,
             deltaCount = total - previousCount,
-            dailyAverage = total.toFloat() / elapsedDaysInPeriod.coerceAtLeast(1).toFloat(),
+            dailyAverage = total.toFloat() / bounds.elapsedDaysInPeriod.coerceAtLeast(1).toFloat(),
             avgIntervalMillis = avgInterval,
             shortestIntervalMillis = shortestInterval,
             longestIntervalMillis = longestInterval,

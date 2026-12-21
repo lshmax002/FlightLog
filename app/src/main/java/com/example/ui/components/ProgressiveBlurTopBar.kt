@@ -105,29 +105,19 @@ fun ProgressiveBlurTopBar(
     val softMask = remember {
         Brush.verticalGradient(
             0.00f to Color.White,
-            0.38f to Color.White.copy(alpha = 0.94f),
-            0.64f to Color.White.copy(alpha = 0.56f),
-            0.84f to Color.White.copy(alpha = 0.16f),
-            1.00f to Color.Transparent
-        )
-    }
-    val mediumMask = remember {
-        Brush.verticalGradient(
-            0.00f to Color.White,
-            0.26f to Color.White.copy(alpha = 0.92f),
-            0.48f to Color.White.copy(alpha = 0.50f),
-            0.68f to Color.White.copy(alpha = 0.12f),
-            0.80f to Color.Transparent,
+            0.36f to Color.White.copy(alpha = 0.94f),
+            0.64f to Color.White.copy(alpha = 0.52f),
+            0.85f to Color.White.copy(alpha = 0.14f),
             1.00f to Color.Transparent
         )
     }
     val deepMask = remember {
         Brush.verticalGradient(
             0.00f to Color.White,
-            0.16f to Color.White.copy(alpha = 0.92f),
-            0.34f to Color.White.copy(alpha = 0.46f),
-            0.50f to Color.White.copy(alpha = 0.10f),
-            0.60f to Color.Transparent,
+            0.22f to Color.White.copy(alpha = 0.94f),
+            0.44f to Color.White.copy(alpha = 0.46f),
+            0.64f to Color.White.copy(alpha = 0.10f),
+            0.74f to Color.Transparent,
             1.00f to Color.Transparent
         )
     }
@@ -166,19 +156,13 @@ fun ProgressiveBlurTopBar(
             if (canUseLiveBackdrop && backdrop != null) {
                 ProgressiveBlurBand(
                     backdrop = backdrop,
-                    blurRadius = 6.dp,
+                    blurRadius = 8.dp,
                     useVibrancy = false,
                     alphaMask = softMask
                 )
                 ProgressiveBlurBand(
                     backdrop = backdrop,
-                    blurRadius = 14.dp,
-                    useVibrancy = false,
-                    alphaMask = mediumMask
-                )
-                ProgressiveBlurBand(
-                    backdrop = backdrop,
-                    blurRadius = 26.dp,
+                    blurRadius = 24.dp,
                     useVibrancy = true,
                     alphaMask = deepMask
                 )

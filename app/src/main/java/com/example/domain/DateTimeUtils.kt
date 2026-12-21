@@ -15,6 +15,16 @@ object DateTimeUtils {
         val cal: Calendar = Calendar.getInstance().apply {
             firstDayOfWeek = Calendar.MONDAY
         }
+        var lastDayStart: Long = Long.MIN_VALUE
+        var lastNextDayStart: Long = Long.MIN_VALUE
+        var lastDayKey: String = ""
+        var lastMon1Sun7: Int = 1
+
+        fun resetDayCache() {
+            lastDayStart = Long.MIN_VALUE
+            lastNextDayStart = Long.MIN_VALUE
+            lastDayKey = ""
+        }
     }
 
     private class CachedFormat(private val pattern: String, private val locale: Locale) {
@@ -51,26 +61,57 @@ object DateTimeUtils {
         return cached.format(millis)
     }
 
-    /** Returns a thread-local Calendar positioned at [millis]. Callers must consume immediately. */
-    private fun calendar(millis: Long): Calendar {
+    private fun getCachedCalendar(): CachedCalendar {
         val cached = localCalendar.get() ?: CachedCalendar().also { localCalendar.set(it) }
         val currentTz = TimeZone.getDefault()
         if (cached.tzId != currentTz.id) {
             cached.tzId = currentTz.id
             cached.cal.timeZone = currentTz
+            cached.resetDayCache()
         }
+        return cached
+    }
+
+    /** Returns a thread-local Calendar positioned at [millis]. Callers must consume immediately. */
+    private fun calendar(millis: Long): Calendar {
+        val cached = getCachedCalendar()
         return cached.cal.apply {
             firstDayOfWeek = Calendar.MONDAY
             timeInMillis = millis
         }
     }
 
-    fun startOfDay(millis: Long): Long = calendar(millis).apply {
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
+    private fun ensureDayWindow(cached: CachedCalendar, millis: Long): CachedCalendar {
+        if (millis >= cached.lastDayStart && millis < cached.lastNextDayStart) {
+            return cached
+        }
+        val cal = cached.cal
+        cal.firstDayOfWeek = Calendar.MONDAY
+        cal.timeInMillis = millis
+        val y = cal.get(Calendar.YEAR)
+        val m = cal.get(Calendar.MONTH) + 1
+        val d = cal.get(Calendar.DAY_OF_MONTH)
+        val dow = cal.get(Calendar.DAY_OF_WEEK)
+        val mon1Sun7 = if (dow == Calendar.SUNDAY) 7 else dow - Calendar.MONDAY + 1
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        val dayStart = cal.timeInMillis
+        cal.add(Calendar.DAY_OF_YEAR, 1)
+        val nextDayStart = cal.timeInMillis
+        cached.lastDayStart = dayStart
+        cached.lastNextDayStart = nextDayStart
+        cached.lastDayKey = StringBuilder(10)
+            .append(y).append('-')
+            .apply { if (m < 10) append('0') }.append(m).append('-')
+            .apply { if (d < 10) append('0') }.append(d)
+            .toString()
+        cached.lastMon1Sun7 = mon1Sun7
+        return cached
+    }
+
+    fun startOfDay(millis: Long): Long = ensureDayWindow(getCachedCalendar(), millis).lastDayStart
 
     fun addDays(dayStartMillis: Long, days: Int): Long = calendar(dayStartMillis).apply {
         add(Calendar.DAY_OF_YEAR, days)
@@ -109,10 +150,8 @@ object DateTimeUtils {
     fun dayOfMonth(millis: Long): Int = calendar(millis).get(Calendar.DAY_OF_MONTH)
 
     /** Returns 1 for Monday .. 7 for Sunday */
-    fun dayOfWeekMon1Sun7(millis: Long): Int {
-        val dow = calendar(millis).get(Calendar.DAY_OF_WEEK)
-        return if (dow == Calendar.SUNDAY) 7 else dow - Calendar.MONDAY + 1
-    }
+    fun dayOfWeekMon1Sun7(millis: Long): Int =
+        ensureDayWindow(getCachedCalendar(), millis).lastMon1Sun7
 
     fun hourOfDay(millis: Long): Int = calendar(millis).get(Calendar.HOUR_OF_DAY)
 
@@ -120,36 +159,34 @@ object DateTimeUtils {
 
     fun monthZeroBased(millis: Long): Int = calendar(millis).get(Calendar.MONTH)
 
-    fun dayKey(millis: Long): String {
-        val c = calendar(millis)
-        val y = c.get(Calendar.YEAR)
-        val m = c.get(Calendar.MONTH) + 1
-        val d = c.get(Calendar.DAY_OF_MONTH)
-        return StringBuilder(10)
-            .append(y).append('-')
-            .apply { if (m < 10) append('0') }.append(m).append('-')
-            .apply { if (d < 10) append('0') }.append(d)
-            .toString()
+    fun dayKey(millis: Long): String = ensureDayWindow(getCachedCalendar(), millis).lastDayKey
+
+    /** Extracts dayKey and startOfDay using a single day-window lookup. */
+    inline fun withDayKeyAndStart(
+        millis: Long,
+        block: (dayKey: String, dayStartMillis: Long) -> Unit
+    ) {
+        val key = dayKey(millis)
+        val dayStart = startOfDay(millis)
+        block(key, dayStart)
     }
 
-    /** Extracts dayKey, 24h hour, and Monday=1..Sunday=7 using a single Calendar positioning. */
-    fun withCalendarFields(
+    /** Extracts dayKey, 24h hour, and Monday=1..Sunday=7 reusing the cached day window. */
+    inline fun withCalendarFields(
         millis: Long,
         block: (dayKey: String, hourOfDay: Int, dayOfWeekMon1Sun7: Int) -> Unit
     ) {
-        val c = calendar(millis)
-        val y = c.get(Calendar.YEAR)
-        val m = c.get(Calendar.MONTH) + 1
-        val d = c.get(Calendar.DAY_OF_MONTH)
-        val key = StringBuilder(10)
-            .append(y).append('-')
-            .apply { if (m < 10) append('0') }.append(m).append('-')
-            .apply { if (d < 10) append('0') }.append(d)
-            .toString()
-        val hour = c.get(Calendar.HOUR_OF_DAY)
-        val dow = c.get(Calendar.DAY_OF_WEEK)
-        val mon1Sun7 = if (dow == Calendar.SUNDAY) 7 else dow - Calendar.MONDAY + 1
-        block(key, hour, mon1Sun7)
+        val hour = hourForCalendarFields(millis)
+        block(dayKey(millis), hour, dayOfWeekMon1Sun7(millis))
+    }
+
+    @PublishedApi
+    internal fun hourForCalendarFields(millis: Long): Int {
+        val cached = ensureDayWindow(getCachedCalendar(), millis)
+        val cal = cached.cal
+        cal.firstDayOfWeek = Calendar.MONDAY
+        cal.timeInMillis = millis
+        return cal.get(Calendar.HOUR_OF_DAY)
     }
 
     fun weekdayShortLabel(mon1Sun7: Int): String = when (mon1Sun7) {

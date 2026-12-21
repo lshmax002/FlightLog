@@ -38,9 +38,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -240,7 +242,7 @@ fun OrbitalTakeoffDial(
         if (pulseTrigger > 0 && pulseTrigger != lastPlayedPulse && !isTimerRunning) {
             onPulseConsumed(pulseTrigger)
             if (returnPulse) {
-                delay(60L)
+                delay(160L)
             }
             launchProgress.snapTo(0f)
             launchProgress.animateTo(1f, animationSpec = tween(durationMillis = 1_120, easing = LinearEasing))
@@ -251,31 +253,21 @@ fun OrbitalTakeoffDial(
         derivedStateOf { pulseTrigger > 0 && !isTimerRunning && launchProgress.value < 0.999f }
     }
 
-    val infinite = rememberInfiniteTransition(label = "dial_ambient")
-    val breatheState = infinite.animateFloat(
-        initialValue = 0.14f,
-        targetValue = 0.30f,
-        animationSpec = infiniteRepeatable(tween(2_800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "breathe"
-    )
-    val orbitAngleState = infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(20_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "orbit_cw"
-    )
-    val counterOrbitState = infinite.animateFloat(
-        initialValue = 360f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(38_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "orbit_ccw"
-    )
-    val starPhaseState = infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(6_200, easing = LinearEasing), RepeatMode.Restart),
-        label = "star_phase"
-    )
+    val isPageActive = LocalPageActive.current
+    val dialAmbientTimeSec = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isPageActive) {
+        if (!isPageActive) return@LaunchedEffect
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (lastNanos != 0L) {
+                    val dt = ((now - lastNanos) * 1e-9).toFloat().coerceIn(0f, 0.05f)
+                    dialAmbientTimeSec.floatValue += dt
+                }
+                lastNanos = now
+            }
+        }
+    }
     val progressRatioState = animateFloatAsState(
         targetValue = if (weeklyGoal > 0) (weekCount.toFloat() / weeklyGoal.toFloat()).coerceIn(0f, 1f) else 0f,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
@@ -396,11 +388,12 @@ fun OrbitalTakeoffDial(
                     val dashTrackColor = primary.copy(alpha = if (extended.isDark) 0.22f else 0.16f)
 
                     onDrawBehind {
-                        val breathe = breatheState.value
+                        val ambientT = dialAmbientTimeSec.floatValue
+                        val breathe = 0.22f - 0.08f * cos(ambientT * (PI.toFloat() / 2.8f))
                         val press = pressProgressState.value
-                        val orbitAngle = orbitAngleState.value
-                        val counterAngle = counterOrbitState.value
-                        val starPhase = starPhaseState.value
+                        val orbitAngle = (ambientT * 18f) % 360f
+                        val counterAngle = 360f - ((ambientT * (360f / 38f)) % 360f)
+                        val starPhase = ambientT * ((2.0 * PI).toFloat() / 6.2f)
                         val progressRatio = progressRatioState.value
                         val drawT = launchProgress.value
                         val drawLaunching = pulseTrigger > 0 && drawT < 0.999f
@@ -662,7 +655,10 @@ fun OrbitalTakeoffDial(
             onRocketChargeCancel = onRocketChargeCancel,
             onDialCenterChanged = onDialCenterChanged,
             gender = gender,
-            beaconPulseProvider = { (breatheState.value - 0.14f) / 0.16f },
+            beaconPulseProvider = {
+                val breathe = 0.22f - 0.08f * cos(dialAmbientTimeSec.floatValue * (PI.toFloat() / 2.8f))
+                (breathe - 0.14f) / 0.16f
+            },
             onClick = {
                 if (isTimerRunning) {
                     view.performRejectHaptic()

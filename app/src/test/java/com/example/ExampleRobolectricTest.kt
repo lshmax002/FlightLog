@@ -9,12 +9,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -23,6 +24,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
+import com.example.domain.DateTimeUtils
+import com.example.domain.FlightStatsCalculator
 import com.example.model.DurationReferenceGroup
 import com.example.model.FlightEntry
 import com.example.model.HistoryRangeFilter
@@ -33,6 +36,7 @@ import com.example.model.UiState
 import com.example.model.UserPreferences
 import com.example.model.WidgetThemeMode
 import com.example.ui.components.BatchEditSheet
+import com.example.ui.components.DissolveProgressKey
 import com.example.ui.components.EntryEditorSheet
 import com.example.ui.components.LocalLiquidBackdrop
 import com.example.ui.components.PinLockScreen
@@ -43,8 +47,10 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TrendsScreen
 import com.example.ui.screens.WelcomeOnboardingScreen
 import com.example.ui.theme.FlightLogTheme
+import com.example.util.AppDispatchers
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -548,21 +554,42 @@ class ExampleRobolectricTest {
         }
     }
 
+    private fun dissolveProgress(id: String): Float =
+        composeRule.onNodeWithTag("dissolve_container_$id", useUnmergedTree = true)
+            .fetchSemanticsNode()
+            .config[DissolveProgressKey]
+
+    private fun pumpFrames(totalMs: Long, stepMs: Long = 32L) {
+        var remaining = totalMs
+        while (remaining > 0L) {
+            val step = minOf(stepMs, remaining)
+            composeRule.mainClock.advanceTimeBy(step)
+            composeRule.waitForIdle()
+            remaining -= step
+        }
+    }
+
     @Test
-    fun counterScreen_longPressRecent_hidesFromRecentAndAllowsRestore() {
+    fun counterScreen_recentHoldToDissolve_handlesTapScrollStarRewindAndComplete() {
         composeRule.mainClock.autoAdvance = false
         val now = System.currentTimeMillis()
         var entries by mutableStateOf(
             listOf(
                 FlightEntry(id = "r1", occurredAtMillis = now - 60_000L),
-                FlightEntry(id = "r2", occurredAtMillis = now - 120_000L)
+                FlightEntry(id = "r2", occurredAtMillis = now - 120_000L),
+                FlightEntry(id = "r3", occurredAtMillis = now - 180_000L),
+                FlightEntry(id = "r4", occurredAtMillis = now - 240_000L)
             )
         )
+        val clickedIds = mutableListOf<String>()
+        val favToggledIds = mutableListOf<String>()
+        val hiddenIds = mutableListOf<String>()
+
         composeRule.setContent {
             FlightLogTheme(themeMode = ThemeMode.DARK) {
                 CounterScreen(
                     entriesState = UiState.Success(entries),
-                    intervalMap = mapOf("r1" to 60_000L, "r2" to null),
+                    intervalMap = mapOf("r1" to 60_000L, "r2" to 60_000L, "r3" to 60_000L, "r4" to null),
                     preferences = samplePrefs(),
                     isMutating = false,
                     stopwatchStartMillis = null,
@@ -571,11 +598,12 @@ class ExampleRobolectricTest {
                     onOpenDetailedAdd = {},
                     onStartStopwatch = {},
                     onStopStopwatch = {},
-                    onEntryClick = {},
-                    onToggleFavorite = {},
+                    onEntryClick = { clickedIds += it },
+                    onToggleFavorite = { favToggledIds += it },
                     onViewAllHistory = {},
                     onRetry = {},
                     onHideFromRecent = { targetId ->
+                        hiddenIds += targetId
                         entries = entries.map { if (it.id == targetId) it.copy(hiddenFromRecent = true) else it }
                     },
                     onUnhideAllRecent = {
@@ -584,43 +612,149 @@ class ExampleRobolectricTest {
                 )
             }
         }
-        composeRule.mainClock.advanceTimeBy(500)
-        composeRule.waitForIdle()
+        pumpFrames(400L)
 
-        // Long-press first recent card -> confirmation dialog appears
-        composeRule.onNodeWithTag("entry_card_r1")
-            .performScrollTo()
-            .performTouchInput { longClick() }
-        composeRule.mainClock.advanceTimeBy(300)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("hide_recent_confirm_dialog").assertExists()
+        // 1. Short tap opens entry without dissolving or hiding
+        composeRule.onNodeWithTag("entry_card_r1").performScrollTo()
+        composeRule.onNodeWithTag("entry_card_r1").performTouchInput { down(Offset(width * 0.35f, centerY)) }
+        pumpFrames(90L)
+        composeRule.onNodeWithTag("entry_card_r1").performTouchInput { up() }
+        pumpFrames(100L)
+        assertEquals(listOf("r1"), clickedIds)
+        assertEquals(0f, dissolveProgress("r1"), 0.001f)
+        assertTrue(hiddenIds.isEmpty())
 
-        // Confirm hide -> r1 removed from Recent, r2 remains, restore button appears, all entries preserved
-        composeRule.onNodeWithTag("confirm_hide_recent_button").performClick()
-        composeRule.mainClock.advanceTimeBy(400)
-        composeRule.waitForIdle()
+        // 2. Vertical drag/scroll on card cancels cleanly without click or dissolve
+        composeRule.onNodeWithTag("entry_card_r1").performTouchInput {
+            down(Offset(width * 0.35f, centerY))
+            moveBy(Offset(0f, -80f))
+        }
+        pumpFrames(300L)
+        composeRule.onNodeWithTag("entry_card_r1").performTouchInput { up() }
+        pumpFrames(100L)
+        assertEquals(1, clickedIds.size)
+        assertEquals(0f, dissolveProgress("r1"), 0.001f)
+        assertTrue(hiddenIds.isEmpty())
+
+        // 3. Holding on trailing favorite star never dissolves the card
+        composeRule.onNodeWithTag("entry_fav_r1", useUnmergedTree = true).performTouchInput { down(center) }
+        pumpFrames(450L)
+        composeRule.onNodeWithTag("entry_fav_r1", useUnmergedTree = true).performTouchInput { up() }
+        pumpFrames(100L)
+        assertEquals(0f, dissolveProgress("r1"), 0.001f)
+        assertTrue(hiddenIds.isEmpty())
+
+        // 4. Holding card for ~1.1s dissolves partway, then releasing rewinds cleanly back to 0 without hiding
+        composeRule.onNodeWithTag("entry_card_r1").performScrollTo()
+        composeRule.onNodeWithTag("entry_card_r1").performTouchInput { down(Offset(width * 0.35f, centerY)) }
+        pumpFrames(1250L)
+        val midProgress = dissolveProgress("r1")
+        assertTrue("Expected partial dissolve in (0.25, 0.85), got $midProgress", midProgress in 0.25f..0.85f)
+        composeRule.onNodeWithTag("hide_recent_confirm_dialog").assertDoesNotExist()
+
+        // Lift finger before 2s -> rewinds back to 0 and never hides
+        composeRule.onNodeWithTag("entry_card_r1").performTouchInput { up() }
+        pumpFrames(1200L)
+        assertEquals(0f, dissolveProgress("r1"), 0.002f)
+        assertTrue(hiddenIds.isEmpty())
+
+        // 5. Re-hold mid-rewind and hold through 2s completion -> hides r1 once and backfills r4
+        composeRule.onNodeWithTag("entry_card_r1").performTouchInput { down(Offset(width * 0.35f, centerY)) }
+        pumpFrames(900L)
+        assertTrue("Expected dissolve active before rewind", dissolveProgress("r1") > 0.15f)
+        composeRule.onNodeWithTag("entry_card_r1").performTouchInput { up() }
+        pumpFrames(160L)
+        val partwayRewound = dissolveProgress("r1")
+        assertTrue("Expected mid-rewind progress > 0, got $partwayRewound", partwayRewound > 0.05f)
+
+        // Put finger back down mid-rewind and hold until completion
+        composeRule.onNodeWithTag("entry_card_r1").performTouchInput { down(Offset(width * 0.35f, centerY)) }
+        pumpFrames(2600L)
+        assertEquals(listOf("r1"), hiddenIds)
         composeRule.onNodeWithTag("entry_card_r1").assertDoesNotExist()
-        composeRule.onNodeWithTag("entry_card_r2").assertExists()
+        // Finger still held slightly after r1 removed -> underlying r2 must NOT start dissolving
+        pumpFrames(350L)
+        composeRule.onNodeWithTag("entry_card_r2").performTouchInput { up() }
+        pumpFrames(60L)
+        assertEquals(0f, dissolveProgress("r2"), 0.001f)
+        // r4 backfills into the 3-item Recent window, and restore banner appears
+        composeRule.onNodeWithTag("entry_card_r4").performScrollTo().assertExists()
         composeRule.onNodeWithTag("restore_hidden_recent_button").performScrollTo().assertExists()
-        assertEquals(2, entries.size)
-        assertTrue(entries.first { it.id == "r1" }.hiddenFromRecent)
 
-        // Hide r2 as well -> all-hidden card appears instead of "尚未起飞"
-        composeRule.onNodeWithTag("entry_card_r2")
-            .performScrollTo()
-            .performTouchInput { longClick() }
-        composeRule.mainClock.advanceTimeBy(300)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("confirm_hide_recent_button").performClick()
-        composeRule.mainClock.advanceTimeBy(400)
-        composeRule.waitForIdle()
+        // 6. Dissolve remaining r2, r3, r4 -> all-hidden card appears, then restore brings back top 3
+        for (id in listOf("r2", "r3", "r4")) {
+            composeRule.onNodeWithTag("entry_card_$id").performScrollTo()
+            composeRule.onNodeWithTag("entry_card_$id").performTouchInput { down(Offset(width * 0.35f, centerY)) }
+            pumpFrames(2500L)
+            composeRule.onRoot().performTouchInput { up() }
+            pumpFrames(60L)
+        }
         composeRule.onNodeWithTag("recent_all_hidden_card").performScrollTo().assertExists()
-
-        // Restore all -> both cards visible again
         composeRule.onNodeWithTag("restore_all_recent_button").performScrollTo().performClick()
-        composeRule.mainClock.advanceTimeBy(400)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("entry_card_r1").assertExists()
+        pumpFrames(400L)
+        composeRule.onNodeWithTag("entry_card_r1").performScrollTo().assertExists()
         composeRule.onNodeWithTag("entry_card_r2").assertExists()
+        composeRule.onNodeWithTag("entry_card_r3").assertExists()
+    }
+
+    @Test
+    fun flightStatsCalculator_parallelParity_matchesSequentialAcrossLargeDataset() = runBlocking {
+        val now = 1_750_000_000_000L
+        val moods = MoodTag.entries
+        val entries = (0 until 260).map { idx ->
+            val occurredAt = now - idx * 5_400_000L - (idx % 7) * 900_000L
+            FlightEntry(
+                id = "p_$idx",
+                occurredAtMillis = occurredAt,
+                durationMinutes = 8 + (idx % 25),
+                durationMillis = (8L + (idx % 25)) * 60_000L + (idx * 37L) % 1_000L,
+                mood = "${moods[idx % moods.size].name},${moods[(idx + 1) % moods.size].name}",
+                intensity = 1 + (idx % 5),
+                isFavorite = idx % 3 == 0
+            )
+        }
+        val todLabels = listOf("午夜", "凌晨", "上午", "下午", "夜晚")
+
+        val seqDash = FlightStatsCalculator.computeDashboard(entries, now)
+        val parDash = FlightStatsCalculator.computeDashboardParallel(entries, now)
+        assertEquals(seqDash, parDash)
+
+        val seqWeek = FlightStatsCalculator.computeTrendReport(entries, TrendPeriodMode.WEEK, 0, now, todLabels) { it.name }
+        val parWeek = FlightStatsCalculator.computeTrendReportParallel(entries, TrendPeriodMode.WEEK, 0, now, todLabels) { it.name }
+        assertEquals(seqWeek, parWeek)
+
+        val seqMonth = FlightStatsCalculator.computeTrendReport(entries, TrendPeriodMode.MONTH, 0, now, todLabels) { it.name }
+        val parMonth = FlightStatsCalculator.computeTrendReportParallel(entries, TrendPeriodMode.MONTH, 0, now, todLabels) { it.name }
+        assertEquals(seqMonth, parMonth)
+
+        // Verify DateTimeUtils day window cache stays exact across same-day and multi-day hops
+        for (i in 0 until 40) {
+            val t = now - i * 19_800_000L
+            DateTimeUtils.withDayKeyAndStart(t) { key, start ->
+                assertEquals(DateTimeUtils.dayKey(t), key)
+                assertEquals(DateTimeUtils.startOfDay(t), start)
+                assertTrue(t in start until (start + 90_000_000L))
+            }
+        }
+
+        // Verify ordered chunk aggregation helper
+        val aggregated = AppDispatchers.parallelAggregateChunked(
+            items = entries,
+            parallelThreshold = 64,
+            mapSlice = { list, start, end ->
+                var fav = 0
+                val ids = ArrayList<String>(end - start)
+                for (i in start until end) {
+                    if (list[i].isFavorite) fav++
+                    ids.add(list[i].id)
+                }
+                fav to ids
+            },
+            combine = { parts ->
+                parts.sumOf { it.first } to parts.flatMap { it.second }
+            }
+        )
+        assertEquals(entries.count { it.isFavorite }, aggregated.first)
+        assertEquals(entries.map { it.id }, aggregated.second)
     }
 }

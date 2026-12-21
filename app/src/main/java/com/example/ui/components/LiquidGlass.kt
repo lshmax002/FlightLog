@@ -132,10 +132,10 @@ private data class GlassSpec(
 
 private fun specFor(tier: LiquidGlassTier): GlassSpec = when (tier) {
     LiquidGlassTier.CARD -> GlassSpec(
-        blurRadius = 12.dp,
+        blurRadius = 10.dp,
         useVibrancy = false,
-        refractionHeight = 5.dp,
-        refractionAmount = 9.dp,
+        refractionHeight = 0.dp,
+        refractionAmount = 0.dp,
         depthEffect = false,
         chromaticAberration = false,
         useShadow = false,

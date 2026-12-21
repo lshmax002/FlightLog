@@ -96,6 +96,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -430,6 +431,7 @@ private fun AppRoot(
     val isDark = LocalFlightLogColors.current.isDark
     val liveBackdropEnabled = remember(appContext) { OemCompat.supportsLiveBackdrop(appContext) }
     val skyBackdrop = if (liveBackdropEnabled) rememberLayerBackdrop() else null
+    var isSkyPausedForSwipe by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -439,6 +441,7 @@ private fun AppRoot(
         ) {
             AtmosphericSkyBackground(
                 isDark = isDark,
+                paused = isSkyPausedForSwipe,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -470,7 +473,8 @@ private fun AppRoot(
                             },
                             isSavingApk = isSavingApk,
                             onSaveApk = onSaveApk,
-                            unlockTrigger = unlockTrigger
+                            unlockTrigger = unlockTrigger,
+                            onPagerBusyChanged = { isSkyPausedForSwipe = it }
                         )
                     } else {
                         WelcomeOnboardingScreen(
@@ -527,7 +531,8 @@ private fun FlightLogShell(
     onLockNow: () -> Unit,
     isSavingApk: Boolean,
     onSaveApk: () -> Unit,
-    unlockTrigger: Int = 0
+    unlockTrigger: Int = 0,
+    onPagerBusyChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -554,7 +559,15 @@ private fun FlightLogShell(
     val pagerScope = rememberCoroutineScope()
     val navDestRoute = backStackEntry?.destination?.route
     val isTopLevel = navDestRoute == null || navDestRoute == ROUTE_MAIN_TABS
-    val activeTabRoute = MainTab.entries.getOrElse(pagerState.currentPage) { MainTab.COUNTER }.route
+    val isPagerScrolling by remember { derivedStateOf { pagerState.isScrollInProgress } }
+    LaunchedEffect(isPagerScrolling, isTopLevel) {
+        onPagerBusyChanged(isTopLevel && isPagerScrolling)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onPagerBusyChanged(false) }
+    }
+    val activeTabIndex by remember { derivedStateOf { pagerState.currentPage } }
+    val activeTabRoute = MainTab.entries.getOrElse(activeTabIndex) { MainTab.COUNTER }.route
     val currentRoute = if (isTopLevel) activeTabRoute else navDestRoute.orEmpty()
 
     var showEditorSheet by rememberSaveable { mutableStateOf(false) }
@@ -836,6 +849,7 @@ private fun FlightLogShell(
             skyBackdrop
         }
 
+        val captureOverlayContent = contentBackdrop != null && (isTopLevel || activeToast != null)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -884,7 +898,7 @@ private fun FlightLogShell(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .then(if (contentBackdrop != null) Modifier.layerBackdrop(contentBackdrop) else Modifier)
+                                .then(if (captureOverlayContent) Modifier.layerBackdrop(contentBackdrop!!) else Modifier)
                         ) {
                     NavHost(
                         navController = navController,
@@ -928,17 +942,15 @@ private fun FlightLogShell(
                                 key = { page -> MainTab.entries[page].route },
                                 modifier = Modifier.fillMaxSize()
                             ) { pageIndex ->
-                                val offsetFrac = pagerState.currentPageOffsetFraction
-                                val pageDelta = pageIndex - pagerState.currentPage
-                                val isSwipingTowardPage = pagerState.isScrollInProgress && (
-                                    (pageDelta == 1 && offsetFrac > 0.01f) ||
-                                        (pageDelta == -1 && offsetFrac < -0.01f)
-                                    )
-                                val tabIsActive = isTopLevel && (
-                                    pagerState.currentPage == pageIndex ||
-                                        pagerState.settledPage == pageIndex ||
-                                        isSwipingTowardPage
-                                    )
+                                val tabIsActive by remember(pageIndex, isTopLevel) {
+                                    derivedStateOf {
+                                        isTopLevel && (
+                                            pagerState.currentPage == pageIndex ||
+                                                pagerState.settledPage == pageIndex ||
+                                                (pagerState.isScrollInProgress && kotlin.math.abs(pageIndex - pagerState.currentPage) <= 1)
+                                            )
+                                    }
+                                }
                                 CompositionLocalProvider(LocalPageActive provides tabIsActive) {
                                     when (pageIndex) {
                                         0 -> CounterScreen(

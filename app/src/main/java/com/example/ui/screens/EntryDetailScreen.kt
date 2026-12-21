@@ -309,15 +309,34 @@ fun EntryDetailScreen(
             // Compared to last time ("和上次相比") & Duration / Interval tiles
             val previousEntry = remember(allEntries, activeEntry.id) {
                 var alreadyDesc = true
-                for (i in 1 until allEntries.size) {
-                    if (allEntries[i - 1].occurredAtMillis < allEntries[i].occurredAtMillis) {
+                var activeIndex = -1
+                for (i in allEntries.indices) {
+                    val cur = allEntries[i]
+                    if (cur.id == activeEntry.id) activeIndex = i
+                    if (i > 0 && allEntries[i - 1].occurredAtMillis < cur.occurredAtMillis) {
                         alreadyDesc = false
-                        break
                     }
                 }
-                val ordered = if (alreadyDesc) allEntries else allEntries.sortedByDescending { it.occurredAtMillis }
-                val idx = ordered.indexOfFirst { it.id == activeEntry.id }
-                if (idx != -1 && idx + 1 < ordered.size) ordered[idx + 1] else null
+                if (activeIndex == -1) {
+                    null
+                } else if (alreadyDesc) {
+                    allEntries.getOrNull(activeIndex + 1)
+                } else {
+                    val targetTs = activeEntry.occurredAtMillis
+                    var best: FlightEntry? = null
+                    for (i in allEntries.indices) {
+                        if (i == activeIndex) continue
+                        val candidate = allEntries[i]
+                        val cts = candidate.occurredAtMillis
+                        if (cts < targetTs || (cts == targetTs && i > activeIndex)) {
+                            val currentBest = best
+                            if (currentBest == null || cts > currentBest.occurredAtMillis) {
+                                best = candidate
+                            }
+                        }
+                    }
+                    best
+                }
             }
             val compareText = remember(previousEntry, activeEntry.effectiveDurationMillis) {
                 val prevMs = previousEntry?.effectiveDurationMillis

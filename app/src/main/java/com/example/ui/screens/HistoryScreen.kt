@@ -311,7 +311,7 @@ fun HistoryScreen(
                 Color.White.copy(alpha = 0.56f)
             }
             val outerBackdrop = LocalLiquidBackdrop.current
-            val listBackdrop = if (outerBackdrop != null) rememberLayerBackdrop() else null
+            val listBackdrop = if (outerBackdrop != null && selectionMode) rememberLayerBackdrop() else null
             val localOverlayBackdrop = if (outerBackdrop != null && listBackdrop != null) {
                 rememberCombinedBackdrop(outerBackdrop, listBackdrop)
             } else {

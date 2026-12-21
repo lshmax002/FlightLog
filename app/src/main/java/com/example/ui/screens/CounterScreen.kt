@@ -50,11 +50,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import com.example.ui.components.LocalPageActive
+import kotlin.math.PI
+import kotlin.math.cos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -102,16 +107,14 @@ import com.example.ui.components.RocketEasterEggState
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.WeeklyGoalZone
 import com.example.ui.components.performConfirmHaptic
-import com.example.ui.components.performRejectHaptic
 import com.example.ui.components.performTapHaptic
-import com.example.ui.components.performTickHaptic
-import com.example.ui.components.pressScale
 import com.example.ui.components.resolveWeeklyGoalZone
 import com.example.ui.components.weeklyGoalProgressColor
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoHeroTimerStyle
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.util.RocketHaptics
 import com.example.widget.FlightWidgetUpdater
 import kotlinx.coroutines.delay
 
@@ -155,9 +158,8 @@ fun CounterScreen(
         is UiState.Success -> {
             val entries = entriesState.data
             val view = LocalView.current
+            val context = LocalContext.current
             var dissolvingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-            var pressedRecentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-            var touchAnchoredDissolveIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             var pendingCommitHiddenIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             // Only wake fallback summary computation when precomputed CPU state is not supplied.
             var minuteBucket by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
@@ -216,23 +218,11 @@ fun CounterScreen(
                 }
             }
             LaunchedEffect(activeRecent, dissolvingIds) {
-                val visibleIds = activeRecent.mapTo(HashSet()) { it.id }
                 if (dissolvingIds.isNotEmpty()) {
+                    val visibleIds = activeRecent.mapTo(HashSet()) { it.id }
                     val validDissolving = dissolvingIds.filterTo(LinkedHashSet()) { it in visibleIds }
                     if (validDissolving.size != dissolvingIds.size) {
                         dissolvingIds = validDissolving
-                    }
-                }
-                if (touchAnchoredDissolveIds.isNotEmpty()) {
-                    val validAnchored = touchAnchoredDissolveIds.filterTo(LinkedHashSet()) { it in visibleIds }
-                    if (validAnchored.size != touchAnchoredDissolveIds.size) {
-                        touchAnchoredDissolveIds = validAnchored
-                    }
-                }
-                if (pressedRecentIds.isNotEmpty()) {
-                    val validPressed = pressedRecentIds.filterTo(LinkedHashSet()) { it in visibleIds }
-                    if (validPressed.size != pressedRecentIds.size) {
-                        pressedRecentIds = validPressed
                     }
                 }
             }
@@ -547,11 +537,9 @@ fun CounterScreen(
                                 durationMillis = 2000,
                                 onDissolveFinished = {
                                     if (entry.id !in pendingCommitHiddenIds) {
-                                        view.performConfirmHaptic()
+                                        RocketHaptics.playDissolveComplete(context)
                                         pendingCommitHiddenIds = pendingCommitHiddenIds + entry.id
                                         dissolvingIds = dissolvingIds - entry.id
-                                        touchAnchoredDissolveIds = touchAnchoredDissolveIds - entry.id
-                                        pressedRecentIds = pressedRecentIds - entry.id
                                         onHideFromRecent(entry.id)
                                     }
                                 },
@@ -573,25 +561,13 @@ fun CounterScreen(
                                     onClick = {
                                         if (!isDissolving) onEntryClick(entry.id)
                                     },
-                                    onLongClick = {
-                                        if (!isDissolving) {
-                                            view.performTickHaptic()
+                                    onHoldDissolveStart = {
+                                        if (entry.id !in pendingCommitHiddenIds) {
                                             dissolvingIds = dissolvingIds + entry.id
-                                            if (entry.id in pressedRecentIds) {
-                                                touchAnchoredDissolveIds = touchAnchoredDissolveIds + entry.id
-                                            }
                                         }
                                     },
-                                    onPressChange = { pressed ->
-                                        if (pressed) {
-                                            pressedRecentIds = pressedRecentIds + entry.id
-                                        } else {
-                                            pressedRecentIds = pressedRecentIds - entry.id
-                                            if (entry.id in touchAnchoredDissolveIds) {
-                                                touchAnchoredDissolveIds = touchAnchoredDissolveIds - entry.id
-                                                dissolvingIds = dissolvingIds - entry.id
-                                            }
-                                        }
+                                    onHoldDissolveCancel = {
+                                        dissolvingIds = dissolvingIds - entry.id
                                     },
                                     showDatePrefix = true,
                                     onToggleFavorite = {
@@ -917,15 +893,24 @@ private fun StopwatchActionButton(
 
 @Composable
 private fun PulsingRecordingDot(color: Color) {
-    val infinite = rememberInfiniteTransition(label = "rec_dot")
-    val pulseState = infinite.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(720, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "rec_dot_pulse"
-    )
+    val isPageActive = LocalPageActive.current
+    val pulsePhase = remember { mutableFloatStateOf(0.5f) }
+    LaunchedEffect(isPageActive) {
+        if (!isPageActive) return@LaunchedEffect
+        var elapsed = 0f
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (lastNanos != 0L) {
+                    elapsed += ((now - lastNanos) * 1e-9).toFloat().coerceIn(0f, 0.05f)
+                    pulsePhase.floatValue = 0.675f - 0.325f * cos(elapsed * (PI.toFloat() / 0.72f))
+                }
+                lastNanos = now
+            }
+        }
+    }
     Canvas(modifier = Modifier.size(10.dp)) {
-        val p = pulseState.value
+        val p = pulsePhase.floatValue
         val c = center
         drawCircle(color = color.copy(alpha = 0.32f * p), radius = (3.2f + p * 1.8f).dp.toPx(), center = c)
         drawCircle(color = color, radius = 2.6.dp.toPx(), center = c)

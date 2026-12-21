@@ -64,27 +64,47 @@ object RocketHaptics {
      */
     fun pulseGentleDissolve(context: Context, progress: Float): Long {
         val p = progress.coerceIn(0f, 1f)
-        val nextDelayMs = (148.0 - 86.0 * p.toDouble().pow(1.1)).roundToLong().coerceIn(60L, 150L)
+        val nextDelayMs = (154.0 - 94.0 * p.toDouble().pow(1.12)).roundToLong().coerceIn(58L, 154L)
         val vibrator = getVibrator(context) ?: return nextDelayMs
 
         val supportsAmp = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             runCatching { vibrator.hasAmplitudeControl() }.getOrDefault(false)
 
         if (supportsAmp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val durationMs = (8.0 + 8.0 * p).roundToLong().coerceIn(8L, 16L)
-            val amplitude = (14.0 + 62.0 * p.toDouble().pow(1.45)).roundToInt().coerceIn(12, 76)
+            val durationMs = (7.0 + 8.0 * p).roundToLong().coerceIn(7L, 15L)
+            val amplitude = (12.0 + 60.0 * p.toDouble().pow(1.45)).roundToInt().coerceIn(12, 72)
             vibrateEffect(vibrator, VibrationEffect.createOneShot(durationMs, amplitude))
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val durationMs = (6.0 + 6.0 * p.toDouble().pow(1.2)).roundToLong().coerceIn(6L, 12L)
+            val durationMs = (5.0 + 7.0 * p.toDouble().pow(1.25)).roundToLong().coerceIn(5L, 12L)
             vibrateEffect(vibrator, VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
         } else {
-            val durationMs = (6.0 + 6.0 * p.toDouble().pow(1.2)).roundToLong().coerceIn(6L, 12L)
+            val durationMs = (5.0 + 7.0 * p.toDouble().pow(1.25)).roundToLong().coerceIn(5L, 12L)
             runCatching {
                 @Suppress("DEPRECATION")
                 vibrator.vibrate(durationMs)
             }
         }
         return nextDelayMs
+    }
+
+    /** Soft airy tactile double-nudge when the 2-second record dissolve completes. */
+    fun playDissolveComplete(context: Context) {
+        val vibrator = getVibrator(context) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            runCatching { vibrator.hasAmplitudeControl() }.getOrDefault(false)
+        ) {
+            val timings = longArrayOf(0, 14, 38, 18)
+            val amplitudes = intArrayOf(0, 76, 0, 52)
+            vibrateEffect(vibrator, VibrationEffect.createWaveform(timings, amplitudes, -1))
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val timings = longArrayOf(0, 12, 40, 14)
+            vibrateEffect(vibrator, VibrationEffect.createWaveform(timings, -1))
+        } else {
+            runCatching {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(longArrayOf(0, 12, 40, 14), -1)
+            }
+        }
     }
 
     /** Crisp accent thump when stepping into T-3, T-2, or T-1. */
