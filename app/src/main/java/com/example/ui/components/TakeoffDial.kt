@@ -1315,7 +1315,7 @@ private fun LaunchDialButton(
                                         val spinU = smoothStep(0.52f, 0.90f, charge)
 
                                         val idleRoll = if (!launching && press < 0.05f && charge < 0.01f) {
-                                            (floatNorm - 0.5f) * 9.5f
+                                            -floatNorm * 10.0f
                                         } else 0f
                                         val idlePitch = if (!launching && press < 0.05f && charge < 0.01f) {
                                             (floatNorm - 0.5f) * 5.0f
@@ -1327,16 +1327,16 @@ private fun LaunchDialButton(
                                             48f - (1f - returnU) * 10f
                                         }
                                         val bankDeg = if (!launching) {
-                                            (-11f + idleRoll - press * 5f * (1f - charge)) * (1f - rotateVerticalU) +
-                                                sin(rotateVerticalU * PI).toFloat() * 16f +
+                                            (-14f + idleRoll - press * 6f * (1f - charge)) * (1f - rotateVerticalU) -
+                                                sin(rotateVerticalU * PI).toFloat() * 18f +
                                                 spinU * 360f
                                         } else {
-                                            -11f - (1f - returnU) * 18f
+                                            -14f - (1f - returnU) * 18f
                                         }
                                         val pitchDeg = if (!launching) {
-                                            -36f + idlePitch - press * 4f * (1f - charge) - 10f * rotateVerticalU + 12f * foldU
+                                            -34f + idlePitch - press * 4f * (1f - charge) - 8f * rotateVerticalU + 12f * foldU
                                         } else {
-                                            -36f - (1f - returnU) * 10f
+                                            -34f - (1f - returnU) * 10f
                                         }
                                         val planeScale = (0.72f + 0.28f * returnU + returnOvershoot) *
                                             (1f - (if (!launching) press * 0.06f * (1f - charge) else 0f) + rotateVerticalU * 0.14f) *
@@ -1347,7 +1347,7 @@ private fun LaunchDialButton(
                                                 cx - returnShift - crouch * 0.72f,
                                                 cy + returnShift * 0.72f + crouch + idleFloat
                                             ),
-                                            radiusPx = 29.dp.toPx() * planeScale,
+                                            radiusPx = 28.dp.toPx() * planeScale,
                                             headingDeg = headingDeg,
                                             bankDeg = bankDeg,
                                             pitchDeg = pitchDeg,
@@ -1724,11 +1724,11 @@ private fun DrawScope.drawTakeoffChoreography(
         }
         // Exact same sculpted 3D ceramic paper plane banking dynamically through the climb
         val headingDeg = angleDeg + 90f
-        val bankDeg = -11f + 46f * sin(flightT * PI).toFloat()
-        val pitchDeg = -36f - 14f * flightT
+        val bankDeg = -14f - 32f * sin(flightT * PI).toFloat()
+        val pitchDeg = -34f - 12f * flightT
         drawPaperPlane3D(
             center = pos,
-            radiusPx = 29.dp.toPx() * perspectiveScale,
+            radiusPx = 28.dp.toPx() * perspectiveScale,
             headingDeg = headingDeg,
             bankDeg = bankDeg,
             pitchDeg = pitchDeg,
