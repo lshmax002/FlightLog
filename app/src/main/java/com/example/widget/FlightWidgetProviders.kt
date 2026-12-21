@@ -1616,7 +1616,7 @@ object FlightWidgetUpdater {
         context: Context,
         size: WidgetSize,
         hideNumbers: Boolean = false,
-        widgetThemeMode: WidgetThemeMode = WidgetThemeMode.FOLLOW_SYSTEM,
+        widgetThemeMode: WidgetThemeMode = WidgetThemeMode.FOLLOW_APP,
         appThemeMode: ThemeMode = ThemeMode.SYSTEM,
         gender: UserGender = UserGender.MALE
     ): PinRequestResult {

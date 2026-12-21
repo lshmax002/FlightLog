@@ -109,7 +109,7 @@ enum class WidgetThemeMode {
 
     companion object {
         fun fromRaw(raw: String?): WidgetThemeMode =
-            entries.firstOrNull { it.name == raw } ?: FOLLOW_SYSTEM
+            entries.firstOrNull { it.name == raw } ?: FOLLOW_APP
     }
 }
 
@@ -269,7 +269,7 @@ data class UserPreferences(
     val quietGoalDays: Int = 0, // 0 = unset
     val screenSecure: Boolean = false, // Default OFF; users can enable in Settings
     val widgetHideNumbers: Boolean = false,
-    val widgetThemeMode: WidgetThemeMode = WidgetThemeMode.FOLLOW_SYSTEM,
+    val widgetThemeMode: WidgetThemeMode = WidgetThemeMode.FOLLOW_APP,
     val pinEnabled: Boolean = false,
     val pinHash: String = "",
     val pinSalt: String = "",

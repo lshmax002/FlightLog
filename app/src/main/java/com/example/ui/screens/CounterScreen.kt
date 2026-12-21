@@ -7,9 +7,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -39,7 +41,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -88,9 +89,7 @@ import com.example.ui.components.AnimatedCounterDigit
 import com.example.ui.components.AppIcons
 import com.example.ui.components.AvionicsCard
 import com.example.ui.components.AvionicsProgressBar
-import com.example.ui.components.DialogActionButton
-import com.example.ui.components.DialogActionColumn
-import com.example.ui.components.DialogActionStyle
+import com.example.ui.components.DissolvingRecordContainer
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.EntryListItemCard
 import com.example.ui.components.ErrorStateCard
@@ -158,11 +157,12 @@ fun CounterScreen(
             val entries = entriesState.data
             val haptic = LocalHapticFeedback.current
             val view = LocalView.current
-            var hideConfirmTarget by remember { mutableStateOf<FlightEntry?>(null) }
+            var dissolvingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var pendingCommitHiddenIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             // Only wake fallback summary computation when precomputed CPU state is not supplied.
             var minuteBucket by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
-            LaunchedEffect(precomputedSummary == null) {
-                if (precomputedSummary == null) {
+            LaunchedEffect(precomputedSummary == null || precomputedRecent == null) {
+                if (precomputedSummary == null || precomputedRecent == null) {
                     while (true) {
                         val now = System.currentTimeMillis()
                         minuteBucket = now / 60_000L
@@ -174,11 +174,55 @@ fun CounterScreen(
             val summary = precomputedSummary ?: remember(entries, minuteBucket) {
                 FlightStatsCalculator.computeDashboard(entries, System.currentTimeMillis())
             }
-            val recent = precomputedRecent ?: remember(entries) {
-                FlightStatsCalculator.recentEntries(entries, 3)
+            val recentBase = precomputedRecent ?: remember(entries, minuteBucket) {
+                FlightStatsCalculator.recentEntries(entries, 3, System.currentTimeMillis())
             }
-            val hiddenRecentCount = precomputedHiddenRecentCount ?: remember(entries) {
-                entries.count { it.hiddenFromRecent }
+            val hiddenRecentBase = precomputedHiddenRecentCount ?: remember(entries, minuteBucket) {
+                FlightStatsCalculator.hiddenRecentCount(entries, System.currentTimeMillis())
+            }
+            val activeRecent = remember(entries, recentBase, pendingCommitHiddenIds, minuteBucket) {
+                if (pendingCommitHiddenIds.isEmpty()) {
+                    recentBase
+                } else {
+                    FlightStatsCalculator.recentEntries(
+                        entriesDesc = entries,
+                        limit = 3,
+                        nowMillis = System.currentTimeMillis(),
+                        excludeIds = pendingCommitHiddenIds
+                    )
+                }
+            }
+            val hiddenRecentCount = remember(entries, hiddenRecentBase, pendingCommitHiddenIds, minuteBucket) {
+                if (pendingCommitHiddenIds.isEmpty()) {
+                    hiddenRecentBase
+                } else {
+                    FlightStatsCalculator.hiddenRecentCount(
+                        entries = entries,
+                        nowMillis = System.currentTimeMillis(),
+                        extraHiddenIds = pendingCommitHiddenIds
+                    )
+                }
+            }
+            LaunchedEffect(entries, pendingCommitHiddenIds) {
+                if (pendingCommitHiddenIds.isNotEmpty()) {
+                    val cutoff = System.currentTimeMillis() - FlightStatsCalculator.RECENT_WINDOW_MILLIS
+                    val stillPending = pendingCommitHiddenIds.filterTo(LinkedHashSet()) { id ->
+                        val match = entries.firstOrNull { it.id == id }
+                        match != null && !match.hiddenFromRecent && match.occurredAtMillis >= cutoff
+                    }
+                    if (stillPending.size != pendingCommitHiddenIds.size) {
+                        pendingCommitHiddenIds = stillPending
+                    }
+                }
+            }
+            LaunchedEffect(activeRecent, dissolvingIds) {
+                if (dissolvingIds.isNotEmpty()) {
+                    val visibleIds = activeRecent.mapTo(HashSet()) { it.id }
+                    val validDissolving = dissolvingIds.filterTo(LinkedHashSet()) { it in visibleIds }
+                    if (validDissolving.size != dissolvingIds.size) {
+                        dissolvingIds = validDissolving
+                    }
+                }
             }
 
             val topBarInset = LocalTopGlassBarInset.current
@@ -439,43 +483,92 @@ fun CounterScreen(
                         )
                     }
 
-                    if (recent.isEmpty()) {
+                    if (activeRecent.isEmpty()) {
                         item(key = "recent_empty") {
-                            if (entries.isNotEmpty()) {
-                                RecentAllHiddenCard(
-                                    hiddenCount = hiddenRecentCount.coerceAtLeast(entries.size),
-                                    onRestoreAll = onUnhideAllRecent,
-                                    onViewHistory = onViewAllHistory,
-                                    modifier = Modifier.animateItem()
-                                )
-                            } else if (preferences.gender == com.example.model.UserGender.FEMALE) {
-                                com.example.ui.components.OreTruckEmptyStateCard(
-                                    title = stringResource(R.string.counter_no_record_yet_female),
-                                    subtitle = stringResource(R.string.ore_truck_subtitle_female),
-                                    modifier = Modifier.animateItem()
-                                )
-                            } else {
-                                EmptyStateCard(
-                                    title = stringResource(R.string.counter_no_record_yet),
-                                    subtitle = stringResource(R.string.counter_ready_hint),
-                                    modifier = Modifier.animateItem()
-                                )
+                            when {
+                                hiddenRecentCount > 0 -> {
+                                    RecentAllHiddenCard(
+                                        hiddenCount = hiddenRecentCount,
+                                        onRestoreAll = onUnhideAllRecent,
+                                        onViewHistory = onViewAllHistory,
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                                entries.isNotEmpty() && preferences.gender == com.example.model.UserGender.FEMALE -> {
+                                    com.example.ui.components.OreTruckEmptyStateCard(
+                                        title = stringResource(R.string.recent_empty_24h_title),
+                                        subtitle = stringResource(R.string.recent_empty_24h_subtitle_female),
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                                entries.isNotEmpty() -> {
+                                    EmptyStateCard(
+                                        title = stringResource(R.string.recent_empty_24h_title),
+                                        subtitle = stringResource(R.string.recent_empty_24h_subtitle),
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                                preferences.gender == com.example.model.UserGender.FEMALE -> {
+                                    com.example.ui.components.OreTruckEmptyStateCard(
+                                        title = stringResource(R.string.counter_no_record_yet_female),
+                                        subtitle = stringResource(R.string.ore_truck_subtitle_female),
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+                                else -> {
+                                    EmptyStateCard(
+                                        title = stringResource(R.string.counter_no_record_yet),
+                                        subtitle = stringResource(R.string.counter_ready_hint),
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
                             }
                         }
                     } else {
-                        items(recent, key = { it.id }) { entry ->
-                            EntryListItemCard(
-                                entry = entry,
-                                intervalMillis = intervalMap[entry.id],
-                                onClick = { onEntryClick(entry.id) },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    hideConfirmTarget = entry
+                        items(activeRecent, key = { it.id }) { entry ->
+                            val isDissolving = entry.id in dissolvingIds
+                            DissolvingRecordContainer(
+                                seedKey = entry.id,
+                                isDissolving = isDissolving,
+                                isFavorite = entry.isFavorite,
+                                durationMillis = 2000,
+                                onDissolveFinished = {
+                                    if (entry.id !in pendingCommitHiddenIds) {
+                                        pendingCommitHiddenIds = pendingCommitHiddenIds + entry.id
+                                        dissolvingIds = dissolvingIds - entry.id
+                                        onHideFromRecent(entry.id)
+                                    }
                                 },
-                                showDatePrefix = true,
-                                onToggleFavorite = { onToggleFavorite(entry.id) },
-                                modifier = Modifier.animateItem()
-                            )
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = tween(
+                                        durationMillis = 420,
+                                        easing = FlightMotion.EmphasizedDecelerate
+                                    ),
+                                    placementSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    ),
+                                    fadeOutSpec = tween(durationMillis = 80)
+                                )
+                            ) {
+                                EntryListItemCard(
+                                    entry = entry,
+                                    intervalMillis = intervalMap[entry.id],
+                                    onClick = {
+                                        if (!isDissolving) onEntryClick(entry.id)
+                                    },
+                                    onLongClick = {
+                                        if (!isDissolving) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            dissolvingIds = dissolvingIds + entry.id
+                                        }
+                                    },
+                                    showDatePrefix = true,
+                                    onToggleFavorite = {
+                                        if (!isDissolving) onToggleFavorite(entry.id)
+                                    }
+                                )
+                            }
                         }
                         if (hiddenRecentCount > 0) {
                             item(key = "recent_hidden_restore") {
@@ -512,53 +605,6 @@ fun CounterScreen(
 
                     item { Spacer(modifier = Modifier.height(12.dp)) }
                 }
-            }
-
-            val pendingHideEntry = hideConfirmTarget
-            if (pendingHideEntry != null) {
-                val formattedStamp = remember(pendingHideEntry.occurredAtMillis) {
-                    "${DateTimeUtils.formatFullDate(pendingHideEntry.occurredAtMillis)} ${DateTimeUtils.formatTimeWithMillis(pendingHideEntry.occurredAtMillis)}"
-                }
-                AlertDialog(
-                    onDismissRequest = { hideConfirmTarget = null },
-                    modifier = Modifier.testTag("hide_recent_confirm_dialog"),
-                    shape = RoundedCornerShape(26.dp),
-                    title = {
-                        Text(
-                            text = stringResource(R.string.recent_hide_dialog_title),
-                            fontWeight = FontWeight.Bold
-                        )
-                    },
-                    text = {
-                        Text(
-                            text = stringResource(R.string.recent_hide_dialog_message, formattedStamp)
-                        )
-                    },
-                    confirmButton = {
-                        DialogActionColumn {
-                            DialogActionButton(
-                                text = stringResource(R.string.recent_hide_confirm),
-                                onClick = {
-                                    view.performConfirmHaptic()
-                                    val targetId = pendingHideEntry.id
-                                    hideConfirmTarget = null
-                                    onHideFromRecent(targetId)
-                                },
-                                style = DialogActionStyle.PRIMARY,
-                                testTag = "confirm_hide_recent_button"
-                            )
-                            DialogActionButton(
-                                text = stringResource(R.string.detail_cancel),
-                                onClick = {
-                                    view.performTapHaptic()
-                                    hideConfirmTarget = null
-                                },
-                                style = DialogActionStyle.OUTLINED,
-                                testTag = "cancel_hide_recent_button"
-                            )
-                        }
-                    }
-                )
             }
         }
     }

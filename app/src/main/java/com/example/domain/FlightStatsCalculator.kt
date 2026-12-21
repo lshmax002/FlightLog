@@ -119,12 +119,33 @@ object FlightStatsCalculator {
             .sortedByDescending { it.dayStartMillis }
     }
 
-    fun recentEntries(entriesDesc: List<FlightEntry>, limit: Int): List<FlightEntry> =
-        entriesDesc.ensureSortedDesc()
+    const val RECENT_WINDOW_MILLIS: Long = 24L * 60L * 60L * 1000L
+
+    fun recentEntries(
+        entriesDesc: List<FlightEntry>,
+        limit: Int,
+        nowMillis: Long = System.currentTimeMillis(),
+        excludeIds: Set<String> = emptySet()
+    ): List<FlightEntry> {
+        val cutoffMillis = nowMillis - RECENT_WINDOW_MILLIS
+        return entriesDesc.ensureSortedDesc()
             .asSequence()
-            .filterNot { it.hiddenFromRecent }
+            .filter { it.occurredAtMillis >= cutoffMillis }
+            .filterNot { it.hiddenFromRecent || it.id in excludeIds }
             .take(limit)
             .toList()
+    }
+
+    fun hiddenRecentCount(
+        entries: List<FlightEntry>,
+        nowMillis: Long = System.currentTimeMillis(),
+        extraHiddenIds: Set<String> = emptySet()
+    ): Int {
+        val cutoffMillis = nowMillis - RECENT_WINDOW_MILLIS
+        return entries.count { entry ->
+            entry.occurredAtMillis >= cutoffMillis && (entry.hiddenFromRecent || entry.id in extraHiddenIds)
+        }
+    }
 
     fun computeDashboard(entriesDesc: List<FlightEntry>, nowMillis: Long): DashboardSummary {
         if (entriesDesc.isEmpty()) return DashboardSummary()

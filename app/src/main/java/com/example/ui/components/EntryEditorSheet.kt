@@ -889,7 +889,7 @@ fun EntryEditorSheet(
 
             // 3. Mood tags (多选)
             EditorSectionHeader(
-                icon = AppIcons.Spa,
+                icon = AppIcons.Mood,
                 title = stringResource(R.string.editor_mood_section_title),
                 accent = MaterialTheme.colorScheme.secondary,
                 optional = true,

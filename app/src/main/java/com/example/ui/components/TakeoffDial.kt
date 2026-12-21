@@ -29,8 +29,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -88,13 +85,25 @@ import com.example.ui.theme.GeyserWaterLight
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.RocketAccentGold
+import com.example.ui.theme.RocketAuroraCyan
+import com.example.ui.theme.RocketAuroraEmerald
+import com.example.ui.theme.RocketAuroraRose
+import com.example.ui.theme.RocketAuroraViolet
+import com.example.ui.theme.RocketCosmosEmber
+import com.example.ui.theme.RocketCosmosHorizon
+import com.example.ui.theme.RocketCosmosMid
+import com.example.ui.theme.RocketCosmosZenith
 import com.example.ui.theme.RocketFlameAmber
 import com.example.ui.theme.RocketFlameCore
+import com.example.ui.theme.RocketFlameCrimson
 import com.example.ui.theme.RocketFlameGold
+import com.example.ui.theme.RocketSmokeCool
+import com.example.ui.theme.RocketSmokeWarm
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlinx.coroutines.delay
@@ -274,6 +283,7 @@ fun OrbitalTakeoffDial(
     )
 
     val extended = LocalFlightLogColors.current
+    val takeoffPlaneScratch = remember { PaperPlane3DScratch() }
     val primary = MaterialTheme.colorScheme.primary
     val secondary = extended.glowSecondary
     val tertiary = MaterialTheme.colorScheme.tertiary
@@ -664,15 +674,12 @@ fun OrbitalTakeoffDial(
             }
         )
 
-        // 3. Foreground takeoff choreography: flash, sparks, triple contrail, wake glints, 3-facet plane
+        // 3. Foreground takeoff choreography: flash, sparks, triple contrail, wingtip vortices & the EXACT same 3D plane
         if (isLaunching) {
             Spacer(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithCache {
-                        val upperPath = Path()
-                        val lowerPath = Path()
-                        val creasePath = Path()
                         val starPath = Path()
                         val flashR = 88.dp.toPx().coerceAtLeast(1f)
                         val flashCoreBrush = Brush.radialGradient(
@@ -718,7 +725,8 @@ fun OrbitalTakeoffDial(
                                     secondary = secondary,
                                     tertiary = tertiary,
                                     bright = bright,
-                                    creaseColor = lerp(primary, onBackground, 0.38f),
+                                    isDark = extended.isDark,
+                                    planeScratch = takeoffPlaneScratch,
                                     flashCoreBrush = flashCoreBrush,
                                     flashR = flashR,
                                     planeHaloBrush = planeHaloBrush,
@@ -727,9 +735,6 @@ fun OrbitalTakeoffDial(
                                     thrusterR = thrusterR,
                                     badgeAuraBrush = if (showPlusOneBadge) badgeAuraBrush else null,
                                     badgeAuraR = badgeAuraR,
-                                    upperPath = upperPath,
-                                    lowerPath = lowerPath,
-                                    creasePath = creasePath,
                                     starPath = starPath
                                 )
                             }
@@ -821,6 +826,8 @@ private fun LaunchDialButton(
         }
     )
     val excavatorPath = remember { Path() }
+    val rocketMorphPaths = remember { RocketScratchPaths() }
+    val heroPlaneScratch = remember { PaperPlane3DScratch() }
 
     Box(
         modifier = Modifier
@@ -1036,7 +1043,7 @@ private fun LaunchDialButton(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(top = 2.dp)
+            modifier = Modifier.padding(top = if (!isFemale && !isTimerRunning) 0.dp else 2.dp)
         ) {
             if (isFemale && !isTimerRunning) {
                 Canvas(
@@ -1087,51 +1094,317 @@ private fun LaunchDialButton(
                         path = excavatorPath
                     )
                 }
-            } else {
+            } else if (isTimerRunning) {
                 Icon(
-                    imageVector = if (isTimerRunning) AppIcons.Timer else Icons.AutoMirrored.Rounded.Send,
+                    imageVector = AppIcons.Timer,
                     contentDescription = buttonCd,
                     modifier = Modifier
                         .size(38.dp)
                         .graphicsLayer {
-                            val t = launchProgress.value
                             val press = pressProgressState.value
-                            val charge = rocketState?.chargeAnim?.value ?: 0f
-                            val launching = !isTimerRunning && pulseTrigger > 0 && t < 0.999f
-                            val planeAlpha = when {
-                                isRocketLaunching -> 0f
-                                !launching -> 1f
-                                t < 0.035f -> 1f - (t / 0.035f)
-                                t < 0.70f -> 0f
-                                else -> ((t - 0.70f) / 0.30f).coerceIn(0f, 1f)
-                            }
-                            val returnU = if (launching && t >= 0.70f) {
-                                val u = ((t - 0.70f) / 0.30f).coerceIn(0f, 1f)
-                                1f - (1f - u).pow(3)
-                            } else 1f
-                            val returnShift = (1f - returnU) * 28.dp.toPx()
-                            val crouch = if (!launching && !isTimerRunning) press * 4.5.dp.toPx() * (1f - charge) else 0f
-                            val chargeLift = if (!isTimerRunning) -charge * 6.dp.toPx() else 0f
-                            alpha = planeAlpha
-                            translationX = -returnShift - crouch
-                            translationY = returnShift + crouch + chargeLift
-                            rotationZ = if (!launching && !isTimerRunning) {
-                                -press * 6f * (1f - charge) - charge * 55f
-                            } else 0f
-                            val s = (0.68f + 0.32f * returnU) *
-                                (1f - (if (!launching) press * 0.06f * (1f - charge) else 0f) + charge * 0.16f)
+                            val s = 1f - press * 0.06f
                             scaleX = s
                             scaleY = s
+                        },
+                    tint = tertiary
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(76.dp)
+                        .drawWithCache {
+                            val unitR = 100f
+                            val glowCenter = Offset(size.width * 0.50f, size.height * 0.54f)
+                            val shadowCenter = Offset(size.width * 0.50f, size.height * 0.80f)
+                            val ambientBrush = Brush.radialGradient(
+                                colors = if (isDark) {
+                                    listOf(
+                                        primary.copy(alpha = 0.34f),
+                                        secondary.copy(alpha = 0.16f),
+                                        Color.Transparent
+                                    )
+                                } else {
+                                    listOf(
+                                        Color(0xFF1D4ED8).copy(alpha = 0.16f),
+                                        Color(0xFF0EA5E9).copy(alpha = 0.10f),
+                                        Color.Transparent
+                                    )
+                                },
+                                center = glowCenter,
+                                radius = (size.width * 0.56f).coerceAtLeast(1f)
+                            )
+                            val contactShadowBrush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFF0B1F3A).copy(alpha = if (isDark) 0.44f else 0.18f),
+                                    Color.Transparent
+                                ),
+                                center = shadowCenter,
+                                radius = (size.width * 0.36f).coerceAtLeast(1f)
+                            )
+                            val chargeBloomBrush = Brush.radialGradient(
+                                colors = listOf(
+                                    RocketFlameCore.copy(alpha = 0.90f),
+                                    RocketFlameGold.copy(alpha = 0.65f),
+                                    RocketFlameAmber.copy(alpha = 0.32f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.50f, size.height * 0.54f),
+                                radius = (size.width * 0.62f).coerceAtLeast(1f)
+                            )
+                            val morphBrushes = RocketCachedBrushes(
+                                unitRadius = unitR,
+                                cosmosBrush = Brush.verticalGradient(listOf(RocketCosmosZenith, RocketCosmosMid, RocketCosmosHorizon, RocketCosmosEmber)),
+                                vignetteBrush = Brush.radialGradient(listOf(Color.Transparent, RocketCosmosZenith)),
+                                unitGoldGlow = Brush.radialGradient(
+                                    colors = listOf(RocketFlameGold, RocketAccentGold.copy(alpha = 0.42f), Color.Transparent),
+                                    center = Offset.Zero,
+                                    radius = unitR
+                                ),
+                                unitFlameGlow = Brush.radialGradient(
+                                    colors = listOf(RocketFlameGold, RocketFlameAmber.copy(alpha = 0.62f), RocketFlameCrimson.copy(alpha = 0.22f), Color.Transparent),
+                                    center = Offset.Zero,
+                                    radius = unitR
+                                ),
+                                unitWhiteGlow = Brush.radialGradient(
+                                    colors = listOf(RocketFlameCore, RocketFlameGold.copy(alpha = 0.55f), Color.Transparent),
+                                    center = Offset.Zero,
+                                    radius = unitR
+                                ),
+                                unitCyanGlow = Brush.radialGradient(
+                                    colors = listOf(RocketAuroraCyan, RocketAuroraCyan.copy(alpha = 0.35f), Color.Transparent),
+                                    center = Offset.Zero,
+                                    radius = unitR
+                                ),
+                                unitRoseGlow = Brush.radialGradient(
+                                    colors = listOf(RocketAuroraRose, RocketAuroraRose.copy(alpha = 0.35f), Color.Transparent),
+                                    center = Offset.Zero,
+                                    radius = unitR
+                                ),
+                                unitVioletGlow = Brush.radialGradient(
+                                    colors = listOf(RocketAuroraViolet, RocketAuroraViolet.copy(alpha = 0.35f), Color.Transparent),
+                                    center = Offset.Zero,
+                                    radius = unitR
+                                ),
+                                unitSmokeWarm = Brush.radialGradient(
+                                    colors = listOf(RocketSmokeWarm.copy(alpha = 0.85f), RocketFlameAmber.copy(alpha = 0.30f), Color.Transparent),
+                                    center = Offset.Zero,
+                                    radius = unitR
+                                ),
+                                unitSmokeCool = Brush.radialGradient(
+                                    colors = listOf(RocketSmokeCool.copy(alpha = 0.55f), RocketCosmosMid.copy(alpha = 0.16f), Color.Transparent),
+                                    center = Offset.Zero,
+                                    radius = unitR
+                                )
+                            )
+                            onDrawBehind {
+                                val t = launchProgress.value
+                                val press = pressProgressState.value
+                                val launching = pulseTrigger > 0 && t < 0.999f
+                                val charge = rocketState?.chargeAnim?.value ?: 0f
+                                val phase = rocketState?.phaseSeconds ?: 0f
+                                val floatNorm = beaconPulseProvider().coerceIn(0f, 1f)
+                                val visibility = when {
+                                    isRocketLaunching -> 0f
+                                    !launching -> 1f
+                                    t < 0.025f -> 1f - (t / 0.025f)
+                                    t < 0.70f -> 0f
+                                    else -> ((t - 0.70f) / 0.30f).coerceIn(0f, 1f)
+                                }
+                                if (visibility > 0.005f) {
+                                    val cx = size.width * 0.50f
+                                    val cyBase = size.height * 0.50f
+                                    val liftY = -charge * 8.dp.toPx()
+                                    val cy = cyBase + liftY
+                                    val flicker = 0.86f + 0.18f * sin(phase * 84f)
+
+                                    drawCircle(
+                                        brush = ambientBrush,
+                                        radius = size.width * (0.48f + floatNorm * 0.05f),
+                                        center = glowCenter,
+                                        alpha = visibility * (0.76f + floatNorm * 0.24f) * (1f - charge * 0.45f)
+                                    )
+                                    drawOval(
+                                        brush = contactShadowBrush,
+                                        topLeft = Offset(size.width * 0.20f, size.height * 0.76f),
+                                        size = Size(
+                                            size.width * (0.60f - floatNorm * 0.06f),
+                                            size.height * 0.14f
+                                        ),
+                                        alpha = visibility * (1f - charge * 0.85f)
+                                    )
+                                    if (charge > 0.004f) {
+                                        // Intense turbine aura turning cyan -> gold -> plasma white
+                                        drawCircle(
+                                            brush = chargeBloomBrush,
+                                            radius = size.width * (0.42f + charge * 0.22f) * flicker,
+                                            center = Offset(cx, cy + 8.dp.toPx() * charge),
+                                            alpha = visibility * (charge.pow(1.1f) * 0.92f).coerceIn(0f, 1f)
+                                        )
+                                        // Spinning tightening energy lock ring around the rotating 3D plane
+                                        val ringR = size.width * (0.62f - charge * 0.14f)
+                                        rotate(phase * (140f + charge * 360f), pivot = Offset(cx, cy)) {
+                                            drawArc(
+                                                color = lerp(RocketAuroraCyan, RocketFlameGold, charge).copy(alpha = visibility * charge * 0.85f),
+                                                startAngle = 0f,
+                                                sweepAngle = 110f,
+                                                useCenter = false,
+                                                topLeft = Offset(cx - ringR, cy - ringR),
+                                                size = Size(ringR * 2f, ringR * 2f),
+                                                style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round)
+                                            )
+                                            drawArc(
+                                                color = lerp(primary, RocketFlameCore, charge).copy(alpha = visibility * charge * 0.72f),
+                                                startAngle = 180f,
+                                                sweepAngle = 110f,
+                                                useCenter = false,
+                                                topLeft = Offset(cx - ringR, cy - ringR),
+                                                size = Size(ringR * 2f, ringR * 2f),
+                                                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                                            )
+                                        }
+                                        // Pre-morph vertical ignition flame plume roaring beneath tail
+                                        if (charge > 0.36f) {
+                                            val ignT = ((charge - 0.36f) / 0.64f).coerceIn(0f, 1f)
+                                            val flameLen = (14f + 36f * ignT) * dpScaleCompat(size.height) * flicker
+                                            val flameW = (6f + 8f * ignT) * dpScaleCompat(size.height)
+                                            val tailY = cy + 19.dp.toPx()
+                                            drawLine(
+                                                color = RocketFlameAmber.copy(alpha = visibility * ignT * 0.78f),
+                                                start = Offset(cx, tailY),
+                                                end = Offset(cx, tailY + flameLen),
+                                                strokeWidth = flameW * 1.45f,
+                                                cap = StrokeCap.Round
+                                            )
+                                            drawLine(
+                                                color = RocketFlameGold.copy(alpha = visibility * ignT * 0.92f),
+                                                start = Offset(cx, tailY),
+                                                end = Offset(cx, tailY + flameLen * 0.76f),
+                                                strokeWidth = flameW * 0.92f,
+                                                cap = StrokeCap.Round
+                                            )
+                                            drawLine(
+                                                color = RocketFlameCore.copy(alpha = visibility * ignT),
+                                                start = Offset(cx, tailY),
+                                                end = Offset(cx, tailY + flameLen * 0.44f),
+                                                strokeWidth = flameW * 0.44f,
+                                                cap = StrokeCap.Round
+                                            )
+                                        }
+                                    }
+
+                                    // Real-time 3D matte-ceramic paper dart with live rolling keel & folding rocket morph
+                                    val morphFadeOut = 1f - smoothStep(0.68f, 0.88f, charge)
+                                    val planeAlpha = visibility * morphFadeOut
+                                    if (planeAlpha > 0.005f) {
+                                        val returnU = if (launching && t >= 0.70f) {
+                                            val u = ((t - 0.70f) / 0.30f).coerceIn(0f, 1f)
+                                            1f - (1f - u).pow(3)
+                                        } else 1f
+                                        val returnOvershoot = if (launching && t >= 0.70f) {
+                                            val u = ((t - 0.70f) / 0.30f).coerceIn(0f, 1f)
+                                            sin(u * PI).toFloat() * 0.08f
+                                        } else 0f
+                                        val returnShift = (1f - returnU) * 32.dp.toPx()
+                                        val idleFloat = if (!launching && press < 0.05f && charge < 0.01f) {
+                                            -floatNorm * 3.0.dp.toPx()
+                                        } else 0f
+                                        val crouch = if (!launching) press * 3.8.dp.toPx() * (1f - charge) else 0f
+
+                                        val rotateVerticalU = smoothStep(0.0f, 0.56f, charge)
+                                        val foldU = smoothStep(0.50f, 0.86f, charge)
+                                        val spinU = smoothStep(0.52f, 0.90f, charge)
+
+                                        val idleRoll = if (!launching && press < 0.05f && charge < 0.01f) {
+                                            (floatNorm - 0.5f) * 9.5f
+                                        } else 0f
+                                        val idlePitch = if (!launching && press < 0.05f && charge < 0.01f) {
+                                            (floatNorm - 0.5f) * 5.0f
+                                        } else 0f
+
+                                        val headingDeg = if (!launching) {
+                                            (48f - press * 5f * (1f - charge)) * (1f - rotateVerticalU)
+                                        } else {
+                                            48f - (1f - returnU) * 10f
+                                        }
+                                        val bankDeg = if (!launching) {
+                                            (-11f + idleRoll - press * 5f * (1f - charge)) * (1f - rotateVerticalU) +
+                                                sin(rotateVerticalU * PI).toFloat() * 16f +
+                                                spinU * 360f
+                                        } else {
+                                            -11f - (1f - returnU) * 18f
+                                        }
+                                        val pitchDeg = if (!launching) {
+                                            -36f + idlePitch - press * 4f * (1f - charge) - 10f * rotateVerticalU + 12f * foldU
+                                        } else {
+                                            -36f - (1f - returnU) * 10f
+                                        }
+                                        val planeScale = (0.72f + 0.28f * returnU + returnOvershoot) *
+                                            (1f - (if (!launching) press * 0.06f * (1f - charge) else 0f) + rotateVerticalU * 0.14f) *
+                                            (1f - smoothStep(0.70f, 0.90f, charge) * 0.16f)
+
+                                        drawPaperPlane3D(
+                                            center = Offset(
+                                                cx - returnShift - crouch * 0.72f,
+                                                cy + returnShift * 0.72f + crouch + idleFloat
+                                            ),
+                                            radiusPx = 29.dp.toPx() * planeScale,
+                                            headingDeg = headingDeg,
+                                            bankDeg = bankDeg,
+                                            pitchDeg = pitchDeg,
+                                            isDark = isDark,
+                                            primary = primary,
+                                            secondary = secondary,
+                                            scratch = heroPlaneScratch,
+                                            wingFold = foldU * 0.85f,
+                                            energyGlow = smoothStep(0.18f, 0.86f, charge),
+                                            alpha = planeAlpha
+                                        )
+                                    }
+
+                                    // Morph smoothly into the EXACT vertical heavy-lift rocket during final phase
+                                    if (charge > 0.004f) {
+                                        val morphU = smoothStep(0.66f, 0.94f, charge)
+                                        if (morphU > 0.01f) {
+                                            drawHeavyLiftRocket(
+                                                center = Offset(cx, cy - 2.dp.toPx()),
+                                                scaleFactor = 0.46f + 0.16f * morphU,
+                                                tiltDeg = 0f,
+                                                phase = phase,
+                                                thrust = (0.55f + 0.65f * morphU) * flicker,
+                                                hasBoosters = morphU > 0.45f,
+                                                alpha = visibility * morphU,
+                                                brushes = morphBrushes,
+                                                paths = rocketMorphPaths
+                                            )
+                                        }
+                                        // Dazzling electric-gold morph flash ring right at the swap peak
+                                        if (charge in 0.64f..0.94f) {
+                                            val flashU = ((charge - 0.64f) / 0.30f).coerceIn(0f, 1f)
+                                            val burstA = sin(flashU * PI).toFloat().coerceIn(0f, 1f) * 0.88f
+                                            drawCircle(
+                                                color = RocketFlameCore.copy(alpha = visibility * burstA),
+                                                radius = size.width * (0.20f + flashU * 0.56f),
+                                                center = Offset(cx, cy),
+                                                style = Stroke(width = (3.5f * (1f - flashU * 0.7f)).dp.toPx())
+                                            )
+                                            drawCircle(
+                                                brush = morphBrushes.unitWhiteGlow,
+                                                radius = size.width * (0.18f + flashU * 0.36f),
+                                                center = Offset(cx, cy),
+                                                alpha = visibility * burstA * 0.55f
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        .rotate(if (isTimerRunning) 0f else -35f),
-                    tint = when {
-                        chargeStage > 0 -> if (isDark) RocketFlameGold else tertiary
-                        isTimerRunning -> tertiary
-                        else -> primary
-                    }
                 )
             }
-            Spacer(modifier = Modifier.height(if (isFemale && !isTimerRunning) 6.dp else 10.dp))
+            Spacer(modifier = Modifier.height(when {
+                isFemale && !isTimerRunning -> 6.dp
+                isTimerRunning -> 10.dp
+                else -> 0.dp
+            }))
             Text(
                 text = when {
                     chargeStage == 1 && isFemale -> stringResource(R.string.geyser_stage_title_1)
@@ -1202,13 +1475,21 @@ private fun DrawScope.drawShockwave(
     }
 }
 
+private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
+    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+private fun dpScaleCompat(heightPx: Float): Float = (heightPx / 200f).coerceAtLeast(0.6f)
+
 private fun DrawScope.drawTakeoffChoreography(
     t: Float,
     primary: Color,
     secondary: Color,
     tertiary: Color,
     bright: Color,
-    creaseColor: Color,
+    isDark: Boolean,
+    planeScratch: PaperPlane3DScratch,
     flashCoreBrush: Brush,
     flashR: Float,
     planeHaloBrush: Brush,
@@ -1217,14 +1498,11 @@ private fun DrawScope.drawTakeoffChoreography(
     thrusterR: Float,
     badgeAuraBrush: Brush?,
     badgeAuraR: Float,
-    upperPath: Path,
-    lowerPath: Path,
-    creasePath: Path,
     starPath: Path
 ) {
-    val start = Offset(size.width / 2f, size.height / 2f - 22.dp.toPx())
-    val ctrl = Offset(size.width / 2f + 46.dp.toPx(), size.height / 2f - 62.dp.toPx())
-    val end = Offset(size.width / 2f + 162.dp.toPx(), size.height / 2f - 158.dp.toPx())
+    val start = Offset(size.width / 2f, size.height / 2f - 23.dp.toPx())
+    val ctrl = Offset(size.width / 2f + 44.dp.toPx(), size.height / 2f - 78.dp.toPx())
+    val end = Offset(size.width / 2f + 168.dp.toPx(), size.height / 2f - 172.dp.toPx())
     val maxBurstR = 128.dp.toPx()
 
     // 1. Ignition core bloom (0..0.28)
@@ -1314,40 +1592,71 @@ private fun DrawScope.drawTakeoffChoreography(
     val tailT = (eased - 0.52f).coerceIn(0f, 1f)
     val trailFade = if (t < 0.54f) 1f else (1f - (t - 0.54f) / 0.30f).coerceIn(0f, 1f)
 
-    // 5. Triple-layer luminous tapered contrail
+    // 5. Gorgeous triple-layer luminous tapered contrail + twin delicate wingtip vortices
     if (eased > 0.02f && trailFade > 0.01f) {
-        val steps = 26
+        val steps = 28
         var prev = quadPoint(start, ctrl, end, tailT)
+        var prevLeft = prev
+        var prevRight = prev
         for (i in 1..steps) {
             val frac = i.toFloat() / steps.toFloat()
             val u = tailT + (eased - tailT) * frac
             val curr = quadPoint(start, ctrl, end, u)
-            val a = frac.pow(1.55f) * trailFade
+            val dxu = 2f * (1f - u) * (ctrl.x - start.x) + 2f * u * (end.x - ctrl.x)
+            val dyu = 2f * (1f - u) * (ctrl.y - start.y) + 2f * u * (end.y - ctrl.y)
+            val lenu = hypot(dxu.toDouble(), dyu.toDouble()).toFloat().coerceAtLeast(1f)
+            val nx = -dyu / lenu
+            val ny = dxu / lenu
+            val wingSpan = (12.dp.toPx() + frac * 10.dp.toPx()) * (0.75f + 0.25f * sin(flightT * PI).toFloat())
+            val currLeft = Offset(curr.x + nx * wingSpan, curr.y + ny * wingSpan)
+            val currRight = Offset(curr.x - nx * wingSpan, curr.y - ny * wingSpan)
+            val a = frac.pow(1.45f) * trailFade
             // Outer aurora ribbon
             drawLine(
-                color = lerp(secondary, primary, frac).copy(alpha = a * 0.28f),
+                color = lerp(secondary, primary, frac).copy(alpha = a * 0.34f),
                 start = prev,
                 end = curr,
-                strokeWidth = (3.dp.toPx() + frac * 15.dp.toPx()),
+                strokeWidth = (3.5.dp.toPx() + frac * 17.dp.toPx()),
                 cap = StrokeCap.Round
             )
             // Mid luminous stream
             drawLine(
-                color = lerp(primary, secondary, 1f - frac * 0.6f).copy(alpha = a * 0.68f),
+                color = lerp(primary, secondary, 1f - frac * 0.55f).copy(alpha = a * 0.78f),
                 start = prev,
                 end = curr,
-                strokeWidth = (1.6.dp.toPx() + frac * 6.5.dp.toPx()),
+                strokeWidth = (1.8.dp.toPx() + frac * 7.5.dp.toPx()),
                 cap = StrokeCap.Round
             )
-            // Razor-sharp hot core
+            // Razor-sharp hot plasma core
             drawLine(
-                color = lerp(primary, bright, 0.45f + frac * 0.55f).copy(alpha = a * 0.96f),
+                color = lerp(primary, bright, 0.5f + frac * 0.5f).copy(alpha = a * 0.98f),
                 start = prev,
                 end = curr,
-                strokeWidth = (0.8.dp.toPx() + frac * 2.8.dp.toPx()),
+                strokeWidth = (0.9.dp.toPx() + frac * 3.0.dp.toPx()),
                 cap = StrokeCap.Round
             )
+            // Twin wingtip vortex condensation wisps
+            if (i > 1) {
+                val va = frac.pow(2.0f) * trailFade * 0.52f
+                val vortexColor = (if (isDark) RocketAuroraCyan else primary).copy(alpha = va)
+                drawLine(
+                    color = vortexColor,
+                    start = prevLeft,
+                    end = currLeft,
+                    strokeWidth = (0.8.dp.toPx() + frac * 1.9.dp.toPx()),
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = vortexColor,
+                    start = prevRight,
+                    end = currRight,
+                    strokeWidth = (0.8.dp.toPx() + frac * 1.9.dp.toPx()),
+                    cap = StrokeCap.Round
+                )
+            }
             prev = curr
+            prevLeft = currLeft
+            prevRight = currRight
         }
     }
 
@@ -1356,19 +1665,19 @@ private fun DrawScope.drawTakeoffChoreography(
         for (glint in WAKE_GLINTS) {
             if (eased > glint.curveU) {
                 val age = ((eased - glint.curveU) / 0.55f).coerceIn(0f, 1f)
-                val ga = sin((1f - age) * PI).toFloat().coerceIn(0f, 1f) * trailFade * 0.92f
+                val ga = sin((1f - age) * PI).toFloat().coerceIn(0f, 1f) * trailFade * 0.94f
                 if (ga > 0.02f) {
                     val base = quadPoint(start, ctrl, end, glint.curveU)
                     val dx = 2f * (1f - glint.curveU) * (ctrl.x - start.x) + 2f * glint.curveU * (end.x - ctrl.x)
                     val dy = 2f * (1f - glint.curveU) * (ctrl.y - start.y) + 2f * glint.curveU * (end.y - ctrl.y)
-                    val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
+                    val len = hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
                     val drift = glint.offsetPerpDp.dp.toPx() * (0.4f + age * 0.9f)
                     val gx = base.x + (-dy / len) * drift
                     val gy = base.y + (dx / len) * drift
                     drawFourPointStar(
                         path = starPath,
                         center = Offset(gx, gy),
-                        outerRadius = glint.radiusDp.dp.toPx() * (1.25f - age * 0.5f),
+                        outerRadius = glint.radiusDp.dp.toPx() * (1.35f - age * 0.5f),
                         color = (if (glint.isEmerald) secondary else bright).copy(alpha = ga),
                         innerRatio = 0.25f
                     )
@@ -1377,7 +1686,7 @@ private fun DrawScope.drawTakeoffChoreography(
         }
     }
 
-    // 7. Soaring 3-facet shaded paper plane with cached afterburner & halo
+    // 7. THE EXACT SAME real-time 3D ceramic paper airplane soaring & banking along the flight arc!
     if (flightT < 0.99f) {
         val pos = quadPoint(start, ctrl, end, eased)
         val dx = 2f * (1f - eased) * (ctrl.x - start.x) + 2f * eased * (end.x - ctrl.x)
@@ -1386,51 +1695,51 @@ private fun DrawScope.drawTakeoffChoreography(
         val planeAlpha = if (flightT > 0.72f) {
             (1f - (flightT - 0.72f) / 0.28f).coerceIn(0f, 1f)
         } else 1f
-        val s = 19.dp.toPx() * (1f + 0.18f * sin(flightT * PI).toFloat())
-        val flicker = 0.85f + 0.25f * sin(t * 58f)
+        val perspectiveScale = (1f + 0.22f * sin((flightT * 0.85f).coerceIn(0f, 1f) * PI).toFloat()) *
+            (1f - flightT * flightT * 0.50f)
+        val flicker = 0.86f + 0.24f * sin(t * 62f)
+        val rad = angleDeg * (PI / 180.0)
+        val thrusterOffset = Offset(
+            pos.x - (cos(rad) * 16.dp.toPx() * perspectiveScale).toFloat(),
+            pos.y - (sin(rad) * 16.dp.toPx() * perspectiveScale).toFloat()
+        )
 
+        // Soft glowing aura trailing behind the soaring 3D plane
         translate(pos.x, pos.y) {
-            rotate(angleDeg, pivot = Offset.Zero) {
-                // Soft aura around plane
-                drawCircle(
-                    brush = planeHaloBrush,
-                    radius = planeHaloR * (0.95f + 0.15f * sin(flightT * PI).toFloat()),
-                    center = Offset.Zero,
-                    alpha = planeAlpha * 0.75f
-                )
-                // Pulsing afterburner thruster bloom
-                translate(-s * 0.55f, 0f) {
-                    drawCircle(
-                        brush = thrusterBrush,
-                        radius = thrusterR * flicker,
-                        center = Offset.Zero,
-                        alpha = planeAlpha * 0.92f
-                    )
-                }
-                // Crisp 3-facet paper plane
-                upperPath.reset()
-                upperPath.moveTo(s * 1.24f, 0f)
-                upperPath.lineTo(-s * 0.92f, -s * 0.74f)
-                upperPath.lineTo(-s * 0.30f, -s * 0.04f)
-                upperPath.close()
-
-                lowerPath.reset()
-                lowerPath.moveTo(s * 1.24f, 0f)
-                lowerPath.lineTo(-s * 0.30f, s * 0.14f)
-                lowerPath.lineTo(-s * 0.92f, s * 0.74f)
-                lowerPath.close()
-
-                creasePath.reset()
-                creasePath.moveTo(s * 1.24f, 0f)
-                creasePath.lineTo(-s * 0.30f, -s * 0.04f)
-                creasePath.lineTo(-s * 0.52f, s * 0.30f)
-                creasePath.close()
-
-                drawPath(upperPath, color = bright.copy(alpha = planeAlpha))
-                drawPath(lowerPath, color = primary.copy(alpha = planeAlpha))
-                drawPath(creasePath, color = creaseColor.copy(alpha = planeAlpha * 0.82f))
-            }
+            drawCircle(
+                brush = planeHaloBrush,
+                radius = planeHaloR * (1.05f * perspectiveScale + 0.16f * sin(flightT * PI).toFloat()),
+                center = Offset.Zero,
+                alpha = planeAlpha * 0.82f
+            )
         }
+        // Pulsing afterburner thruster bloom right behind the keel
+        translate(thrusterOffset.x, thrusterOffset.y) {
+            drawCircle(
+                brush = thrusterBrush,
+                radius = thrusterR * flicker * (0.9f + 0.3f * perspectiveScale),
+                center = Offset.Zero,
+                alpha = planeAlpha * 0.96f
+            )
+        }
+        // Exact same sculpted 3D ceramic paper plane banking dynamically through the climb
+        val headingDeg = angleDeg + 90f
+        val bankDeg = -11f + 46f * sin(flightT * PI).toFloat()
+        val pitchDeg = -36f - 14f * flightT
+        drawPaperPlane3D(
+            center = pos,
+            radiusPx = 29.dp.toPx() * perspectiveScale,
+            headingDeg = headingDeg,
+            bankDeg = bankDeg,
+            pitchDeg = pitchDeg,
+            isDark = isDark,
+            primary = primary,
+            secondary = secondary,
+            scratch = planeScratch,
+            wingFold = 0.08f * flightT,
+            energyGlow = (0.34f + 0.44f * (1f - flightT * 0.4f)).coerceIn(0f, 0.85f),
+            alpha = planeAlpha
+        )
     }
 }
 

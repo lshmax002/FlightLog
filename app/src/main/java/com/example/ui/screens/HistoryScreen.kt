@@ -553,7 +553,7 @@ fun HistoryScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(
-                                            imageVector = AppIcons.Spa,
+                                            imageVector = AppIcons.Mood,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(16.dp)

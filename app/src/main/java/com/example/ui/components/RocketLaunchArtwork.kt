@@ -639,7 +639,7 @@ internal fun DrawScope.drawRocketLaunchScene(
     }
 }
 
-private fun DrawScope.drawHeavyLiftRocket(
+internal fun DrawScope.drawHeavyLiftRocket(
     center: Offset,
     scaleFactor: Float,
     tiltDeg: Float,

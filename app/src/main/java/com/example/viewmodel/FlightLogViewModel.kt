@@ -208,8 +208,8 @@ class FlightLogViewModel(
                     entriesState = state,
                     intervalMap = FlightStatsCalculator.buildIntervalMap(entries),
                     dashboardSummary = FlightStatsCalculator.computeDashboard(entries, now),
-                    recentEntries = FlightStatsCalculator.recentEntries(entries, 3),
-                    hiddenRecentCount = entries.count { it.hiddenFromRecent }
+                    recentEntries = FlightStatsCalculator.recentEntries(entries, 3, now),
+                    hiddenRecentCount = FlightStatsCalculator.hiddenRecentCount(entries, now)
                 )
             }
             else -> ShellComputedData(entriesState = state)

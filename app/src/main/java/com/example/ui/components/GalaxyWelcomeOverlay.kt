@@ -22,9 +22,15 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -52,6 +58,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
+import kotlinx.coroutines.launch
 
 private const val GALAXY_WELCOME_DURATION_MS = 3_150
 private const val STAR_PARTICLE_COUNT = 160
@@ -97,7 +104,30 @@ fun GalaxyWelcomeOverlay(
     val tertiary = MaterialTheme.colorScheme.tertiary
     val description = stringResource(R.string.galaxy_welcome_cd)
 
+    val currentOnFinished by rememberUpdatedState(onFinished)
+    val scope = rememberCoroutineScope()
     val progress = remember { Animatable(0f) }
+    val exitAlpha = remember { Animatable(1f) }
+    var hasTriggeredFinish by remember { mutableStateOf(false) }
+
+    fun finishOnce(animateOut: Boolean) {
+        if (hasTriggeredFinish) return
+        hasTriggeredFinish = true
+        if (animateOut) {
+            scope.launch {
+                exitAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = 220,
+                        easing = FlightMotion.EmphasizedAccelerate
+                    )
+                )
+                currentOnFinished()
+            }
+        } else {
+            currentOnFinished()
+        }
+    }
 
     LaunchedEffect(Unit) {
         progress.snapTo(0f)
@@ -108,7 +138,7 @@ fun GalaxyWelcomeOverlay(
                 easing = LinearEasing
             )
         )
-        onFinished()
+        finishOnce(animateOut = false)
     }
 
     val stars = remember {
@@ -203,13 +233,14 @@ fun GalaxyWelcomeOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer { alpha = exitAlpha.value }
             .semantics { contentDescription = description }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {
-                    if (progress.value >= 0.16f) {
-                        onFinished()
+                    if (!hasTriggeredFinish && progress.value >= 0.16f) {
+                        finishOnce(animateOut = true)
                     }
                 }
             )
@@ -220,11 +251,12 @@ fun GalaxyWelcomeOverlay(
             val t = progress.value.coerceIn(0f, 1f)
             val w = size.width
             val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
             val cx = w * 0.5f
-            val cy = h * 0.45f
+            val cy = (h * 0.5f - 32.dp.toPx()).coerceAtLeast(h * 0.30f)
             val minDim = min(w, h)
             val maxDim = kotlin.math.max(w, h)
-            val halfDiag = kotlin.math.hypot(w * 0.5f, h * 0.5f)
+            val halfDiag = kotlin.math.hypot(w * 0.5f, h * 0.5f).coerceAtLeast(1f)
 
             // Smooth veil fade-out during the final dissolve stage (0.76 -> 1.0)
             val veilAlpha = if (t < 0.76f) 1f else {
@@ -242,7 +274,7 @@ fun GalaxyWelcomeOverlay(
                         1.0f to deepBgEdge.copy(alpha = veilAlpha * (if (isDark) 0.995f else 0.94f))
                     ),
                     center = Offset(cx, cy),
-                    radius = halfDiag * 1.15f
+                    radius = (halfDiag * 1.15f).coerceAtLeast(1f)
                 )
             )
 
@@ -286,7 +318,7 @@ fun GalaxyWelcomeOverlay(
                             else -> accentGold
                         }
                         rotate(degrees = armAngleDeg, pivot = Offset(cx, cy)) {
-                            val outerSpan = maxDim * (0.64f - easedConverge * 0.42f)
+                            val outerSpan = (maxDim * (0.64f - easedConverge * 0.42f)).coerceAtLeast(1f)
                             reusableRibbonPath.rewind()
                             reusableRibbonPath.moveTo(cx + outerSpan * 0.96f, cy - outerSpan * 0.14f)
                             reusableRibbonPath.cubicTo(
@@ -613,41 +645,53 @@ fun GalaxyWelcomeOverlay(
             )
         }
 
-        // Subtle frosted liquid-glass skip pill
+        // Subtle frosted liquid-glass skip pill with guaranteed 48.dp touch target
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 34.dp)
+                .padding(bottom = 26.dp)
+                .minimumInteractiveComponentSize()
                 .graphicsLayer {
                     val t = progress.value
                     val fadeIn = ((t - 0.12f) / 0.14f).coerceIn(0f, 1f)
                     val fadeOut = 1f - ((t - 0.72f) / 0.14f).coerceIn(0f, 1f)
                     alpha = fadeIn * fadeOut
                 }
-                .liquidGlass(
-                    shape = RoundedCornerShape(999.dp),
-                    tier = LiquidGlassTier.CHIP,
-                    tint = if (isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.56f),
-                    borderColor = if (isDark) Color.White.copy(alpha = 0.24f) else primary.copy(alpha = 0.28f)
-                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onFinished
+                    onClick = {
+                        val t = progress.value
+                        if (!hasTriggeredFinish && t in 0.10f..0.86f) {
+                            finishOnce(animateOut = true)
+                        }
+                    }
                 )
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .testTag("galaxy_welcome_skip_button")
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("galaxy_welcome_skip_button"),
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = stringResource(R.string.galaxy_welcome_skip),
-                style = MaterialTheme.typography.labelMedium,
-                color = when {
-                    isDark -> Color.White.copy(alpha = 0.85f)
-                    isFemale -> Color(0xFF36051E).copy(alpha = 0.80f)
-                    else -> Color(0xFF0F172A).copy(alpha = 0.78f)
-                }
-            )
+            Box(
+                modifier = Modifier
+                    .liquidGlass(
+                        shape = RoundedCornerShape(999.dp),
+                        tier = LiquidGlassTier.CHIP,
+                        tint = if (isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.56f),
+                        borderColor = if (isDark) Color.White.copy(alpha = 0.24f) else primary.copy(alpha = 0.28f)
+                    )
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.galaxy_welcome_skip),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = when {
+                        isDark -> Color.White.copy(alpha = 0.85f)
+                        isFemale -> Color(0xFF36051E).copy(alpha = 0.80f)
+                        else -> Color(0xFF0F172A).copy(alpha = 0.78f)
+                    }
+                )
+            }
         }
     }
 }

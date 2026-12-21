@@ -205,7 +205,7 @@ class PreferencesRepository(context: Context) {
         val quietGoalDays: Int = 0,
         val screenSecure: Boolean = false,
         val widgetHideNumbers: Boolean = false,
-        val widgetThemeMode: com.example.model.WidgetThemeMode = com.example.model.WidgetThemeMode.FOLLOW_SYSTEM,
+        val widgetThemeMode: com.example.model.WidgetThemeMode = com.example.model.WidgetThemeMode.FOLLOW_APP,
         val nickname: String = "",
         val referenceGroup: DurationReferenceGroup = DurationReferenceGroup.GLOBAL,
         val keepStartFixed: Boolean = true,

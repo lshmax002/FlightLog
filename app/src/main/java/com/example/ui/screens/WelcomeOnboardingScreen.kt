@@ -1,13 +1,17 @@
 package com.example.ui.screens
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -17,7 +21,12 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -82,6 +91,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -151,27 +162,63 @@ fun WelcomeOnboardingScreen(
     val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
     val onBackground = MaterialTheme.colorScheme.onBackground
 
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val scrollState = rememberScrollState()
+
     var step by rememberSaveable { mutableIntStateOf(0) }
     var selectedGender by rememberSaveable { mutableStateOf(UserGender.MALE) }
     val isFemale = selectedGender == UserGender.FEMALE
     var nickname by rememberSaveable { mutableStateOf("") }
-    var selectedGroup by remember { mutableStateOf(DurationReferenceGroup.GLOBAL) }
+    var selectedGroup by rememberSaveable { mutableStateOf(DurationReferenceGroup.GLOBAL) }
     var pinDraft by rememberSaveable { mutableStateOf("") }
     var isLaunching by remember { mutableStateOf(false) }
     var encryptPhase by remember { mutableStateOf<EncryptionVisualPhase?>(null) }
+    var lastEncryptPhase by remember { mutableStateOf(EncryptionVisualPhase.ENCRYPTING) }
     var showGalaxyIntro by rememberSaveable { mutableStateOf(true) }
     val excavatorPath = remember { Path() }
 
+    if (encryptPhase != null && encryptPhase != lastEncryptPhase) {
+        lastEncryptPhase = encryptPhase!!
+    }
+
+    fun goToStep(target: Int) {
+        val next = target.coerceIn(0, 2)
+        if (next != step) {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+            step = next
+        }
+    }
+
+    // Keep parent theme preview aligned after configuration changes (e.g. rotation)
+    LaunchedEffect(selectedGender) {
+        onGenderPreviewChange(selectedGender)
+    }
+
+    // Intercept system back to step backward cleanly (and guard against backing out mid-encryption)
+    BackHandler(enabled = !showGalaxyIntro && isLaunching) {
+        // Ignore back presses while the encryption vault is sealing.
+    }
+    BackHandler(enabled = !showGalaxyIntro && step > 0 && !isLaunching) {
+        view.performTapHaptic()
+        goToStep(step - 1)
+    }
+
     val emblemScale = remember { Animatable(0.45f) }
     val emblemAlpha = remember { Animatable(0f) }
+    val emblemPulse = remember { Animatable(1f) }
     val burstAnim = remember { Animatable(0f) }
     val textAlpha = remember { Animatable(0f) }
     val cardAlpha = remember { Animatable(0f) }
+    val ringRotation = remember { Animatable(0f) }
+    var hasRevealed by remember { mutableStateOf(false) }
 
     LaunchedEffect(showGalaxyIntro) {
         if (!showGalaxyIntro) {
+            hasRevealed = true
             launch { emblemAlpha.animateTo(1f, tween(420, easing = FlightMotion.EmphasizedDecelerate)) }
-            launch { emblemScale.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessLow)) }
+            launch { emblemScale.animateTo(1f, spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessLow)) }
             launch {
                 delay(120L)
                 burstAnim.animateTo(1f, tween(760, easing = LinearEasing))
@@ -181,8 +228,29 @@ fun WelcomeOnboardingScreen(
                 textAlpha.animateTo(1f, tween(460, easing = FlightMotion.EmphasizedDecelerate))
             }
             launch {
-                delay(320L)
+                delay(300L)
                 cardAlpha.animateTo(1f, tween(480, easing = FlightMotion.EmphasizedDecelerate))
+            }
+        }
+    }
+
+    // Smoothly scroll back to top and give the emblem a subtle kinetic pulse on every step change
+    LaunchedEffect(step) {
+        if (hasRevealed && !showGalaxyIntro) {
+            launch { scrollState.animateScrollTo(0, tween(280, easing = FlightMotion.EmphasizedDecelerate)) }
+            launch {
+                emblemPulse.snapTo(0.88f)
+                emblemPulse.animateTo(1f, spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMediumLow))
+            }
+            launch {
+                ringRotation.animateTo(
+                    targetValue = step * 60f,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow)
+                )
+            }
+            launch {
+                burstAnim.snapTo(0f)
+                burstAnim.animateTo(1f, tween(680, easing = LinearEasing))
             }
         }
     }
@@ -258,159 +326,299 @@ fun WelcomeOnboardingScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Step Indicator Badge
-            Box(
-                modifier = Modifier.liquidGlass(
-                    shape = RoundedCornerShape(999.dp),
-                    tier = LiquidGlassTier.CHIP,
-                    tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.44f else 0.56f),
-                    borderColor = primary.copy(alpha = 0.38f)
-                )
-            ) {
-                Text(
-                    text = if (isFemale) {
-                        stringResource(R.string.onboarding_step_badge_female, step + 1)
-                    } else {
-                        "步骤 ${step + 1} / 3 · 航迹起航向导"
-                    },
-                    style = MonoReadoutStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Animated Emblem
+            // Animated Step Indicator Badge
             Box(
                 modifier = Modifier
-                    .size(92.dp)
-                    .drawWithCache {
-                        val center = Offset(size.width / 2f, size.height / 2f)
-                        val r = size.minDimension * 0.44f
-                        val starPath = Path()
-                        val glowBrush = Brush.radialGradient(
-                            colors = listOf(primary.copy(alpha = 0.32f), Color.Transparent),
-                            center = center,
-                            radius = r * 1.8f
-                        )
-                        val stroke = Stroke(width = 1.2.dp.toPx())
-                        val dashStroke = Stroke(
-                            width = 1.1.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 14f), 0f)
-                        )
-                        val starColor = if (extended.isDark) onBackground else primary
-                        onDrawBehind {
-                            drawCircle(brush = glowBrush, radius = r * 1.8f, center = center)
-                            drawCircle(color = primary.copy(alpha = 0.22f), radius = r * 1.4f, center = center, style = stroke)
-                            drawCircle(color = secondary.copy(alpha = 0.20f), radius = r, center = center, style = dashStroke)
-                            val t = burstAnim.value
-                            if (t > 0.005f) {
-                                val burstR = r * 0.85f * t
-                                val alpha = (1f - t).coerceIn(0f, 1f)
-                                for (i in 0 until 12) {
-                                    val px = center.x + WELCOME_BURST_TRIG[i * 2] * burstR
-                                    val py = center.y + WELCOME_BURST_TRIG[i * 2 + 1] * burstR
-                                    drawFourPointStar(starPath, Offset(px, py), 4.dp.toPx() * (1f - t * 0.4f), secondary.copy(alpha = alpha * 0.85f))
+                    .graphicsLayer {
+                        alpha = textAlpha.value
+                        translationY = (1f - textAlpha.value) * 8.dp.toPx()
+                    }
+                    .liquidGlass(
+                        shape = RoundedCornerShape(999.dp),
+                        tier = LiquidGlassTier.CHIP,
+                        tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.44f else 0.56f),
+                        borderColor = primary.copy(alpha = 0.38f)
+                    )
+            ) {
+                AnimatedContent(
+                    targetState = Pair(step, isFemale),
+                    transitionSpec = {
+                        val forward = targetState.first >= initialState.first
+                        if (targetState.first != initialState.first) {
+                            val dir = if (forward) 1 else -1
+                            (slideInVertically(tween(260, easing = FlightMotion.EmphasizedDecelerate)) { h -> dir * h / 2 } +
+                                fadeIn(tween(220))) togetherWith
+                                (slideOutVertically(tween(200, easing = FlightMotion.EmphasizedAccelerate)) { h -> -dir * h / 2 } +
+                                    fadeOut(tween(150)))
+                        } else {
+                            fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                        }
+                    },
+                    label = "onboarding_step_badge"
+                ) { (currentStep, female) ->
+                    Text(
+                        text = if (female) {
+                            stringResource(R.string.onboarding_step_badge_female, currentStep + 1)
+                        } else {
+                            "步骤 ${currentStep + 1} / 3 · 航迹起航向导"
+                        },
+                        style = MonoReadoutStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Kinetic 3-segment step progress bar
+            Row(
+                modifier = Modifier
+                    .graphicsLayer { alpha = textAlpha.value }
+                    .testTag("onboarding_step_progress"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (index in 0..2) {
+                    val isActive = index == step
+                    val isDone = index < step
+                    val segWidth by animateDpAsState(
+                        targetValue = if (isActive) 28.dp else 10.dp,
+                        animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMedium),
+                        label = "onboarding_seg_width_$index"
+                    )
+                    val segColor by animateColorAsState(
+                        targetValue = when {
+                            isActive -> primary
+                            isDone -> primary.copy(alpha = 0.56f)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f)
+                        },
+                        animationSpec = tween(260, easing = FlightMotion.StandardEasing),
+                        label = "onboarding_seg_color_$index"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(4.dp)
+                            .width(segWidth)
+                            .clip(CircleShape)
+                            .background(segColor)
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = step == 0,
+                enter = expandVertically(
+                    animationSpec = tween(320, easing = FlightMotion.EmphasizedDecelerate),
+                    expandFrom = Alignment.Top
+                ) + fadeIn(
+                    animationSpec = tween(240, delayMillis = 60, easing = FlightMotion.EmphasizedDecelerate)
+                ),
+                exit = shrinkVertically(
+                    animationSpec = tween(260, easing = FlightMotion.EmphasizedAccelerate),
+                    shrinkTowards = Alignment.Top
+                ) + fadeOut(
+                    animationSpec = tween(180, easing = FlightMotion.StandardEasing)
+                )
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Animated Emblem with dynamic step pulse & dashed orbital rotation
+                    Box(
+                        modifier = Modifier
+                            .size(92.dp)
+                            .drawWithCache {
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val r = size.minDimension * 0.44f
+                                val starPath = Path()
+                                val glowBrush = Brush.radialGradient(
+                                    colors = listOf(primary.copy(alpha = 0.32f), Color.Transparent),
+                                    center = center,
+                                    radius = r * 1.8f
+                                )
+                                val stroke = Stroke(width = 1.2.dp.toPx())
+                                val dashStroke = Stroke(
+                                    width = 1.1.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 14f), 0f)
+                                )
+                                onDrawBehind {
+                                    drawCircle(brush = glowBrush, radius = r * 1.8f, center = center)
+                                    drawCircle(color = primary.copy(alpha = 0.22f), radius = r * 1.4f, center = center, style = stroke)
+                                    rotate(degrees = ringRotation.value, pivot = center) {
+                                        drawCircle(color = secondary.copy(alpha = 0.24f), radius = r, center = center, style = dashStroke)
+                                    }
+                                    val t = burstAnim.value
+                                    if (t > 0.005f && t < 0.995f) {
+                                        val burstR = r * 0.85f * t
+                                        val alpha = (1f - t).coerceIn(0f, 1f)
+                                        for (i in 0 until 12) {
+                                            val px = center.x + WELCOME_BURST_TRIG[i * 2] * burstR
+                                            val py = center.y + WELCOME_BURST_TRIG[i * 2 + 1] * burstR
+                                            drawFourPointStar(starPath, Offset(px, py), 4.dp.toPx() * (1f - t * 0.4f), secondary.copy(alpha = alpha * 0.85f))
+                                        }
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(62.dp)
+                                .graphicsLayer {
+                                    val combinedScale = emblemScale.value * emblemPulse.value
+                                    scaleX = combinedScale
+                                    scaleY = combinedScale
+                                    alpha = emblemAlpha.value
+                                    translationY = bobState.value * 3.dp.toPx()
+                                }
+                                .liquidGlass(
+                                    shape = CircleShape,
+                                    tier = LiquidGlassTier.KEY,
+                                    tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.48f else 0.66f),
+                                    borderColor = primary.copy(alpha = 0.55f),
+                                    borderWidth = 1.4.dp
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AnimatedContent(
+                                targetState = isFemale,
+                                transitionSpec = {
+                                    (fadeIn(tween(260, easing = FlightMotion.EmphasizedDecelerate)) +
+                                        scaleIn(tween(300, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.72f)) togetherWith
+                                        (fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.72f))
+                                },
+                                label = "onboarding_emblem_morph"
+                            ) { female ->
+                                if (female) {
+                                    androidx.compose.foundation.Canvas(modifier = Modifier.size(44.dp)) {
+                                        drawVectorExcavator(
+                                            center = Offset(size.width * 0.44f, size.height * 0.56f),
+                                            scalePx = 36.dp.toPx(),
+                                            boomAngleDeg = -36f + bobState.value * 8f,
+                                            stickAngleDeg = 64f - bobState.value * 8f,
+                                            bucketAngleDeg = 52f + bobState.value * 10f,
+                                            beaconGlow = 0.65f + bobState.value * 0.35f,
+                                            path = excavatorPath
+                                        )
+                                    }
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = null,
+                                        tint = primary,
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .graphicsLayer { rotationZ = -35f }
+                                    )
                                 }
                             }
                         }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(62.dp)
-                        .graphicsLayer {
-                            scaleX = emblemScale.value
-                            scaleY = emblemScale.value
-                            alpha = emblemAlpha.value
-                            translationY = bobState.value * 3.dp.toPx()
-                        }
-                        .liquidGlass(
-                            shape = CircleShape,
-                            tier = LiquidGlassTier.KEY,
-                            tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extended.isDark) 0.48f else 0.66f),
-                            borderColor = primary.copy(alpha = 0.55f),
-                            borderWidth = 1.4.dp
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (isFemale) {
-                            androidx.compose.foundation.Canvas(modifier = Modifier.size(44.dp)) {
-                                drawVectorExcavator(
-                                    center = Offset(size.width * 0.44f, size.height * 0.56f),
-                                    scalePx = 36.dp.toPx(),
-                                    boomAngleDeg = -36f + bobState.value * 8f,
-                                    stickAngleDeg = 64f - bobState.value * 8f,
-                                    bucketAngleDeg = 52f + bobState.value * 10f,
-                                    beaconGlow = 0.65f + bobState.value * 0.35f,
-                                    path = excavatorPath
-                                )
-                            }
-                        } else {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = null,
-                                tint = primary,
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .graphicsLayer { rotationZ = -35f }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    AnimatedContent(
+                        targetState = isFemale,
+                        transitionSpec = {
+                            (fadeIn(tween(260, easing = FlightMotion.EmphasizedDecelerate)) +
+                                slideInVertically(tween(260, easing = FlightMotion.EmphasizedDecelerate)) { it / 4 }) togetherWith
+                                fadeOut(tween(160))
+                        },
+                        modifier = Modifier.graphicsLayer {
+                            alpha = textAlpha.value
+                            translationY = (1f - textAlpha.value) * 10.dp.toPx()
+                        },
+                        label = "onboarding_header_text"
+                    ) { female ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = stringResource(if (female) R.string.onboarding_title_female else R.string.onboarding_title),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = onBackground,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(if (female) R.string.onboarding_subtitle_female else R.string.onboarding_subtitle),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.widthIn(max = 480.dp)
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(if (step == 0) 22.dp else 18.dp))
 
-            Text(
-                text = stringResource(if (isFemale) R.string.onboarding_title_female else R.string.onboarding_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = onBackground,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.graphicsLayer { alpha = textAlpha.value }
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = stringResource(if (isFemale) R.string.onboarding_subtitle_female else R.string.onboarding_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .graphicsLayer { alpha = textAlpha.value }
-                    .widthIn(max = 480.dp)
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Step Content Card
+            // Step Content Card with directional slide + fade + smooth height morph
             val stepCardShape = remember { RoundedCornerShape(26.dp) }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 500.dp)
-                    .graphicsLayer { alpha = cardAlpha.value }
+                    .graphicsLayer {
+                        alpha = cardAlpha.value
+                        translationY = (1f - cardAlpha.value) * 18.dp.toPx()
+                    }
                     .liquidGlass(
                         shape = stepCardShape,
                         tier = LiquidGlassTier.BAR
                     )
                     .clip(stepCardShape)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    when (step) {
+                AnimatedContent(
+                    targetState = step.coerceIn(0, 2),
+                    transitionSpec = {
+                        val goingForward = targetState > initialState
+                        val enterOffset: (Int) -> Int = { fullWidth ->
+                            if (goingForward) (fullWidth * 0.28f).toInt() else -(fullWidth * 0.28f).toInt()
+                        }
+                        val exitOffset: (Int) -> Int = { fullWidth ->
+                            if (goingForward) -(fullWidth * 0.22f).toInt() else (fullWidth * 0.22f).toInt()
+                        }
+                        val enter = slideInHorizontally(
+                            animationSpec = tween(360, easing = FlightMotion.EmphasizedDecelerate),
+                            initialOffsetX = enterOffset
+                        ) + fadeIn(
+                            animationSpec = tween(280, delayMillis = 40, easing = FlightMotion.EmphasizedDecelerate)
+                        ) + scaleIn(
+                            animationSpec = tween(360, easing = FlightMotion.EmphasizedDecelerate),
+                            initialScale = 0.96f
+                        )
+                        val exit = slideOutHorizontally(
+                            animationSpec = tween(240, easing = FlightMotion.EmphasizedAccelerate),
+                            targetOffsetX = exitOffset
+                        ) + fadeOut(
+                            animationSpec = tween(180, easing = FlightMotion.StandardEasing)
+                        ) + scaleOut(
+                            animationSpec = tween(220, easing = FlightMotion.EmphasizedAccelerate),
+                            targetScale = 0.96f
+                        )
+                        (enter togetherWith exit) using SizeTransform(
+                            clip = true,
+                            sizeAnimationSpec = { _, _ ->
+                                tween(durationMillis = 340, easing = FlightMotion.EmphasizedDecelerate)
+                            }
+                        )
+                    },
+                    label = "onboarding_step_card_transition"
+                ) { currentStep ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        when (currentStep) {
                         0 -> {
                             // Step 0: Gender (主题版本) + Nickname (呼号/昵称)
                             Text(
@@ -562,7 +770,7 @@ fun WelcomeOnboardingScreen(
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                 keyboardActions = KeyboardActions(onNext = {
                                     view.performTapHaptic()
-                                    step = 1
+                                    goToStep(1)
                                 }),
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
@@ -607,7 +815,7 @@ fun WelcomeOnboardingScreen(
                             LiquidGlassButton(
                                 onClick = {
                                     view.performTapHaptic()
-                                    step = 1
+                                    goToStep(1)
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -696,9 +904,12 @@ fun WelcomeOnboardingScreen(
                                 LiquidGlassButton(
                                     onClick = {
                                         view.performTapHaptic()
-                                        step = 0
+                                        goToStep(0)
                                     },
-                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("onboarding_back_to_nickname"),
                                     shape = RoundedCornerShape(14.dp),
                                     contentColor = MaterialTheme.colorScheme.onSurface
                                 ) {
@@ -707,9 +918,12 @@ fun WelcomeOnboardingScreen(
                                 LiquidGlassButton(
                                     onClick = {
                                         view.performTapHaptic()
-                                        step = 2
+                                        goToStep(2)
                                     },
-                                    modifier = Modifier.weight(1.4f).height(48.dp),
+                                    modifier = Modifier
+                                        .weight(1.4f)
+                                        .height(48.dp)
+                                        .testTag("onboarding_next_to_pin"),
                                     shape = RoundedCornerShape(14.dp),
                                     tint = primary.copy(alpha = 0.82f),
                                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -735,7 +949,7 @@ fun WelcomeOnboardingScreen(
                                 },
                                 label = "onboarding_encrypt_morph"
                             ) { showEncrypt ->
-                                if (showEncrypt && activeEncryptPhase != null) {
+                                if (showEncrypt) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -743,7 +957,7 @@ fun WelcomeOnboardingScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         EncryptionVaultAnimationPanel(
-                                            phase = activeEncryptPhase,
+                                            phase = lastEncryptPhase,
                                             compact = false
                                         )
                                     }
@@ -798,7 +1012,7 @@ fun WelcomeOnboardingScreen(
                                         LiquidGlassButton(
                                             onClick = {
                                                 view.performTapHaptic()
-                                                step = 1
+                                                goToStep(1)
                                             },
                                             enabled = !isLaunching,
                                             shape = RoundedCornerShape(14.dp),
@@ -807,6 +1021,7 @@ fun WelcomeOnboardingScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(48.dp)
+                                                .testTag("onboarding_back_to_ref")
                                         ) {
                                             Text(
                                                 text = "返回上一步",
@@ -819,6 +1034,7 @@ fun WelcomeOnboardingScreen(
                         }
                     }
                 }
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -828,7 +1044,10 @@ fun WelcomeOnboardingScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 500.dp)
-                    .graphicsLayer { alpha = cardAlpha.value }
+                    .graphicsLayer {
+                        alpha = cardAlpha.value
+                        translationY = (1f - cardAlpha.value) * 14.dp.toPx()
+                    }
                     .liquidGlass(
                         shape = privacyTipShape,
                         tier = LiquidGlassTier.CHIP,
