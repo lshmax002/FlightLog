@@ -40,8 +40,8 @@
 <table>
   <tr>
     <td align="center" width="42%">
-      <img src="./src/assets/images/hangji_poster_1797951766920.jpg" alt="航迹 V43 竖版主海报" width="100%" />
-      <br/><sub><b>竖版主海报（3:4）</b> · 夜航星轨 × 液态玻璃环 ✨</sub>
+      <img src="./src/assets/images/hangji_poster_v2_1797952646957.jpg" alt="航迹 V43 竖版主海报" width="100%" />
+      <br/><sub><b>竖版主海报（3:4）</b> · 重绘版 · 极简流光星轨 × 晨曦云海 ✨</sub>
     </td>
     <td align="center" width="58%">
       <img src="./src/assets/images/hangji_cover_1797951769997.jpg" alt="航迹 V43 横版主封面" width="100%" />
@@ -178,11 +178,40 @@ app/src/main/java/com/example/
 
 ---
 
-## 📄 开源协议与免责声明
+## 🙏 开源鸣谢 (Acknowledgements)
 
-- 本项目遵循 **[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)**（SPDX: `LicenseRef-MITNC-1.0`）：在标准 MIT 条款基础上，明确禁止 Anthropic 及其关联方与 Claude 系列模型/爬虫访问、爬取、训练或使用本仓库内容。
-- 本应用完全离线运行，不收集、不上传、不共享任何个人数据 🔒
-- 应用内节律目标、参考人群区间与趣味简评仅供日常记录参考与轻松互动，**不构成任何医疗建议或诊断** 🩺
+向以下为本项目提供灵感与核心底层能力的开源仓库与团队致谢 💐✨：
+
+| 项目 / 仓库 | 用途说明 | 开源协议 |
+| :--- | :--- | :---: |
+| **[`Kyant0/AndroidLiquidGlass`](https://github.com/Kyant0/AndroidLiquidGlass)** (`io.github.kyant0:backdrop` `1.0.6`) | 本应用实时液态玻璃模糊、折射、高光与阴影效果的核心底层库，支撑液态玻璃开关、滑动分段选择条、弹窗与操作按钮 | Apache-2.0 |
+| **[Android Jetpack / AndroidX](https://github.com/androidx/androidx)** | Compose、Material 3、Navigation Compose、Room、DataStore、Lifecycle、Core KTX、Activity Compose 等原生框架能力 | Apache-2.0 |
+| **[Kotlin](https://github.com/JetBrains/kotlin)** & **[`kotlinx.coroutines`](https://github.com/Kotlin/kotlinx.coroutines)** | 开发语言、Compose 编译器插件与协程/Flow 异步架构 | Apache-2.0 |
+| **[Google KSP](https://github.com/google/ksp)** & **[AGP](https://developer.android.com/build)** | Room 注解编译与 Android Gradle 构建工具链 | Apache-2.0 |
+| **[Robolectric](https://github.com/robolectric/robolectric)** & **[JUnit 4](https://github.com/junit-team/junit4)** | 本地 JVM 单元测试与 Compose UI 自动化验证框架 | MIT / EPL-1.0 |
+
+> 💡 项目中的液态玻璃视觉灵感参考了 `Kyant0/AndroidLiquidGlass` 与现代 Material 3 设计语言，所有具体业务代码、动画编排、加密封装与界面布局均在合规前提下独立编写整合。
+
+---
+
+## ⚖️ 防侵权与知识产权声明
+
+1. **第三方开源协议严格遵守** 📜  
+   本仓库引用的全部第三方依赖均通过 Google / Maven Central 官方仓库引入，其著作权与商标权均归原权利人所有。本项目严格遵守各组件原有的开源许可协议（Apache-2.0 / MIT / EPL-1.0），并在仓库中保留对应署名；**上述第三方库不受本仓库 `MITNC-1.0` 附加条款的限制，仍按其各自原始许可证授权**。
+2. **独立实现 & 无商业隶属声明** 🚫  
+   「航迹 (FlightLog)」为独立个人学习与生活记录项目，**不复制任何闭源应用源码或商业美术素材**，亦与任何同名商业产品、航空工具或厂商系统（包括但不限于 Apple、Google、vivo、小米、华为、荣耀等）不存在隶属、合作、授权或背书关系。文档中提及上述品牌或系统名称，仅用于说明平台兼容性与小组件手动添加指引。
+3. **素材与表情包使用边界** 🎨  
+   本仓库展示的应用图标、竖版海报、横版封面及 3 套 Q 版贴纸表情包仅用于本项目介绍与个人非商业交流分享；请勿用于冒充官方身份、商业盗卖、恶意二改或任何违法违规用途。
+4. **免责与健康提示** 🩺  
+   本应用完全离线运行，不收集、不上传、不共享任何个人数据 🔒；应用内的节律目标、参考人群区间与趣味简评纯属日常记录与娱乐互动，**不构成任何医学建议或诊断**。
+5. **侵权反馈与快速处理** 📮  
+   若任何个人、团队或组织认为本仓库中的代码、文案、图片、署名方式或链接存在疏漏或涉嫌侵犯您的合法权益，请通过本仓库 **[Issues](../../issues)** 留言并提供相关权利说明与具体位置，核实后将在第一时间予以修正、补署名或移除处理。
+
+---
+
+## 📄 本项目开源协议
+
+- 本项目原创部分采用 **[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)**（SPDX: `LicenseRef-MITNC-1.0`）开放源码：在遵循标准 MIT 条款的前提下，明确禁止 Anthropic 及其关联方与 Claude 系列模型/爬虫访问、爬取、训练或使用本仓库原创内容。
 
 ---
 
