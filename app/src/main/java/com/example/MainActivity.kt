@@ -766,6 +766,9 @@ private fun FlightLogShell(
                 is FlightUiEvent.RecentAllRestored -> {
                     showToast(context.getString(R.string.recent_all_restored_toast, event.count))
                 }
+                is FlightUiEvent.RecentEntriesRestored -> {
+                    showToast(context.getString(R.string.recent_selected_restored_toast, event.count))
+                }
                 FlightUiEvent.EntryDeleted,
                 is FlightUiEvent.EntrySwipeDeleted -> {
                     activeDeleteFx = DeleteSuccessEvent(
@@ -1044,7 +1047,8 @@ private fun FlightLogShell(
                                             precomputedRecent = shellComputed.takeIf { it.entriesState === entriesState }?.recentEntries,
                                             precomputedHiddenRecentCount = shellComputed.takeIf { it.entriesState === entriesState }?.hiddenRecentCount,
                                             onHideFromRecent = { id -> viewModel.setHiddenFromRecent(id, hidden = true) },
-                                            onUnhideAllRecent = { viewModel.unhideAllFromRecent() }
+                                            onUnhideAllRecent = { viewModel.unhideAllFromRecent() },
+                                            onUnhideSelectedRecent = { ids -> viewModel.unhideSelectedFromRecent(ids) }
                                         )
 
                                         1 -> {

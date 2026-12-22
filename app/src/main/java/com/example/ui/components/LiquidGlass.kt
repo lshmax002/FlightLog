@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -290,25 +291,25 @@ fun Modifier.liquidGlass(
     val bottomRimColor = if (borderColor != Color.Unspecified) {
         borderColor
     } else if (isDark) {
-        Color.White.copy(alpha = if (tier == LiquidGlassTier.BAR || tier == LiquidGlassTier.KEY) 0.22f else 0.14f)
+        Color.White.copy(alpha = if (tier == LiquidGlassTier.BAR || tier == LiquidGlassTier.KEY) 0.24f else 0.14f)
     } else {
         Color.Black.copy(alpha = if (tier == LiquidGlassTier.BAR || tier == LiquidGlassTier.KEY) 0.14f else 0.10f)
     }
     val topRimColor = if (isDark) {
-        Color.White.copy(alpha = (topSheenAlpha * 1.15f).coerceAtMost(0.46f))
+        Color.White.copy(alpha = (topSheenAlpha * 1.45f).coerceAtMost(0.56f))
     } else {
-        Color.Black.copy(alpha = 0.08f)
+        Color.White.copy(alpha = if (isVibrantTint) 0.68f else 0.88f)
     }
     val midRimColor = if (borderColor != Color.Unspecified) {
-        borderColor.copy(alpha = (borderColor.alpha * 0.55f).coerceAtLeast(0.10f))
+        borderColor.copy(alpha = (borderColor.alpha * 0.55f).coerceAtLeast(0.14f))
     } else if (isDark) {
-        Color.White.copy(alpha = 0.08f)
+        Color.White.copy(alpha = 0.10f)
     } else {
-        Color.Black.copy(alpha = 0.06f)
+        Color.White.copy(alpha = 0.42f)
     }
-    val topMeniscusAlpha = if (isDark) topSheenAlpha * 0.52f else topSheenAlpha * 0.38f
+    val topMeniscusAlpha = if (isDark) topSheenAlpha * 0.58f else topSheenAlpha * 0.44f
 
-    if (canUseLiveBackdrop && backdrop != null) {
+    if (canUseLiveBackdrop) {
         val surfaceCache = remember(topMeniscusAlpha, bottomRimColor, topRimColor, midRimColor, isDark, shape) {
             GlassSurfaceDrawCache()
         }
@@ -453,12 +454,14 @@ fun LiquidGlassButton(
     borderColor: Color = Color.Unspecified,
     rippleColor: Color = MaterialTheme.colorScheme.primary,
     pressedScale: Float = 0.96f,
+    glossy: Boolean = false,
     backdropOverride: Backdrop? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val isDark = LocalFlightLogColors.current.isDark
     val effectiveContentColor = if (enabled) contentColor else contentColor.copy(alpha = 0.45f)
     val isPressed by interactionSource.collectIsPressedAsState()
     val tapPulse = remember { Animatable(0f) }
@@ -469,6 +472,13 @@ fun LiquidGlassButton(
     )
     val pressTintColor = if (rippleColor != Color.Unspecified) rippleColor else effectiveContentColor
     val buttonRipple = remember(pressTintColor) { ripple(bounded = true, color = pressTintColor.copy(alpha = 0.22f)) }
+    val glossTopColor = Color.White.copy(alpha = if (isDark) 0.22f else 0.46f)
+    val glossMidColor = Color.White.copy(alpha = if (isDark) 0.04f else 0.10f)
+    val glossBottomGlow = if (tint != Color.Unspecified) {
+        tint.copy(alpha = if (isDark) 0.18f else 0.12f)
+    } else {
+        Color.White.copy(alpha = if (isDark) 0.06f else 0.14f)
+    }
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -492,6 +502,25 @@ fun LiquidGlassButton(
             )
             .clip(shape)
             .drawWithContent {
+                if (glossy) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to glossTopColor,
+                            0.36f to glossMidColor,
+                            0.62f to Color.Transparent,
+                            1.0f to glossBottomGlow
+                        )
+                    )
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            0.0f to Color.White.copy(alpha = if (isDark) 0.14f else 0.26f),
+                            0.42f to Color.Transparent,
+                            1.0f to Color.Transparent,
+                            start = Offset.Zero,
+                            end = Offset(size.width * 0.68f, size.height)
+                        )
+                    )
+                }
                 drawContent()
                 val alpha = maxOf(pressOverlayAlphaState.value, tapPulse.value).coerceIn(0f, 1f)
                 if (alpha > 0.005f) {
@@ -520,4 +549,75 @@ fun LiquidGlassButton(
             content()
         }
     }
+}
+
+/**
+ * Decorative crystalline liquid-glass droplet badge used around icons inside focal action buttons.
+ * Must always reside inside an interactive parent that owns the 48.dp touch target.
+ */
+@Composable
+fun LiquidGlassIconOrb(
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 28.dp,
+    shape: Shape = RoundedCornerShape(10.dp),
+    enabled: Boolean = true,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val isDark = LocalFlightLogColors.current.isDark
+    val effectiveAlphaScale = if (enabled) 1f else 0.45f
+    val bodyTint = accentColor.copy(alpha = (if (isDark) 0.28f else 0.22f) * effectiveAlphaScale)
+    val rimBrush = remember(accentColor, isDark, enabled) {
+        Brush.linearGradient(
+            0.0f to Color.White.copy(alpha = (if (isDark) 0.85f else 0.96f) * effectiveAlphaScale),
+            0.38f to Color.White.copy(alpha = (if (isDark) 0.32f else 0.45f) * effectiveAlphaScale),
+            0.75f to accentColor.copy(alpha = (if (isDark) 0.45f else 0.36f) * effectiveAlphaScale),
+            1.0f to Color.White.copy(alpha = (if (isDark) 0.55f else 0.65f) * effectiveAlphaScale)
+        )
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .shadow(
+                elevation = 2.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.28f),
+                spotColor = accentColor.copy(alpha = if (isDark) 0.35f else 0.22f)
+            )
+            .clip(shape)
+            .background(bodyTint, shape)
+            .drawWithCache {
+                val upperMeniscus = Brush.verticalGradient(
+                    0.0f to Color.White.copy(alpha = (if (isDark) 0.52f else 0.82f) * effectiveAlphaScale),
+                    0.40f to Color.White.copy(alpha = (if (isDark) 0.12f else 0.22f) * effectiveAlphaScale),
+                    0.65f to Color.Transparent,
+                    1.0f to accentColor.copy(alpha = (if (isDark) 0.24f else 0.16f) * effectiveAlphaScale)
+                )
+                val primaryGleam = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = (if (isDark) 0.58f else 0.75f) * effectiveAlphaScale),
+                        Color.White.copy(alpha = (if (isDark) 0.15f else 0.25f) * effectiveAlphaScale),
+                        Color.Transparent
+                    ),
+                    center = Offset(this.size.width * 0.28f, this.size.height * 0.26f),
+                    radius = this.size.minDimension * 0.42f
+                )
+                val causticRimGleam = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = (if (isDark) 0.32f else 0.45f) * effectiveAlphaScale),
+                        Color.Transparent
+                    ),
+                    center = Offset(this.size.width * 0.74f, this.size.height * 0.76f),
+                    radius = this.size.minDimension * 0.38f
+                )
+                onDrawBehind {
+                    drawRect(brush = upperMeniscus)
+                    drawRect(brush = primaryGleam)
+                    drawRect(brush = causticRimGleam)
+                }
+            }
+            .border(width = 1.2.dp, brush = rimBrush, shape = shape),
+        contentAlignment = Alignment.Center,
+        content = content
+    )
 }

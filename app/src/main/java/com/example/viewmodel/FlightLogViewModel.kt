@@ -97,6 +97,7 @@ sealed interface FlightUiEvent {
     data class FavoriteToggled(val isFavorite: Boolean) : FlightUiEvent
     data class RecentVisibilityUpdated(val hidden: Boolean) : FlightUiEvent
     data class RecentAllRestored(val count: Int) : FlightUiEvent
+    data class RecentEntriesRestored(val count: Int) : FlightUiEvent
     data class BatchUpdated(val count: Int) : FlightUiEvent
     data class BatchDeleted(val count: Int) : FlightUiEvent
     data object AllCleared : FlightUiEvent
@@ -531,6 +532,23 @@ class FlightLogViewModel(
                 onSuccess = { count ->
                     if (count > 0) {
                         _events.tryEmit(FlightUiEvent.RecentAllRestored(count))
+                    }
+                },
+                onFailure = { _events.tryEmit(FlightUiEvent.Error) }
+            )
+        }
+    }
+
+    fun unhideSelectedFromRecent(entryIds: Collection<String>) {
+        if (entryIds.isEmpty()) return
+        viewModelScope.launch {
+            val result = recentVisibilityMutex.withLock {
+                repository.unhideFromRecent(entryIds)
+            }
+            result.fold(
+                onSuccess = { count ->
+                    if (count > 0) {
+                        _events.tryEmit(FlightUiEvent.RecentEntriesRestored(count))
                     }
                 },
                 onFailure = { _events.tryEmit(FlightUiEvent.Error) }

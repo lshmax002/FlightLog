@@ -471,6 +471,60 @@ class FlightEntryRepository(context: Context) {
         }
     }
 
+    /** Restores specific selected entries hidden from Recent Records back to visible in parallel. */
+    suspend fun unhideFromRecent(entryIds: Collection<String>): Result<Int> = withContext(AppDispatchers.io) {
+        try {
+            val uniqueIds = entryIds.filter { it.isNotBlank() }.distinct()
+            if (uniqueIds.isEmpty()) return@withContext Result.success(0)
+            val now = System.currentTimeMillis()
+            val updatedPairs = CryptoKeyVault.rotationMutex.withLock {
+                CryptoKeyVault.getOrCreateLayer2Key(appContext)
+                CryptoKeyVault.getOrCreateLayer1Key(appContext)
+                val fetchedRows = ArrayList<FlightEntryEntity>(uniqueIds.size)
+                for (chunk in uniqueIds.chunked(SQLITE_BIND_CHUNK)) {
+                    fetchedRows.addAll(dao.getByIdsOnce(chunk))
+                }
+                val pairs = AppDispatchers.parallelMapChunked(
+                    items = fetchedRows,
+                    parallelThreshold = 4,
+                    dispatcher = AppDispatchers.cpu
+                ) { row ->
+                    val cached = decryptCache[row.id]
+                    val existing = if (cached != null && cached.payload == row.encryptedPayload) {
+                        cached.entry
+                    } else {
+                        decryptEntity(row)
+                    } ?: return@parallelMapChunked null
+                    if (!existing.hiddenFromRecent) return@parallelMapChunked null
+                    val updated = existing.copy(
+                        hiddenFromRecent = false,
+                        updatedAtMillis = now
+                    )
+                    encryptEntry(updated) to updated
+                }.filterNotNull()
+
+                if (pairs.isNotEmpty()) {
+                    val toSave = pairs.map { it.first }
+                    database.withTransaction {
+                        for (chunk in toSave.chunked(SQLITE_BIND_CHUNK)) {
+                            dao.upsertAll(chunk)
+                        }
+                    }
+                }
+                pairs
+            }
+            for ((entity, entry) in updatedPairs) {
+                decryptCache[entry.id] = CachedEntry(entity.encryptedPayload, entry)
+            }
+            Result.success(updatedPairs.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to unhide selected recent entries", e)
+            Result.failure(e)
+        }
+    }
+
     /** Atomically applies selected field updates across multiple entries using multi-core crypto. */
     suspend fun batchUpdate(ids: Collection<String>, update: BatchEntryUpdate): Result<Int> =
         withContext(AppDispatchers.io) {

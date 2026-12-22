@@ -12,6 +12,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -608,6 +610,9 @@ class ExampleRobolectricTest {
                     },
                     onUnhideAllRecent = {
                         entries = entries.map { it.copy(hiddenFromRecent = false) }
+                    },
+                    onUnhideSelectedRecent = { chosenIds ->
+                        entries = entries.map { if (it.id in chosenIds) it.copy(hiddenFromRecent = false) else it }
                     }
                 )
             }
@@ -691,10 +696,116 @@ class ExampleRobolectricTest {
         }
         composeRule.onNodeWithTag("recent_all_hidden_card").performScrollTo().assertExists()
         composeRule.onNodeWithTag("restore_all_recent_button").performScrollTo().performClick()
+        pumpFrames(200L)
+        composeRule.onNodeWithTag("restore_recent_dialog").assertExists()
+        composeRule.onNodeWithTag("restore_recent_confirm_button").assertIsNotEnabled()
+        composeRule.onNodeWithTag("restore_recent_option_r1").performClick()
+        pumpFrames(32L)
+        composeRule.onNodeWithTag("restore_recent_option_r2").performClick()
+        pumpFrames(32L)
+        composeRule.onNodeWithTag("restore_recent_option_r3").performClick()
+        pumpFrames(32L)
+        // Attempting a 4th selection is capped at 3
+        composeRule.onNodeWithTag("restore_recent_option_r4").performClick()
+        pumpFrames(32L)
+        composeRule.onNodeWithTag("restore_recent_option_r4").assertIsNotSelected()
+        composeRule.onNodeWithTag("restore_recent_confirm_button").assertIsEnabled().performClick()
         pumpFrames(400L)
+        composeRule.onNodeWithTag("restore_recent_dialog").assertDoesNotExist()
         composeRule.onNodeWithTag("entry_card_r1").performScrollTo().assertExists()
         composeRule.onNodeWithTag("entry_card_r2").assertExists()
         composeRule.onNodeWithTag("entry_card_r3").assertExists()
+    }
+
+    @Test
+    fun counterScreen_restoreRecentDialog_filters24hHiddenAndCapsAtThree() {
+        composeRule.mainClock.autoAdvance = false
+        val now = System.currentTimeMillis()
+        var entries by mutableStateOf(
+            listOf(
+                FlightEntry(id = "h1", occurredAtMillis = now - 60_000L, hiddenFromRecent = true, durationMinutes = 12),
+                FlightEntry(id = "h2", occurredAtMillis = now - 120_000L, hiddenFromRecent = true, durationMinutes = 8),
+                FlightEntry(id = "h3", occurredAtMillis = now - 180_000L, hiddenFromRecent = true, note = "微风"),
+                FlightEntry(id = "h4", occurredAtMillis = now - 240_000L, hiddenFromRecent = true, isFavorite = true),
+                FlightEntry(
+                    id = "old_hidden",
+                    occurredAtMillis = now - FlightStatsCalculator.RECENT_WINDOW_MILLIS - 120_000L,
+                    hiddenFromRecent = true
+                )
+            )
+        )
+        val restoredBatches = mutableListOf<List<String>>()
+
+        // Verify domain helper excludes >24h entries
+        val domainFiltered = FlightStatsCalculator.hiddenRecentEntries(entries, now)
+        assertEquals(listOf("h1", "h2", "h3", "h4"), domainFiltered.map { it.id })
+
+        composeRule.setContent {
+            FlightLogTheme(themeMode = ThemeMode.DARK) {
+                CounterScreen(
+                    entriesState = UiState.Success(entries),
+                    intervalMap = mapOf("h1" to 60_000L, "h2" to 60_000L, "h3" to 60_000L, "h4" to null),
+                    preferences = samplePrefs(),
+                    isMutating = false,
+                    stopwatchStartMillis = null,
+                    pulseTrigger = 0,
+                    onQuickAdd = {},
+                    onOpenDetailedAdd = {},
+                    onStartStopwatch = {},
+                    onStopStopwatch = {},
+                    onEntryClick = {},
+                    onToggleFavorite = {},
+                    onViewAllHistory = {},
+                    onRetry = {},
+                    onUnhideSelectedRecent = { chosen ->
+                        restoredBatches += chosen
+                        entries = entries.map { if (it.id in chosen) it.copy(hiddenFromRecent = false) else it }
+                    }
+                )
+            }
+        }
+        pumpFrames(300L)
+
+        composeRule.onNodeWithTag("restore_all_recent_button").performScrollTo().performClick()
+        pumpFrames(200L)
+
+        composeRule.onNodeWithTag("restore_recent_dialog").assertExists()
+        composeRule.onNodeWithTag("restore_recent_option_h1").assertExists()
+        composeRule.onNodeWithTag("restore_recent_option_h2").assertExists()
+        composeRule.onNodeWithTag("restore_recent_option_h3").assertExists()
+        composeRule.onNodeWithTag("restore_recent_option_h4").assertExists()
+        composeRule.onNodeWithTag("restore_recent_option_old_hidden").assertDoesNotExist()
+        composeRule.onNodeWithTag("restore_recent_confirm_button").assertIsNotEnabled()
+
+        // Pick 3, verify 4th is blocked, then swap h2 -> h4
+        composeRule.onNodeWithTag("restore_recent_option_h1").performClick()
+        pumpFrames(32L)
+        composeRule.onNodeWithTag("restore_recent_option_h2").performClick()
+        pumpFrames(32L)
+        composeRule.onNodeWithTag("restore_recent_option_h3").performClick()
+        pumpFrames(32L)
+        composeRule.onNodeWithTag("restore_recent_option_h4").performClick()
+        pumpFrames(32L)
+        composeRule.onNodeWithTag("restore_recent_option_h4").assertIsNotSelected()
+        composeRule.onNodeWithTag("restore_recent_option_h1").assertIsSelected()
+
+        // Deselect h2 so h4 becomes selectable
+        composeRule.onNodeWithTag("restore_recent_option_h2").performClick()
+        pumpFrames(32L)
+        composeRule.onNodeWithTag("restore_recent_option_h2").assertIsNotSelected()
+        composeRule.onNodeWithTag("restore_recent_option_h4").performClick()
+        pumpFrames(32L)
+        composeRule.onNodeWithTag("restore_recent_option_h4").assertIsSelected()
+
+        composeRule.onNodeWithTag("restore_recent_confirm_button").assertIsEnabled().performClick()
+        pumpFrames(350L)
+
+        assertEquals(listOf(listOf("h1", "h3", "h4")), restoredBatches)
+        composeRule.onNodeWithTag("restore_recent_dialog").assertDoesNotExist()
+        composeRule.onNodeWithTag("entry_card_h1").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("entry_card_h3").assertExists()
+        composeRule.onNodeWithTag("entry_card_h4").assertExists()
+        composeRule.onNodeWithTag("entry_card_h2").assertDoesNotExist()
     }
 
     @Test
@@ -756,5 +867,57 @@ class ExampleRobolectricTest {
         )
         assertEquals(entries.count { it.isFavorite }, aggregated.first)
         assertEquals(entries.map { it.id }, aggregated.second)
+    }
+
+    @Test
+    fun historyScreen_batchDockAndSettings_renderLiquidGlassActionButtons() {
+        composeRule.mainClock.autoAdvance = false
+        val entry = sampleEntry()
+        composeRule.setContent {
+            FlightLogTheme(themeMode = ThemeMode.DARK) {
+                HistoryScreen(
+                    entriesState = UiState.Success(listOf(entry)),
+                    intervalMap = mapOf("e1" to null),
+                    rangeFilter = HistoryRangeFilter.ALL,
+                    moodFilter = emptySet(),
+                    favoritesOnly = false,
+                    selectedDayKey = null,
+                    selectedDayMillis = null,
+                    calendarExpanded = false,
+                    calendarMonthOffset = 0,
+                    isMutating = false,
+                    onRangeChange = {},
+                    onMoodToggle = {},
+                    onToggleFavoritesOnly = {},
+                    onSelectDay = { _, _ -> },
+                    onToggleCalendar = {},
+                    onStepCalendarMonth = {},
+                    onClearFilters = {},
+                    onEntryClick = {},
+                    onToggleFavorite = {},
+                    onSwipeDelete = {},
+                    onBatchUpdate = { _, _, done -> done() },
+                    onBatchDelete = { _, done -> done() },
+                    onAddEntryClick = {},
+                    onRetry = {}
+                )
+            }
+        }
+        pumpFrames(300L)
+
+        // Toggle batch mode -> dock appears with liquid glass buttons
+        composeRule.onNodeWithTag("history_batch_toggle").performClick()
+        pumpFrames(300L)
+
+        composeRule.onNodeWithTag("history_batch_dock").assertExists()
+        composeRule.onNodeWithTag("history_batch_edit_button").assertExists().assertIsNotEnabled()
+        composeRule.onNodeWithTag("history_batch_delete_button").assertExists().assertIsNotEnabled()
+
+        // Select all -> buttons become enabled
+        composeRule.onNodeWithTag("history_batch_select_all").performClick()
+        pumpFrames(150L)
+
+        composeRule.onNodeWithTag("history_batch_edit_button").assertIsEnabled()
+        composeRule.onNodeWithTag("history_batch_delete_button").assertIsEnabled()
     }
 }

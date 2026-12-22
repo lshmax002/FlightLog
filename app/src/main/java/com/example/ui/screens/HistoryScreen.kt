@@ -53,10 +53,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -119,6 +116,7 @@ import com.example.ui.components.EntryListItemCard
 import com.example.ui.components.ErrorStateCard
 import com.example.ui.components.FlightMotion
 import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassIconOrb
 import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.LoadingStateBox
 import com.example.ui.components.LocalBottomGlassBarInset
@@ -836,6 +834,11 @@ fun HistoryScreen(
                         )
                 ) {
                     val dockShape = remember { RoundedCornerShape(24.dp) }
+                    val dockTint = if (isDark) {
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.36f)
+                    } else {
+                        Color.White.copy(alpha = 0.42f)
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -843,6 +846,7 @@ fun HistoryScreen(
                             .liquidGlass(
                                 shape = dockShape,
                                 tier = LiquidGlassTier.BAR,
+                                tint = dockTint,
                                 backdropOverride = localOverlayBackdrop
                             )
                             .clip(dockShape)
@@ -856,61 +860,132 @@ fun HistoryScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val hasSelection = selectedIds.isNotEmpty()
+                            val batchActionEnabled = hasSelection && !isMutating
+                            val editPrimary = MaterialTheme.colorScheme.primary
+                            val editInk = if (isDark) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            }
                             val batchEditInteraction = remember { MutableInteractionSource() }
-                            FilledTonalButton(
+                            LiquidGlassButton(
                                 onClick = {
                                     view.performTapHaptic()
                                     showBatchEditSheet = true
                                 },
-                                enabled = hasSelection && !isMutating,
+                                enabled = batchActionEnabled,
                                 interactionSource = batchEditInteraction,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                tier = LiquidGlassTier.KEY,
+                                glossy = true,
+                                tint = if (batchActionEnabled) {
+                                    editPrimary.copy(alpha = if (isDark) 0.24f else 0.16f)
+                                } else {
+                                    MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.22f else 0.34f)
+                                },
+                                contentColor = editInk,
+                                borderColor = if (batchActionEnabled) {
+                                    editPrimary.copy(alpha = if (isDark) 0.62f else 0.48f)
+                                } else {
+                                    LocalFlightLogColors.current.hairlineBorder.copy(alpha = 0.55f)
+                                },
+                                rippleColor = editPrimary,
+                                pressedScale = 0.96f,
+                                backdropOverride = localOverlayBackdrop,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
-                                    .pressScale(batchEditInteraction, pressedScale = 0.96f)
                                     .testTag("history_batch_edit_button")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(text = stringResource(R.string.history_batch_edit))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                ) {
+                                    LiquidGlassIconOrb(
+                                        accentColor = editPrimary,
+                                        size = 26.dp,
+                                        shape = CircleShape,
+                                        enabled = batchActionEnabled
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                            tint = editInk.copy(alpha = if (batchActionEnabled) 1f else 0.45f)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.history_batch_edit),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
+                            val deleteError = MaterialTheme.colorScheme.error
+                            val deleteInk = MaterialTheme.colorScheme.onErrorContainer
                             val batchDeleteInteraction = remember { MutableInteractionSource() }
-                            Button(
+                            LiquidGlassButton(
                                 onClick = {
                                     view.performTapHaptic()
                                     showBatchDeleteDialog = true
                                 },
-                                enabled = hasSelection && !isMutating,
+                                enabled = batchActionEnabled,
                                 interactionSource = batchDeleteInteraction,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError
-                                ),
+                                shape = RoundedCornerShape(16.dp),
+                                tier = LiquidGlassTier.KEY,
+                                glossy = true,
+                                tint = if (batchActionEnabled) {
+                                    deleteError.copy(alpha = if (isDark) 0.26f else 0.17f)
+                                } else {
+                                    MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.22f else 0.34f)
+                                },
+                                contentColor = deleteInk,
+                                borderColor = if (batchActionEnabled) {
+                                    deleteError.copy(alpha = if (isDark) 0.66f else 0.50f)
+                                } else {
+                                    LocalFlightLogColors.current.hairlineBorder.copy(alpha = 0.55f)
+                                },
+                                rippleColor = deleteError,
+                                pressedScale = 0.96f,
+                                backdropOverride = localOverlayBackdrop,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
-                                    .pressScale(batchDeleteInteraction, pressedScale = 0.96f)
                                     .testTag("history_batch_delete_button")
                             ) {
-                                Icon(
-                                    imageVector = AppIcons.DeleteOutline,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (hasSelection) {
-                                        stringResource(R.string.history_batch_delete_count, selectedIds.size)
-                                    } else {
-                                        stringResource(R.string.history_batch_delete)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                ) {
+                                    LiquidGlassIconOrb(
+                                        accentColor = deleteError,
+                                        size = 26.dp,
+                                        shape = CircleShape,
+                                        enabled = batchActionEnabled
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.DeleteOutline,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = deleteInk.copy(alpha = if (batchActionEnabled) 1f else 0.45f)
+                                        )
                                     }
-                                )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (hasSelection) {
+                                            stringResource(R.string.history_batch_delete_count, selectedIds.size)
+                                        } else {
+                                            stringResource(R.string.history_batch_delete)
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }

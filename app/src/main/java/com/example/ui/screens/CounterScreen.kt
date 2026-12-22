@@ -103,6 +103,7 @@ import com.example.ui.components.LoadingStateBox
 import com.example.ui.components.LocalBottomGlassBarInset
 import com.example.ui.components.LocalTopGlassBarInset
 import com.example.ui.components.OrbitalTakeoffDial
+import com.example.ui.components.RestoreRecentSelectionDialog
 import com.example.ui.components.RocketEasterEggState
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.WeeklyGoalZone
@@ -150,6 +151,7 @@ fun CounterScreen(
     precomputedRecent: List<FlightEntry>? = null,
     onHideFromRecent: (String) -> Unit = {},
     onUnhideAllRecent: () -> Unit = {},
+    onUnhideSelectedRecent: (List<String>) -> Unit = { ids -> if (ids.isNotEmpty()) onUnhideAllRecent() },
     precomputedHiddenRecentCount: Int? = null
 ) {
     when (entriesState) {
@@ -161,6 +163,7 @@ fun CounterScreen(
             val context = LocalContext.current
             var dissolvingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
             var pendingCommitHiddenIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+            var showRestoreSelectionDialog by remember { mutableStateOf(false) }
             // Only wake fallback summary computation when precomputed CPU state is not supplied.
             var minuteBucket by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
             LaunchedEffect(precomputedSummary == null || precomputedRecent == null) {
@@ -204,6 +207,12 @@ fun CounterScreen(
                         extraHiddenIds = pendingCommitHiddenIds
                     )
                 }
+            }
+            val hiddenRecentEntries = remember(entries, minuteBucket, showRestoreSelectionDialog) {
+                FlightStatsCalculator.hiddenRecentEntries(
+                    entriesDesc = entries,
+                    nowMillis = System.currentTimeMillis()
+                )
             }
             LaunchedEffect(entries, pendingCommitHiddenIds) {
                 if (pendingCommitHiddenIds.isNotEmpty()) {
@@ -491,7 +500,13 @@ fun CounterScreen(
                                 hiddenRecentCount > 0 -> {
                                     RecentAllHiddenCard(
                                         hiddenCount = hiddenRecentCount,
-                                        onRestoreAll = onUnhideAllRecent,
+                                        onRestoreAll = {
+                                            if (hiddenRecentEntries.isNotEmpty()) {
+                                                showRestoreSelectionDialog = true
+                                            } else {
+                                                onUnhideAllRecent()
+                                            }
+                                        },
                                         onViewHistory = onViewAllHistory,
                                         modifier = Modifier.animateItem()
                                     )
@@ -580,6 +595,20 @@ fun CounterScreen(
 
                     item { Spacer(modifier = Modifier.height(12.dp)) }
                 }
+            }
+
+            if (showRestoreSelectionDialog && hiddenRecentEntries.isNotEmpty()) {
+                RestoreRecentSelectionDialog(
+                    entries = hiddenRecentEntries,
+                    intervalMap = intervalMap,
+                    onConfirm = { chosenIds ->
+                        showRestoreSelectionDialog = false
+                        onUnhideSelectedRecent(chosenIds)
+                    },
+                    onDismiss = {
+                        showRestoreSelectionDialog = false
+                    }
+                )
             }
         }
     }

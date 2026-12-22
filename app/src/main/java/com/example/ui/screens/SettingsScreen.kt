@@ -159,6 +159,7 @@ import com.example.ui.components.EncryptionVaultAnimationPanel
 import com.example.ui.components.EncryptionVisualPhase
 import com.example.ui.components.FlightMotion
 import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassIconOrb
 import com.example.ui.components.LiquidGlassMultiSegmentedSlider
 import com.example.ui.components.LiquidGlassReferenceGroupOption
 import com.example.ui.components.LiquidGlassSegmentedSlider
@@ -1124,9 +1125,12 @@ fun SettingsScreen(
                                     .height(48.dp)
                                     .testTag("share_apk_button"),
                                 shape = RoundedCornerShape(14.dp),
-                                tier = LiquidGlassTier.BUTTON,
-                                tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkAbout) 0.38f else 0.50f),
-                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.36f)
+                                tier = LiquidGlassTier.KEY,
+                                glossy = true,
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkAbout) 0.26f else 0.18f),
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkAbout) 0.60f else 0.48f),
+                                rippleColor = MaterialTheme.colorScheme.primary
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1140,14 +1144,21 @@ fun SettingsScreen(
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                     } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Share,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
+                                        LiquidGlassIconOrb(
+                                            accentColor = MaterialTheme.colorScheme.primary,
+                                            size = 26.dp,
+                                            shape = CircleShape,
+                                            enabled = !apkBusy
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Share,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(14.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
                                     }
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = stringResource(
                                             if (isSharingApk) R.string.settings_apk_preparing
@@ -1155,12 +1166,13 @@ fun SettingsScreen(
                                         ),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1
                                     )
                                 }
                             }
                             val saveApkGreen = MaterialTheme.colorScheme.secondary
-                            val onSaveApkGreen = MaterialTheme.colorScheme.onSecondary
+                            val saveApkIconInk = if (isDarkAbout) Color(0xFFA7F3D0) else Color(0xFF065F46)
                             LiquidGlassButton(
                                 onClick = {
                                     if (apkBusy) return@LiquidGlassButton
@@ -1173,11 +1185,12 @@ fun SettingsScreen(
                                     .height(48.dp)
                                     .testTag("save_apk_button"),
                                 shape = RoundedCornerShape(14.dp),
-                                tier = LiquidGlassTier.BUTTON,
-                                tint = saveApkGreen.copy(alpha = if (isDarkAbout) 0.80f else 0.88f),
-                                contentColor = onSaveApkGreen,
-                                borderColor = saveApkGreen.copy(alpha = 0.76f),
-                                rippleColor = Color.White
+                                tier = LiquidGlassTier.KEY,
+                                glossy = true,
+                                tint = saveApkGreen.copy(alpha = if (isDarkAbout) 0.32f else 0.22f),
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                borderColor = saveApkGreen.copy(alpha = if (isDarkAbout) 0.65f else 0.52f),
+                                rippleColor = saveApkGreen
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1188,24 +1201,31 @@ fun SettingsScreen(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(16.dp),
                                             strokeWidth = 2.dp,
-                                            color = onSaveApkGreen
+                                            color = saveApkGreen
                                         )
                                     } else {
-                                        Icon(
-                                            imageVector = AppIcons.Download,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = onSaveApkGreen
-                                        )
+                                        LiquidGlassIconOrb(
+                                            accentColor = saveApkGreen,
+                                            size = 26.dp,
+                                            shape = CircleShape,
+                                            enabled = !apkBusy
+                                        ) {
+                                            Icon(
+                                                imageVector = AppIcons.Download,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp),
+                                                tint = saveApkIconInk
+                                            )
+                                        }
                                     }
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = stringResource(
                                             if (isSavingApk) R.string.settings_apk_preparing
                                             else R.string.settings_save_apk_button
                                         ),
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = onSaveApkGreen,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1
                                     )

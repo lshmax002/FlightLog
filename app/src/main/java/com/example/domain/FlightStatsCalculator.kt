@@ -171,6 +171,25 @@ object FlightStatsCalculator {
         return out
     }
 
+    fun hiddenRecentEntries(
+        entriesDesc: List<FlightEntry>,
+        nowMillis: Long = System.currentTimeMillis(),
+        excludeIds: Set<String> = emptySet()
+    ): List<FlightEntry> {
+        if (entriesDesc.isEmpty()) return emptyList()
+        val sortedDesc = ensureSortedDesc(entriesDesc)
+        val cutoffMillis = nowMillis - RECENT_WINDOW_MILLIS
+        val out = ArrayList<FlightEntry>()
+        for (i in sortedDesc.indices) {
+            val entry = sortedDesc[i]
+            if (entry.occurredAtMillis < cutoffMillis) break
+            if (entry.hiddenFromRecent && entry.id !in excludeIds) {
+                out.add(entry)
+            }
+        }
+        return out
+    }
+
     fun hiddenRecentCount(
         entries: List<FlightEntry>,
         nowMillis: Long = System.currentTimeMillis(),
