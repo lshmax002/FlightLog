@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.pm.PackageManager
 import com.example.data.ApkShareHelper
 import com.example.domain.FemaleFlightDebriefCatalog
 import com.example.domain.FlightDebriefEngine
@@ -407,6 +408,53 @@ class ExampleUnitTest {
     assertTrue(maleLight.endsWith("LauncherLight"))
     assertTrue(femaleDark.endsWith("LauncherFemaleDark"))
     assertTrue(femaleLight.endsWith("LauncherFemaleLight"))
+  }
+
+  @Test
+  fun appIconSwitcher_buildComponentUpdates_ordersAtomicallyAndSkipsNoOps() {
+    val alreadySynced = mapOf(
+      AppIconSwitcher.ALIAS_DARK to true,
+      AppIconSwitcher.ALIAS_LIGHT to false,
+      AppIconSwitcher.ALIAS_FEMALE_DARK to false,
+      AppIconSwitcher.ALIAS_FEMALE_LIGHT to false
+    )
+    assertTrue(
+      AppIconSwitcher.buildComponentUpdates(AppIconSwitcher.ALIAS_DARK, alreadySynced).isEmpty()
+    )
+
+    val switchToLight = AppIconSwitcher.buildComponentUpdates(
+      AppIconSwitcher.ALIAS_LIGHT,
+      alreadySynced
+    )
+    assertEquals(
+      listOf(
+        AppIconSwitcher.ComponentStateChange(
+          AppIconSwitcher.ALIAS_LIGHT,
+          PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        ),
+        AppIconSwitcher.ComponentStateChange(
+          AppIconSwitcher.ALIAS_DARK,
+          PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        )
+      ),
+      switchToLight
+    )
+
+    val duplicateEnabled = mapOf(
+      AppIconSwitcher.ALIAS_DARK to true,
+      AppIconSwitcher.ALIAS_LIGHT to true,
+      AppIconSwitcher.ALIAS_FEMALE_DARK to false,
+      AppIconSwitcher.ALIAS_FEMALE_LIGHT to false
+    )
+    assertEquals(
+      listOf(
+        AppIconSwitcher.ComponentStateChange(
+          AppIconSwitcher.ALIAS_DARK,
+          PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        )
+      ),
+      AppIconSwitcher.buildComponentUpdates(AppIconSwitcher.ALIAS_LIGHT, duplicateEnabled)
+    )
   }
 
   @Test

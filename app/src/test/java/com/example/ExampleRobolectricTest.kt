@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.navigation.compose.NavHost
@@ -37,11 +38,17 @@ import com.example.model.TrendPeriodMode
 import com.example.model.UiState
 import com.example.model.UserPreferences
 import com.example.model.WidgetThemeMode
+import com.example.ui.components.BADGE_GYRO_DEADZONE_RAD
+import com.example.ui.components.BADGE_GYRO_MAX_TILT_DEG
+import com.example.ui.components.BadgeTiltXKey
+import com.example.ui.components.BadgeTiltYKey
 import com.example.ui.components.BatchEditSheet
 import com.example.ui.components.DissolveProgressKey
 import com.example.ui.components.EntryEditorSheet
+import com.example.ui.components.FlightBadgeEasterEggDialog
 import com.example.ui.components.LocalLiquidBackdrop
 import com.example.ui.components.PinLockScreen
+import com.example.ui.components.mapGyroDeltaToTiltDeg
 import com.example.ui.screens.CounterScreen
 import com.example.ui.screens.EntryDetailScreen
 import com.example.ui.screens.HistoryScreen
@@ -52,6 +59,7 @@ import com.example.ui.theme.FlightLogTheme
 import com.example.util.AppDispatchers
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -127,9 +135,10 @@ class ExampleRobolectricTest {
         composeRule.mainClock.advanceTimeBy(500)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_back_button").assertExists()
-        composeRule.onNodeWithTag("settings_nickname_row").performScrollTo().performClick()
-        composeRule.mainClock.advanceTimeBy(250)
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_list").performScrollToIndex(1)
+        pumpFrames(96L)
+        composeRule.onNodeWithTag("settings_nickname_row").performClick()
+        pumpFrames(256L)
         composeRule.onNodeWithTag("nickname_dialog_input").assertExists()
     }
 
@@ -174,31 +183,29 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
 
         // Scroll to Appearance section & verify App Theme + disabled Widget Theme slider
-        composeRule.onNodeWithTag("theme_mode_light").performScrollTo().assertIsEnabled()
-        composeRule.onNodeWithTag("widget_theme_dark").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithTag("settings_list").performScrollToIndex(6)
+        pumpFrames(160L)
+        composeRule.onNodeWithTag("theme_mode_light").assertIsEnabled()
+        composeRule.onNodeWithTag("widget_theme_dark").assertIsNotEnabled()
         composeRule.onNodeWithTag("widget_theme_light").assertIsNotEnabled()
         composeRule.onNodeWithTag("widget_theme_follow_system").assertIsNotEnabled()
 
         // Turn off "Follow App Theme" switch -> unlocks manual widget theme selection
-        composeRule.onNodeWithTag("switch_widget_follow_app").performScrollTo().performClick()
-        composeRule.mainClock.advanceTimeBy(300)
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("switch_widget_follow_app").performClick()
+        pumpFrames(300L)
         assertEquals(WidgetThemeMode.FOLLOW_SYSTEM, prefs.widgetThemeMode)
-        composeRule.onNodeWithTag("widget_theme_dark").performScrollTo().assertIsEnabled().performClick()
-        composeRule.mainClock.advanceTimeBy(300)
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("widget_theme_dark").assertIsEnabled().performClick()
+        pumpFrames(300L)
         assertEquals(WidgetThemeMode.DARK, prefs.widgetThemeMode)
 
         // Toggle Follow-App ON again -> locks slider; turning OFF restores remembered DARK
-        composeRule.onNodeWithTag("switch_widget_follow_app").performScrollTo().performClick()
-        composeRule.mainClock.advanceTimeBy(300)
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("switch_widget_follow_app").performClick()
+        pumpFrames(300L)
         assertEquals(WidgetThemeMode.FOLLOW_APP, prefs.widgetThemeMode)
         composeRule.onNodeWithTag("widget_theme_dark").assertIsNotEnabled()
 
-        composeRule.onNodeWithTag("switch_widget_follow_app").performScrollTo().performClick()
-        composeRule.mainClock.advanceTimeBy(300)
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("switch_widget_follow_app").performClick()
+        pumpFrames(300L)
         assertEquals(WidgetThemeMode.DARK, prefs.widgetThemeMode)
     }
 
@@ -920,4 +927,60 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("history_batch_edit_button").assertIsEnabled()
         composeRule.onNodeWithTag("history_batch_delete_button").assertIsEnabled()
     }
+
+    @Test
+    fun flightBadgeDialog_dragRotatesReliablyAndGyroMappingUsesLowSensitivity() {
+        // Gyroscope mapping: deadzone suppresses micro jitter, low sensitivity scales gently, clamps tight.
+        assertEquals(0f, mapGyroDeltaToTiltDeg(0f), 0.0001f)
+        assertEquals(0f, mapGyroDeltaToTiltDeg(BADGE_GYRO_DEADZONE_RAD * 0.9f), 0.0001f)
+        assertEquals(0f, mapGyroDeltaToTiltDeg(-BADGE_GYRO_DEADZONE_RAD * 0.9f), 0.0001f)
+        val thirtyDegTilt = mapGyroDeltaToTiltDeg(Math.toRadians(30.0).toFloat())
+        assertTrue("Expected gentle positive tilt for 30 deg turn, got $thirtyDegTilt", thirtyDegTilt in 1.0f..BADGE_GYRO_MAX_TILT_DEG)
+        assertEquals(BADGE_GYRO_MAX_TILT_DEG, mapGyroDeltaToTiltDeg(2.0f), 0.0001f)
+        assertEquals(-BADGE_GYRO_MAX_TILT_DEG, mapGyroDeltaToTiltDeg(-2.0f), 0.0001f)
+
+        composeRule.mainClock.autoAdvance = false
+        var dismissed = false
+        composeRule.setContent {
+            FlightLogTheme(themeMode = ThemeMode.DARK) {
+                FlightBadgeEasterEggDialog(
+                    entries = listOf(sampleEntry()),
+                    nickname = "Test",
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+        pumpFrames(350L)
+
+        // Drag diagonally starting on the lower half of the badge card -> must tilt (not swallowed by scroll).
+        composeRule.onNodeWithTag("star_badge_card").performTouchInput {
+            val start = Offset(centerX, height * 0.72f)
+            down(start)
+            moveBy(Offset(140f, -120f))
+            moveBy(Offset(120f, -100f))
+        }
+        pumpFrames(48L)
+
+        val midNode = composeRule.onNodeWithTag("star_badge_card").fetchSemanticsNode()
+        val tiltX = midNode.config[BadgeTiltXKey]
+        val tiltY = midNode.config[BadgeTiltYKey]
+        assertTrue("Expected non-zero tiltX after diagonal drag, got $tiltX", abs(tiltX) > 1.0f)
+        assertTrue("Expected non-zero tiltY after diagonal drag, got $tiltY", abs(tiltY) > 1.0f)
+
+        // Release finger -> springs smoothly back toward 0 deg.
+        composeRule.onNodeWithTag("star_badge_card").performTouchInput { up() }
+        pumpFrames(900L)
+
+        val restNode = composeRule.onNodeWithTag("star_badge_card").fetchSemanticsNode()
+        val restX = restNode.config[BadgeTiltXKey]
+        val restY = restNode.config[BadgeTiltYKey]
+        assertTrue("Expected tiltX to spring back near 0, got $restX", abs(restX) < 0.6f)
+        assertTrue("Expected tiltY to spring back near 0, got $restY", abs(restY) < 0.6f)
+
+        // Pure tap on Close button still passes through and dismisses the dialog.
+        composeRule.onNodeWithTag("star_badge_close_button").performClick()
+        pumpFrames(150L)
+        assertTrue("Expected Close button tap to dismiss badge dialog", dismissed)
+    }
 }
+

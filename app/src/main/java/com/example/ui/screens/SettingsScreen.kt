@@ -7,11 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -30,8 +26,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -270,9 +268,19 @@ fun SettingsScreen(
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val canPinWidget = remember(context) { FlightWidgetUpdater.isPinSupported(context) }
+    val canPinWidget by produceState(
+        initialValue = FlightWidgetUpdater.peekPinSupported() ?: false,
+        context
+    ) {
+        if (FlightWidgetUpdater.peekPinSupported() == null) {
+            value = withContext(Dispatchers.IO) { FlightWidgetUpdater.isPinSupported(context) }
+        }
+    }
     val oemFamily = remember { OemCompat.detectOemFamily() }
     val currentOnShowMessage by rememberUpdatedState(onShowMessage)
+    val currentPreferences = rememberUpdatedState(preferences)
+    val currentIsMutating = rememberUpdatedState(isMutating)
+    val currentIsSavingApk = rememberUpdatedState(isSavingApk)
     val currentContext by rememberUpdatedState(context)
     var isSharingApk by remember { mutableStateOf(false) }
 
@@ -370,100 +378,96 @@ fun SettingsScreen(
                 ),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 680.dp)
                     .weight(1f)
                     .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 20.dp, end = 20.dp, top = settingsTopBarInset + 8.dp, bottom = 8.dp),
+                    .testTag("settings_list"),
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = settingsTopBarInset + 8.dp,
+                    bottom = 24.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
             // Offline encryption & privacy guarantee card
-            val shieldSecondary = MaterialTheme.colorScheme.secondary
-            val shieldInfinite = rememberInfiniteTransition(label = "shield_halo")
-            val shieldPulseState = shieldInfinite.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(2_400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                label = "shield_pulse"
-            )
-            val tierLabel = stringResource(
-                if (securityProfile?.isStrongBoxBacked == true) R.string.settings_security_tier_strongbox
-                else R.string.settings_security_tier_tee
-            )
-            val cipherLabel = stringResource(
-                if (securityProfile?.usesChaCha20 == true) R.string.settings_security_cipher_chacha
-                else R.string.settings_security_cipher_aes
-            )
-            val badgeTexts = buildList {
-                val prof = securityProfile
-                if (prof != null) {
-                    add(
-                        stringResource(
-                            if (prof.usesChaCha20) R.string.settings_badge_chacha20_only
-                            else R.string.settings_badge_aes_fallback
+            item(key = "section_security", contentType = "security_card") {
+                val shieldSecondary = MaterialTheme.colorScheme.secondary
+                val tierLabel = stringResource(
+                    if (securityProfile?.isStrongBoxBacked == true) R.string.settings_security_tier_strongbox
+                    else R.string.settings_security_tier_tee
+                )
+                val cipherLabel = stringResource(
+                    if (securityProfile?.usesChaCha20 == true) R.string.settings_security_cipher_chacha
+                    else R.string.settings_security_cipher_aes
+                )
+                val badgeTexts = buildList {
+                    val prof = securityProfile
+                    if (prof != null) {
+                        add(
+                            stringResource(
+                                if (prof.usesChaCha20) R.string.settings_badge_chacha20_only
+                                else R.string.settings_badge_aes_fallback
+                            )
                         )
-                    )
-                    add(stringResource(R.string.settings_badge_layer2_aes))
-                    add(
-                        if (prof.isPinKeyDerived) {
-                            if (prof.keyGeneration > 0) {
-                                stringResource(R.string.settings_badge_pin_derived_key_gen, prof.keyGeneration)
+                        add(stringResource(R.string.settings_badge_layer2_aes))
+                        add(
+                            if (prof.isPinKeyDerived) {
+                                if (prof.keyGeneration > 0) {
+                                    stringResource(R.string.settings_badge_pin_derived_key_gen, prof.keyGeneration)
+                                } else {
+                                    stringResource(R.string.settings_badge_pin_derived_key)
+                                }
                             } else {
-                                stringResource(R.string.settings_badge_pin_derived_key)
+                                stringResource(R.string.settings_badge_pin_key_pending)
                             }
-                        } else {
-                            stringResource(R.string.settings_badge_pin_key_pending)
-                        }
-                    )
-                    add(stringResource(R.string.settings_badge_no_universal_key))
-                    add(stringResource(R.string.settings_badge_key_rotation))
-                    add(
-                        stringResource(
-                            if (prof.isStrongBoxBacked) R.string.settings_badge_strongbox
-                            else R.string.settings_badge_tee
                         )
-                    )
+                        add(stringResource(R.string.settings_badge_no_universal_key))
+                        add(stringResource(R.string.settings_badge_key_rotation))
+                        add(
+                            stringResource(
+                                if (prof.isStrongBoxBacked) R.string.settings_badge_strongbox
+                                else R.string.settings_badge_tee
+                            )
+                        )
+                    }
+                    add(stringResource(R.string.settings_badge_pin_kdf))
+                    add(stringResource(R.string.settings_badge_padding))
+                    SECURITY_BADGES.forEach { add(stringResource(it)) }
                 }
-                add(stringResource(R.string.settings_badge_pin_kdf))
-                add(stringResource(R.string.settings_badge_padding))
-                SECURITY_BADGES.forEach { add(stringResource(it)) }
-            }
-            SettingsSection(title = stringResource(R.string.settings_security_section)) {
-                AvionicsCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    borderColor = shieldSecondary.copy(alpha = 0.35f)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .drawWithCache {
-                                        val maxR = (size.maxDimension * 0.78f).coerceAtLeast(1f)
-                                        val center = Offset(size.width / 2f, size.height / 2f)
-                                        val haloBrush = Brush.radialGradient(
-                                            colors = listOf(shieldSecondary.copy(alpha = 0.32f), Color.Transparent),
-                                            center = center,
-                                            radius = maxR
-                                        )
-                                        onDrawBehind {
-                                            val p = shieldPulseState.value
-                                            val r = maxR * (0.78f + 0.26f * p)
-                                            drawCircle(
-                                                brush = haloBrush,
-                                                radius = r,
+                SettingsSection(title = stringResource(R.string.settings_security_section)) {
+                    AvionicsCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        borderColor = shieldSecondary.copy(alpha = 0.35f)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .drawWithCache {
+                                            val maxR = (size.maxDimension * 0.78f).coerceAtLeast(1f)
+                                            val center = Offset(size.width / 2f, size.height / 2f)
+                                            val haloBrush = Brush.radialGradient(
+                                                colors = listOf(shieldSecondary.copy(alpha = 0.30f), Color.Transparent),
                                                 center = center,
-                                                alpha = 0.55f + 0.45f * (1f - p)
+                                                radius = maxR
                                             )
+                                            onDrawBehind {
+                                                drawCircle(
+                                                    brush = haloBrush,
+                                                    radius = maxR * 0.92f,
+                                                    center = center
+                                                )
+                                            }
                                         }
-                                    }
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)),
-                                contentAlignment = Alignment.Center
-                            ) {
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                 Icon(
                                     imageVector = AppIcons.EnhancedEncryption,
                                     contentDescription = null,
@@ -521,8 +525,12 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // Profile nickname, gender edition & duration reference group
+            item(key = "section_profile", contentType = "profile_card") {
+            val preferences = currentPreferences.value
+            val isFemale = preferences.gender == UserGender.FEMALE
             SettingsSection(title = stringResource(R.string.settings_profile_section)) {
                 AvionicsCard(modifier = Modifier.fillMaxWidth()) {
                     val isDark = LocalFlightLogColors.current.isDark
@@ -629,8 +637,11 @@ fun SettingsScreen(
                     )
                 }
             }
+            }
 
             // Home screen widgets
+            item(key = "section_widgets", contentType = "widgets_card") {
+            val preferences = currentPreferences.value
             SettingsSection(title = stringResource(R.string.settings_widgets_section)) {
                 AvionicsCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -744,8 +755,12 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // Privacy controls
+            item(key = "section_privacy", contentType = "privacy_card") {
+            val preferences = currentPreferences.value
+            val isFemale = preferences.gender == UserGender.FEMALE
             SettingsSection(title = stringResource(R.string.settings_privacy_section)) {
                 AvionicsCard(modifier = Modifier.fillMaxWidth()) {
                     SwitchSettingRow(
@@ -883,8 +898,11 @@ fun SettingsScreen(
                     )
                 }
             }
+            }
 
             // Recording preferences
+            item(key = "section_recording", contentType = "recording_card") {
+            val preferences = currentPreferences.value
             SettingsSection(title = stringResource(R.string.settings_recording_section)) {
                 AvionicsCard(modifier = Modifier.fillMaxWidth()) {
                     DurationAnchorSettingContent(
@@ -893,8 +911,11 @@ fun SettingsScreen(
                     )
                 }
             }
+            }
 
             // Goals
+            item(key = "section_goals", contentType = "goals_card") {
+            val preferences = currentPreferences.value
             SettingsSection(title = stringResource(R.string.settings_goals_section)) {
                 AvionicsCard(modifier = Modifier.fillMaxWidth()) {
                     StepperSettingRow(
@@ -932,8 +953,11 @@ fun SettingsScreen(
                     )
                 }
             }
+            }
 
             // Appearance (App theme + Widget theme in cohesive liquid-glass card)
+            item(key = "section_appearance", contentType = "appearance_card") {
+            val preferences = currentPreferences.value
             SettingsSection(title = stringResource(R.string.settings_appearance_section)) {
                 val isFollowingApp = preferences.widgetThemeMode == WidgetThemeMode.FOLLOW_APP
                 val manualWidgetHeaderAlpha by animateFloatAsState(
@@ -1072,8 +1096,12 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // About & danger action
+            item(key = "section_about", contentType = "about_card") {
+            val isMutating = currentIsMutating.value
+            val isSavingApk = currentIsSavingApk.value
             SettingsSection(title = stringResource(R.string.settings_about_section)) {
                 AvionicsCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -1281,8 +1309,7 @@ fun SettingsScreen(
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
+            }
         }
         }
 

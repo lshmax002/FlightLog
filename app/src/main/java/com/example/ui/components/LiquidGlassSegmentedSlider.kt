@@ -37,7 +37,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,17 +60,252 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalFlightLogColors
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val SegmentedTrackMinHeight = 54.dp
+private val SegmentedTrackMinHeight = 52.dp
 private val SegmentedThumbPadding = 4.dp
+
+/**
+ * Shared optical renderer for both two-option and multi-option liquid-glass segmented sliders.
+ *
+ * Dark mode uses a recessed smoked-obsidian well with a floating, luminous translucent frosted
+ * glass lens (pure white optical highlights + whisper of [primary], zero muddy secondary-color
+ * mixing or duplicate outer rings). Light mode renders a crisp porcelain-frost well with a glossy
+ * pearl thumb. All animated reads occur strictly in the draw phase.
+ */
+private fun DrawScope.drawSegmentedGlassTrackAndThumb(
+    thumbClipPath: Path,
+    count: Int,
+    rawIndex: Float,
+    isRtl: Boolean,
+    isDark: Boolean,
+    primary: Color,
+    surfaceTintBase: Color,
+    press: Float,
+    fractionalMotion: Float
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 1f || h <= 1f || count <= 0) return
+
+    val maxIdx = (count - 1).coerceAtLeast(1)
+    val visualIdx = if (isRtl) (maxIdx - rawIndex) else rawIndex
+    val trackRadius = h * 0.5f
+    val trackCorner = CornerRadius(trackRadius, trackRadius)
+
+    // 1. Recessed glass well shading (top inner shadow + whisper bottom bounce light)
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            0.0f to Color.Black.copy(alpha = if (isDark) 0.36f else 0.08f),
+            0.28f to Color.Black.copy(alpha = if (isDark) 0.10f else 0.02f),
+            0.68f to Color.Transparent,
+            1.0f to Color.White.copy(alpha = if (isDark) 0.06f else 0.32f)
+        ),
+        cornerRadius = trackCorner
+    )
+
+    // 2. Thumb geometry with restrained elastic droplet stretch while pressed or gliding
+    val pad = SegmentedThumbPadding.toPx()
+    val innerW = (w - pad * 2f).coerceAtLeast(2f)
+    val innerH = (h - pad * 2f).coerceAtLeast(2f)
+    val baseThumbW = innerW / count
+    val stretchCap = (baseThumbW * 0.12f).coerceAtMost(8.dp.toPx())
+    val stretchPx = (3.5.dp.toPx() * press + 6.dp.toPx() * fractionalMotion)
+        .coerceAtMost(stretchCap)
+    val squashPx = (0.8.dp.toPx() * fractionalMotion + 0.4.dp.toPx() * press)
+        .coerceAtMost(1.6.dp.toPx())
+    val thumbW = (baseThumbW + stretchPx).coerceAtMost(innerW)
+    val thumbH = (innerH - squashPx).coerceAtLeast(innerH * 0.90f)
+    val minCenterX = pad + baseThumbW * 0.5f
+    val maxCenterX = (w - pad - baseThumbW * 0.5f).coerceAtLeast(minCenterX)
+    val rawCenterX = minCenterX + (maxCenterX - minCenterX) * (visualIdx / maxIdx)
+    val thumbCenterX = rawCenterX.coerceIn(
+        pad + thumbW * 0.5f - 0.5.dp.toPx(),
+        w - pad - thumbW * 0.5f + 0.5.dp.toPx()
+    )
+    val thumbCenterY = h * 0.5f
+    val thumbLeft = thumbCenterX - thumbW * 0.5f
+    val thumbTop = thumbCenterY - thumbH * 0.5f
+    val thumbRadius = thumbH * 0.5f
+    val thumbCorner = CornerRadius(thumbRadius, thumbRadius)
+
+    // 3. Subtle hairline dividers between inactive adjacent segments (fades cleanly under thumb)
+    if (count >= 3) {
+        val divHalfH = innerH * 0.19f
+        val divStrokePx = 0.9.dp.toPx()
+        val divBaseAlpha = if (isDark) 0.11f else 0.08f
+        val divColor = if (isDark) Color.White else Color.Black
+        val thumbPadHalf = thumbW * 0.5f + 4.dp.toPx()
+        for (i in 1 until count) {
+            val divX = pad + baseThumbW * i
+            val dist = abs(divX - thumbCenterX)
+            val fade = ((dist - thumbPadHalf * 0.65f) / (baseThumbW * 0.40f)).coerceIn(0f, 1f)
+            if (fade > 0.02f) {
+                drawLine(
+                    color = divColor.copy(alpha = divBaseAlpha * fade),
+                    start = Offset(divX, thumbCenterY - divHalfH),
+                    end = Offset(divX, thumbCenterY + divHalfH),
+                    strokeWidth = divStrokePx,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    }
+
+    // 4. Soft single outer track hairline rim (replaces previous heavy double border)
+    val trackStrokePx = 0.85.dp.toPx()
+    val halfTrackStroke = trackStrokePx * 0.5f
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            0.0f to if (isDark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.08f),
+            0.52f to if (isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f),
+            1.0f to if (isDark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.82f)
+        ),
+        topLeft = Offset(halfTrackStroke, halfTrackStroke),
+        size = Size(w - trackStrokePx, h - trackStrokePx),
+        cornerRadius = CornerRadius(trackRadius - halfTrackStroke, trackRadius - halfTrackStroke),
+        style = Stroke(width = trackStrokePx)
+    )
+
+    // 5. Layered soft elevation shadow under the floating glass lens
+    val shadowY1 = 0.9.dp.toPx() + 0.4.dp.toPx() * press
+    val shadowY2 = 2.2.dp.toPx() + 0.9.dp.toPx() * press
+    drawRoundRect(
+        color = Color.Black.copy(alpha = if (isDark) 0.24f else 0.06f),
+        topLeft = Offset(thumbLeft - 0.5.dp.toPx(), thumbTop + shadowY2),
+        size = Size(thumbW + 1.dp.toPx(), thumbH),
+        cornerRadius = thumbCorner
+    )
+    drawRoundRect(
+        color = Color.Black.copy(alpha = if (isDark) 0.32f else 0.10f),
+        topLeft = Offset(thumbLeft, thumbTop + shadowY1),
+        size = Size(thumbW, thumbH),
+        cornerRadius = thumbCorner
+    )
+
+    // 6. Luminous translucent crystal pill body (clipped so all reflections hug pill contour)
+    val lift = (press * 0.55f + fractionalMotion * 0.45f).coerceIn(0f, 1f)
+    thumbClipPath.rewind()
+    thumbClipPath.addRoundRect(
+        androidx.compose.ui.geometry.RoundRect(
+            left = thumbLeft,
+            top = thumbTop,
+            right = thumbLeft + thumbW,
+            bottom = thumbTop + thumbH,
+            cornerRadius = thumbCorner
+        )
+    )
+
+    val glassAccent = lerp(primary, Color.White, if (isDark) 0.36f else 0.18f)
+    clipPath(thumbClipPath) {
+        if (isDark) {
+            // Smoked-silver luminous frosted glass — bright enough to float effortlessly over
+            // obsidian wells without turning into an opaque dark navy/plum sticker.
+            val topTint = lerp(Color.White, surfaceTintBase, 0.20f)
+                .copy(alpha = 0.22f + 0.06f * lift)
+            val midTint = lerp(surfaceTintBase, primary, 0.14f)
+                .copy(alpha = 0.16f + 0.04f * lift)
+            val bottomTint = lerp(surfaceTintBase, primary, 0.24f)
+                .copy(alpha = 0.20f + 0.05f * lift)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.0f to topTint,
+                    0.48f to midTint,
+                    1.0f to bottomTint,
+                    startY = thumbTop,
+                    endY = thumbTop + thumbH
+                ),
+                topLeft = Offset(thumbLeft, thumbTop),
+                size = Size(thumbW, thumbH)
+            )
+
+            // Contained subtle inner optical refraction glow tinted strictly by primary
+            val glowRadius = (thumbW * 0.62f).coerceAtLeast(thumbH * 0.85f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        glassAccent.copy(alpha = 0.16f + 0.08f * lift),
+                        Color.Transparent
+                    ),
+                    center = Offset(thumbCenterX, thumbTop + thumbH * 0.86f),
+                    radius = glowRadius
+                ),
+                radius = glowRadius,
+                center = Offset(thumbCenterX, thumbTop + thumbH * 0.86f)
+            )
+
+            // Delicate top meniscus sheen (fades smoothly inside the upper 22% of the lens)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.0f to Color.White.copy(alpha = 0.22f + 0.08f * lift),
+                    0.55f to Color.White.copy(alpha = 0.05f),
+                    1.0f to Color.Transparent,
+                    startY = thumbTop,
+                    endY = thumbTop + thumbH * 0.28f
+                ),
+                topLeft = Offset(thumbLeft, thumbTop),
+                size = Size(thumbW, thumbH * 0.28f)
+            )
+        } else {
+            val topAlpha = (0.98f - 0.10f * lift).coerceIn(0.84f, 0.99f)
+            val bottomAlpha = (0.92f - 0.12f * lift).coerceIn(0.76f, 0.95f)
+            val bottomTint = lerp(Color.White, primary, 0.07f + 0.05f * lift)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.0f to Color.White.copy(alpha = topAlpha),
+                    0.65f to Color.White.copy(alpha = (topAlpha + bottomAlpha) * 0.5f),
+                    1.0f to bottomTint.copy(alpha = bottomAlpha),
+                    startY = thumbTop,
+                    endY = thumbTop + thumbH
+                ),
+                topLeft = Offset(thumbLeft, thumbTop),
+                size = Size(thumbW, thumbH)
+            )
+
+            // Soft bottom caustic tint inside the pearl thumb
+            val glowRadius = (thumbW * 0.65f).coerceAtLeast(thumbH * 0.85f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primary.copy(alpha = 0.09f + 0.06f * lift),
+                        Color.Transparent
+                    ),
+                    center = Offset(thumbCenterX, thumbTop + thumbH * 0.92f),
+                    radius = glowRadius
+                ),
+                radius = glowRadius,
+                center = Offset(thumbCenterX, thumbTop + thumbH * 0.92f)
+            )
+        }
+    }
+
+    // 7. Precision Fresnel specular rim hugging the entire glass pill
+    val rimPx = 0.95.dp.toPx()
+    val halfRim = rimPx * 0.5f
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            0.0f to Color.White.copy(alpha = if (isDark) 0.46f + 0.14f * lift else 0.98f),
+            0.38f to Color.White.copy(alpha = if (isDark) 0.14f else 0.52f),
+            0.72f to if (isDark) glassAccent.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.04f),
+            1.0f to if (isDark) glassAccent.copy(alpha = 0.42f + 0.12f * lift) else primary.copy(alpha = 0.22f),
+            start = Offset(thumbLeft, thumbTop),
+            end = Offset(thumbLeft + thumbW, thumbTop + thumbH)
+        ),
+        topLeft = Offset(thumbLeft + halfRim, thumbTop + halfRim),
+        size = Size(thumbW - rimPx, thumbH - rimPx),
+        cornerRadius = CornerRadius(thumbRadius - halfRim, thumbRadius - halfRim),
+        style = Stroke(width = rimPx)
+    )
+}
 
 /**
  * Tactile two-option liquid-glass segmented sliding pill matching [LiquidGlassSwitch].
  *
  * Supports both tapping either option and smoothly dragging/sliding the elastic crystal-glass
- * thumb horizontally across the frosted capsule track, with midpoint haptic feedback and all
- * optical animations evaluated strictly inside draw/graphicsLayer phases.
+ * thumb horizontally across the smoked-obsidian (dark) or porcelain-frost (light) capsule well,
+ * with midpoint haptic feedback and zero recompositions during glide animations.
  */
 @Composable
 fun LiquidGlassSegmentedSlider(
@@ -83,8 +322,6 @@ fun LiquidGlassSegmentedSlider(
     val isDark = LocalFlightLogColors.current.isDark
     val colorScheme = MaterialTheme.colorScheme
     val primary = colorScheme.primary
-    val secondary = LocalFlightLogColors.current.glowSecondary
-    val primaryContainer = colorScheme.primaryContainer
     val surfaceVariant = colorScheme.surfaceVariant
     val onSurface = colorScheme.onSurface
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -103,7 +340,6 @@ fun LiquidGlassSegmentedSlider(
     var dragFraction by remember { mutableFloatStateOf(if (isLeftSelected) 0f else 1f) }
     var lastDragSideLeft by remember { mutableStateOf(isLeftSelected) }
 
-    // 0f = left option, 1f = right option
     val targetProgress = when {
         isDragging -> dragFraction
         isLeftSelected -> 0f
@@ -115,32 +351,24 @@ fun LiquidGlassSegmentedSlider(
         animationSpec = if (isDragging) {
             spring(dampingRatio = 0.92f, stiffness = 1_450f)
         } else {
-            spring(dampingRatio = 0.68f, stiffness = 360f)
+            spring(dampingRatio = 0.72f, stiffness = 380f)
         },
         label = "liquid_segmented_progress"
     )
 
     val pressState = animateFloatAsState(
         targetValue = if ((leftPressed || rightPressed || isDragging) && enabled) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.66f, stiffness = 480f),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
         label = "liquid_segmented_press"
     )
 
     val visualLeftSelected = if (isDragging) dragFraction < 0.5f else isLeftSelected
-
     val baseTrackTint = if (isDark) {
-        surfaceVariant.copy(alpha = 0.44f)
+        Color.Black.copy(alpha = 0.34f)
     } else {
-        onSurface.copy(alpha = 0.065f)
+        onSurface.copy(alpha = 0.055f)
     }
-    val baseTrackBorder = if (isDark) {
-        Color.White.copy(alpha = 0.16f)
-    } else {
-        Color.White.copy(alpha = 0.80f)
-    }
-    val activeAccent = remember(primary, secondary, isDark) {
-        lerp(primary, secondary, if (isDark) 0.28f else 0.16f)
-    }
+    val thumbClipPath = remember { Path() }
 
     Box(
         modifier = modifier
@@ -149,16 +377,16 @@ fun LiquidGlassSegmentedSlider(
             .onSizeChanged { trackWidthPx = it.width.toFloat() }
             .graphicsLayer {
                 val p = pressState.value
-                scaleX = 1f + 0.010f * p
-                scaleY = 1f - 0.010f * p
-                alpha = if (enabled) 1f else 0.48f
+                scaleX = 1f + 0.008f * p
+                scaleY = 1f - 0.006f * p
+                alpha = if (enabled) 1f else 0.42f
             }
             .liquidGlass(
                 shape = CircleShape,
                 tier = LiquidGlassTier.CHIP,
                 tint = baseTrackTint,
-                borderColor = baseTrackBorder,
-                borderWidth = 1.dp
+                borderColor = Color.Transparent,
+                borderWidth = 0.dp
             )
             .clip(CircleShape)
             .pointerInput(isRtl) {
@@ -197,183 +425,23 @@ fun LiquidGlassSegmentedSlider(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Recessed liquid-glass well + elastic gliding crystal thumb (draw phase only)
         Canvas(modifier = Modifier.matchParentSize()) {
-            val w = size.width
-            val h = size.height
-            if (w <= 1f || h <= 1f) return@Canvas
-
             val rawProgress = progressState.value
             val pClamped = rawProgress.coerceIn(0f, 1f)
-            val visualProgress = if (isRtl) 1f - rawProgress else rawProgress
-            val press = pressState.value.coerceIn(0f, 1f)
-            val trackRadius = h * 0.5f
-            val trackCorner = CornerRadius(trackRadius, trackRadius)
-
-            // 1. Recessed glass well shading for optical depth
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color.Black.copy(alpha = if (isDark) 0.26f else 0.08f),
-                    0.34f to Color.Transparent,
-                    0.76f to Color.Transparent,
-                    1.0f to Color.White.copy(alpha = if (isDark) 0.07f else 0.30f)
-                ),
-                cornerRadius = trackCorner
-            )
-
-            // 2. Elastic thumb geometry with subtle droplet stretch while pressed or gliding
-            val pad = SegmentedThumbPadding.toPx()
-            val innerW = (w - pad * 2f).coerceAtLeast(2f)
-            val innerH = (h - pad * 2f).coerceAtLeast(2f)
-            val baseThumbW = innerW * 0.5f
             val motionStretch = sin(pClamped * PI).toFloat().coerceIn(0f, 1f)
-            val stretchPx = (6.dp.toPx() * press + 10.dp.toPx() * motionStretch)
-                .coerceAtMost(innerW * 0.14f)
-            val squashPx = (1.1.dp.toPx() * motionStretch + 0.6.dp.toPx() * press)
-                .coerceAtMost(2.2.dp.toPx())
-            val thumbW = (baseThumbW + stretchPx).coerceAtMost(innerW)
-            val thumbH = (innerH - squashPx).coerceAtLeast(innerH * 0.88f)
-            val minCenterX = pad + thumbW * 0.5f
-            val maxCenterX = (w - pad - thumbW * 0.5f).coerceAtLeast(minCenterX)
-            val thumbCenterX = (minCenterX + (maxCenterX - minCenterX) * visualProgress)
-                .coerceIn(minCenterX - 1.5.dp.toPx(), maxCenterX + 1.5.dp.toPx())
-            val thumbCenterY = h * 0.5f
-            val thumbLeft = thumbCenterX - thumbW * 0.5f
-            val thumbTop = thumbCenterY - thumbH * 0.5f
-            val thumbCorner = CornerRadius(thumbH * 0.5f, thumbH * 0.5f)
-
-            // 3. Soft tinted ambient bloom following the gliding thumb inside the track
-            val bloomRadius = (thumbW * 0.86f).coerceAtLeast(h)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        lerp(primary, activeAccent, pClamped).copy(
-                            alpha = if (isDark) 0.28f + 0.10f * press else 0.20f + 0.08f * press
-                        ),
-                        Color.Transparent
-                    ),
-                    center = Offset(thumbCenterX, thumbCenterY),
-                    radius = bloomRadius
-                ),
-                radius = bloomRadius,
-                center = Offset(thumbCenterX, thumbCenterY)
-            )
-
-            // 4. Outer track diagonal Fresnel rim
-            val trackStrokePx = 1.1.dp.toPx()
-            val halfStroke = trackStrokePx * 0.5f
-            drawRoundRect(
-                brush = Brush.linearGradient(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.30f else 0.90f),
-                    0.5f to Color.White.copy(alpha = if (isDark) 0.10f else 0.36f),
-                    1.0f to if (isDark) primary.copy(alpha = 0.28f) else onSurface.copy(alpha = 0.12f),
-                    start = Offset.Zero,
-                    end = Offset(w, h)
-                ),
-                topLeft = Offset(halfStroke, halfStroke),
-                size = Size(w - trackStrokePx, h - trackStrokePx),
-                cornerRadius = CornerRadius(trackRadius - halfStroke, trackRadius - halfStroke),
-                style = Stroke(width = trackStrokePx)
-            )
-
-            // 5. Soft elevated drop shadow under the crystal thumb
-            val shadowOffsetY = 1.6.dp.toPx() + 0.7.dp.toPx() * press
-            drawRoundRect(
-                color = Color.Black.copy(alpha = if (isDark) 0.38f else 0.14f),
-                topLeft = Offset(thumbLeft, thumbTop + shadowOffsetY),
-                size = Size(thumbW, thumbH),
-                cornerRadius = thumbCorner
-            )
-
-            // 6. Crystal liquid-glass thumb body (grows subtly more crystalline while gliding)
-            val clarity = (press * 0.36f + motionStretch * 0.30f).coerceIn(0f, 0.48f)
-            val sideTint = lerp(primary, activeAccent, pClamped)
-            if (isDark) {
-                val topGlass = lerp(primaryContainer, sideTint, 0.34f)
-                    .copy(alpha = (0.94f - 0.24f * clarity).coerceIn(0.66f, 0.96f))
-                val bottomGlass = lerp(primaryContainer, Color.Black, 0.14f)
-                    .copy(alpha = (0.92f - 0.26f * clarity).coerceIn(0.62f, 0.94f))
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to topGlass,
-                        1.0f to bottomGlass,
-                        startY = thumbTop,
-                        endY = thumbTop + thumbH
-                    ),
-                    topLeft = Offset(thumbLeft, thumbTop),
-                    size = Size(thumbW, thumbH),
-                    cornerRadius = thumbCorner
-                )
-            } else {
-                val topAlpha = (0.97f - 0.22f * clarity).coerceIn(0.70f, 0.98f)
-                val bottomAlpha = (0.90f - 0.26f * clarity).coerceIn(0.60f, 0.92f)
-                val bottomTint = lerp(Color.White, sideTint, 0.10f + 0.08f * clarity)
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.White.copy(alpha = topAlpha),
-                        0.68f to Color.White.copy(alpha = (topAlpha + bottomAlpha) * 0.5f),
-                        1.0f to bottomTint.copy(alpha = bottomAlpha),
-                        startY = thumbTop,
-                        endY = thumbTop + thumbH
-                    ),
-                    topLeft = Offset(thumbLeft, thumbTop),
-                    size = Size(thumbW, thumbH),
-                    cornerRadius = thumbCorner
-                )
-            }
-
-            // 7. Subtle lower caustic reflection sheen inside the glass thumb
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.56f to Color.Transparent,
-                    1.0f to lerp(sideTint, Color.White, 0.35f).copy(
-                        alpha = (if (isDark) 0.28f else 0.18f) + 0.12f * clarity
-                    ),
-                    startY = thumbTop,
-                    endY = thumbTop + thumbH
-                ),
-                topLeft = Offset(thumbLeft, thumbTop),
-                size = Size(thumbW, thumbH),
-                cornerRadius = thumbCorner
-            )
-
-            // 8. Crisp upper specular glass highlight band
-            val specInsetX = thumbH * 0.36f
-            val specInsetY = thumbH * 0.10f
-            val specW = (thumbW - specInsetX * 2f).coerceAtLeast(4f)
-            val specH = (thumbH * 0.28f).coerceAtLeast(2f)
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.34f else 0.88f),
-                    1.0f to Color.White.copy(alpha = 0.02f),
-                    startY = thumbTop + specInsetY,
-                    endY = thumbTop + specInsetY + specH
-                ),
-                topLeft = Offset(thumbLeft + specInsetX, thumbTop + specInsetY),
-                size = Size(specW, specH),
-                cornerRadius = CornerRadius(specH * 0.5f, specH * 0.5f)
-            )
-
-            // 9. Fine diagonal Fresnel edge rim around the gliding glass pill
-            val rimPx = 1.1.dp.toPx()
-            val halfRim = rimPx * 0.5f
-            drawRoundRect(
-                brush = Brush.linearGradient(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.62f else 0.96f),
-                    0.48f to Color.White.copy(alpha = if (isDark) 0.22f else 0.44f),
-                    1.0f to sideTint.copy(alpha = if (isDark) 0.64f else 0.34f),
-                    start = Offset(thumbLeft, thumbTop),
-                    end = Offset(thumbLeft + thumbW, thumbTop + thumbH)
-                ),
-                topLeft = Offset(thumbLeft + halfRim, thumbTop + halfRim),
-                size = Size(thumbW - rimPx, thumbH - rimPx),
-                cornerRadius = CornerRadius(thumbH * 0.5f - halfRim, thumbH * 0.5f - halfRim),
-                style = Stroke(width = rimPx)
+            drawSegmentedGlassTrackAndThumb(
+                thumbClipPath = thumbClipPath,
+                count = 2,
+                rawIndex = rawProgress,
+                isRtl = isRtl,
+                isDark = isDark,
+                primary = primary,
+                surfaceTintBase = surfaceVariant,
+                press = pressState.value.coerceIn(0f, 1f),
+                fractionalMotion = motionStretch
             )
         }
 
-        // Interactive two-column labels layered above the gliding thumb
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -432,11 +500,14 @@ private fun SegmentedSliderLabel(
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isFemale = LocalFlightLogColors.current.isFemale
     val textColor by animateColorAsState(
-        targetValue = if (selected) {
-            if (isDark) colorScheme.onPrimaryContainer else colorScheme.primary
-        } else {
-            colorScheme.onSurfaceVariant
+        targetValue = when {
+            selected && isDark -> Color.White
+            selected -> colorScheme.primary
+            isDark && !isFemale -> Color.White.copy(alpha = 0.62f)
+            isDark -> colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+            else -> colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
         },
         animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
         label = "liquid_segmented_label_color"
@@ -449,7 +520,7 @@ private fun SegmentedSliderLabel(
 
     Box(
         modifier = modifier
-            .heightIn(min = 46.dp)
+            .heightIn(min = 44.dp)
             .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
@@ -463,7 +534,7 @@ private fun SegmentedSliderLabel(
                 this.role = Role.RadioButton
             }
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -484,9 +555,9 @@ private fun SegmentedSliderLabel(
 }
 
 /**
- * Multi-option liquid-glass segmented sliding pill (e.g. 3-option app theme bar or 4-option
- * widget theme bar) matching [LiquidGlassSegmentedSlider] with elastic gliding crystal thumb,
- * haptic ticks across segments, Fresnel rim lighting, and specular meniscus highlights.
+ * Multi-option liquid-glass segmented sliding pill (e.g. 3-option app theme bar or 3-option
+ * widget theme bar) matching [LiquidGlassSegmentedSlider] with elastic gliding crystal lens,
+ * subtle inactive segment dividers, haptic ticks across segments, and precision Fresnel rims.
  */
 @Composable
 fun LiquidGlassMultiSegmentedSlider(
@@ -501,10 +572,9 @@ fun LiquidGlassMultiSegmentedSlider(
     if (options.isEmpty()) return
     val view = LocalView.current
     val isDark = LocalFlightLogColors.current.isDark
+    val isFemale = LocalFlightLogColors.current.isFemale
     val colorScheme = MaterialTheme.colorScheme
     val primary = colorScheme.primary
-    val secondary = LocalFlightLogColors.current.glowSecondary
-    val primaryContainer = colorScheme.primaryContainer
     val surfaceVariant = colorScheme.surfaceVariant
     val onSurface = colorScheme.onSurface
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -533,39 +603,29 @@ fun LiquidGlassMultiSegmentedSlider(
         animationSpec = if (isDragging) {
             spring(dampingRatio = 0.92f, stiffness = 1_450f)
         } else {
-            spring(dampingRatio = 0.70f, stiffness = 360f)
+            spring(dampingRatio = 0.72f, stiffness = 380f)
         },
         label = "liquid_multi_segmented_pos"
     )
 
     val pressState = animateFloatAsState(
         targetValue = if ((anyPressed || isDragging) && enabled) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.66f, stiffness = 480f),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
         label = "liquid_multi_segmented_press"
     )
 
     val visualSelectedIndex = if (isDragging) {
-        dragIndexFloat.toInt().let { base ->
-            val rounded = kotlin.math.round(dragIndexFloat).toInt()
-            rounded.coerceIn(0, count - 1)
-        }
+        dragIndexFloat.roundToInt().coerceIn(0, count - 1)
     } else {
         safeSelected
     }
 
     val baseTrackTint = if (isDark) {
-        surfaceVariant.copy(alpha = 0.44f)
+        Color.Black.copy(alpha = 0.34f)
     } else {
-        onSurface.copy(alpha = 0.065f)
+        onSurface.copy(alpha = 0.055f)
     }
-    val baseTrackBorder = if (isDark) {
-        Color.White.copy(alpha = 0.16f)
-    } else {
-        Color.White.copy(alpha = 0.80f)
-    }
-    val activeAccent = remember(primary, secondary, isDark) {
-        lerp(primary, secondary, if (isDark) 0.28f else 0.16f)
-    }
+    val thumbClipPath = remember { Path() }
 
     Box(
         modifier = modifier
@@ -574,16 +634,16 @@ fun LiquidGlassMultiSegmentedSlider(
             .onSizeChanged { trackWidthPx = it.width.toFloat() }
             .graphicsLayer {
                 val p = pressState.value
-                scaleX = 1f + 0.008f * p
-                scaleY = 1f - 0.008f * p
-                alpha = if (enabled) 1f else 0.48f
+                scaleX = 1f + 0.007f * p
+                scaleY = 1f - 0.005f * p
+                alpha = if (enabled) 1f else 0.42f
             }
             .liquidGlass(
                 shape = CircleShape,
                 tier = LiquidGlassTier.CHIP,
                 tint = baseTrackTint,
-                borderColor = baseTrackBorder,
-                borderWidth = 1.dp
+                borderColor = Color.Transparent,
+                borderWidth = 0.dp
             )
             .clip(CircleShape)
             .pointerInput(isRtl, count) {
@@ -600,7 +660,7 @@ fun LiquidGlassMultiSegmentedSlider(
                     },
                     onDragEnd = {
                         if (!isDragging) return@detectHorizontalDragGestures
-                        val desired = kotlin.math.round(dragIndexFloat).toInt().coerceIn(0, count - 1)
+                        val desired = dragIndexFloat.roundToInt().coerceIn(0, count - 1)
                         isDragging = false
                         if (currentEnabled && desired != currentSelected) {
                             currentOnSelect(desired)
@@ -613,7 +673,7 @@ fun LiquidGlassMultiSegmentedSlider(
                         val signedDelta = if (isRtl) -dragAmount else dragAmount
                         val next = (dragIndexFloat + signedDelta / segWidth).coerceIn(0f, maxIdx.toFloat())
                         dragIndexFloat = next
-                        val rounded = kotlin.math.round(next).toInt().coerceIn(0, count - 1)
+                        val rounded = next.roundToInt().coerceIn(0, count - 1)
                         if (rounded != lastHapticIndex) {
                             lastHapticIndex = rounded
                             view.performTickHaptic()
@@ -624,159 +684,19 @@ fun LiquidGlassMultiSegmentedSlider(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
-            val w = size.width
-            val h = size.height
-            if (w <= 1f || h <= 1f) return@Canvas
-
             val rawIdx = animatedIndexState.value
-            val pNorm = (rawIdx / maxIdx).coerceIn(0f, 1f)
-            val visualIdx = if (isRtl) (maxIdx - rawIdx) else rawIdx
-            val press = pressState.value.coerceIn(0f, 1f)
-            val trackRadius = h * 0.5f
-            val trackCorner = CornerRadius(trackRadius, trackRadius)
-
-            // Recessed liquid-glass track shading
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color.Black.copy(alpha = if (isDark) 0.26f else 0.08f),
-                    0.34f to Color.Transparent,
-                    0.76f to Color.Transparent,
-                    1.0f to Color.White.copy(alpha = if (isDark) 0.07f else 0.30f)
-                ),
-                cornerRadius = trackCorner
-            )
-
-            // Elastic gliding crystal thumb across N segments
-            val pad = SegmentedThumbPadding.toPx()
-            val innerW = (w - pad * 2f).coerceAtLeast(2f)
-            val innerH = (h - pad * 2f).coerceAtLeast(2f)
-            val baseThumbW = innerW / count
-            val fractionalMotion = sin((rawIdx % 1f).let { if (it < 0f) it + 1f else it } * PI).toFloat().coerceIn(0f, 1f)
-            val stretchPx = (4.dp.toPx() * press + 7.dp.toPx() * fractionalMotion)
-                .coerceAtMost(baseThumbW * 0.18f)
-            val squashPx = (1.dp.toPx() * fractionalMotion + 0.5.dp.toPx() * press)
-                .coerceAtMost(2.dp.toPx())
-            val thumbW = (baseThumbW + stretchPx).coerceAtMost(innerW)
-            val thumbH = (innerH - squashPx).coerceAtLeast(innerH * 0.88f)
-            val minCenterX = pad + baseThumbW * 0.5f
-            val maxCenterX = (w - pad - baseThumbW * 0.5f).coerceAtLeast(minCenterX)
-            val rawCenterX = minCenterX + (maxCenterX - minCenterX) * (visualIdx / maxIdx)
-            val thumbCenterX = rawCenterX.coerceIn(pad + thumbW * 0.5f - 1.dp.toPx(), w - pad - thumbW * 0.5f + 1.dp.toPx())
-            val thumbCenterY = h * 0.5f
-            val thumbLeft = thumbCenterX - thumbW * 0.5f
-            val thumbTop = thumbCenterY - thumbH * 0.5f
-            val thumbCorner = CornerRadius(thumbH * 0.5f, thumbH * 0.5f)
-
-            // Soft tinted ambient bloom following the gliding thumb
-            val sideTint = lerp(primary, activeAccent, pNorm)
-            val bloomRadius = (thumbW * 0.92f).coerceAtLeast(h)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        sideTint.copy(alpha = if (isDark) 0.28f + 0.10f * press else 0.20f + 0.08f * press),
-                        Color.Transparent
-                    ),
-                    center = Offset(thumbCenterX, thumbCenterY),
-                    radius = bloomRadius
-                ),
-                radius = bloomRadius,
-                center = Offset(thumbCenterX, thumbCenterY)
-            )
-
-            // Outer track Fresnel rim
-            val trackStrokePx = 1.1.dp.toPx()
-            val halfStroke = trackStrokePx * 0.5f
-            drawRoundRect(
-                brush = Brush.linearGradient(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.30f else 0.90f),
-                    0.5f to Color.White.copy(alpha = if (isDark) 0.10f else 0.36f),
-                    1.0f to if (isDark) primary.copy(alpha = 0.28f) else onSurface.copy(alpha = 0.12f),
-                    start = Offset.Zero,
-                    end = Offset(w, h)
-                ),
-                topLeft = Offset(halfStroke, halfStroke),
-                size = Size(w - trackStrokePx, h - trackStrokePx),
-                cornerRadius = CornerRadius(trackRadius - halfStroke, trackRadius - halfStroke),
-                style = Stroke(width = trackStrokePx)
-            )
-
-            // Soft shadow under thumb
-            val shadowOffsetY = 1.5.dp.toPx() + 0.6.dp.toPx() * press
-            drawRoundRect(
-                color = Color.Black.copy(alpha = if (isDark) 0.38f else 0.14f),
-                topLeft = Offset(thumbLeft, thumbTop + shadowOffsetY),
-                size = Size(thumbW, thumbH),
-                cornerRadius = thumbCorner
-            )
-
-            // Crystal liquid-glass thumb body
-            val clarity = (press * 0.34f + fractionalMotion * 0.26f).coerceIn(0f, 0.45f)
-            if (isDark) {
-                val topGlass = lerp(primaryContainer, sideTint, 0.34f)
-                    .copy(alpha = (0.94f - 0.24f * clarity).coerceIn(0.66f, 0.96f))
-                val bottomGlass = lerp(primaryContainer, Color.Black, 0.14f)
-                    .copy(alpha = (0.92f - 0.26f * clarity).coerceIn(0.62f, 0.94f))
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to topGlass,
-                        1.0f to bottomGlass,
-                        startY = thumbTop,
-                        endY = thumbTop + thumbH
-                    ),
-                    topLeft = Offset(thumbLeft, thumbTop),
-                    size = Size(thumbW, thumbH),
-                    cornerRadius = thumbCorner
-                )
-            } else {
-                val topAlpha = (0.97f - 0.22f * clarity).coerceIn(0.70f, 0.98f)
-                val bottomAlpha = (0.90f - 0.26f * clarity).coerceIn(0.60f, 0.92f)
-                val bottomTint = lerp(Color.White, sideTint, 0.10f + 0.08f * clarity)
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.White.copy(alpha = topAlpha),
-                        0.68f to Color.White.copy(alpha = (topAlpha + bottomAlpha) * 0.5f),
-                        1.0f to bottomTint.copy(alpha = bottomAlpha),
-                        startY = thumbTop,
-                        endY = thumbTop + thumbH
-                    ),
-                    topLeft = Offset(thumbLeft, thumbTop),
-                    size = Size(thumbW, thumbH),
-                    cornerRadius = thumbCorner
-                )
-            }
-
-            // Specular highlight band
-            val specInsetX = thumbH * 0.32f
-            val specInsetY = thumbH * 0.10f
-            val specW = (thumbW - specInsetX * 2f).coerceAtLeast(4f)
-            val specH = (thumbH * 0.28f).coerceAtLeast(2f)
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.34f else 0.88f),
-                    1.0f to Color.White.copy(alpha = 0.02f),
-                    startY = thumbTop + specInsetY,
-                    endY = thumbTop + specInsetY + specH
-                ),
-                topLeft = Offset(thumbLeft + specInsetX, thumbTop + specInsetY),
-                size = Size(specW, specH),
-                cornerRadius = CornerRadius(specH * 0.5f, specH * 0.5f)
-            )
-
-            // Fresnel rim around gliding crystal thumb
-            val rimPx = 1.1.dp.toPx()
-            val halfRim = rimPx * 0.5f
-            drawRoundRect(
-                brush = Brush.linearGradient(
-                    0.0f to Color.White.copy(alpha = if (isDark) 0.62f else 0.96f),
-                    0.48f to Color.White.copy(alpha = if (isDark) 0.22f else 0.44f),
-                    1.0f to sideTint.copy(alpha = if (isDark) 0.64f else 0.34f),
-                    start = Offset(thumbLeft, thumbTop),
-                    end = Offset(thumbLeft + thumbW, thumbTop + thumbH)
-                ),
-                topLeft = Offset(thumbLeft + halfRim, thumbTop + halfRim),
-                size = Size(thumbW - rimPx, thumbH - rimPx),
-                cornerRadius = CornerRadius(thumbH * 0.5f - halfRim, thumbH * 0.5f - halfRim),
-                style = Stroke(width = rimPx)
+            val frac = (rawIdx % 1f).let { if (it < 0f) it + 1f else it }
+            val fractionalMotion = sin(frac * PI).toFloat().coerceIn(0f, 1f)
+            drawSegmentedGlassTrackAndThumb(
+                thumbClipPath = thumbClipPath,
+                count = count,
+                rawIndex = rawIdx,
+                isRtl = isRtl,
+                isDark = isDark,
+                primary = primary,
+                surfaceTintBase = surfaceVariant,
+                press = pressState.value.coerceIn(0f, 1f),
+                fractionalMotion = fractionalMotion
             )
         }
 
@@ -791,10 +711,12 @@ fun LiquidGlassMultiSegmentedSlider(
             options.forEachIndexed { idx, label ->
                 val isSelected = idx == visualSelectedIndex
                 val textColor by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        if (isDark) colorScheme.onPrimaryContainer else colorScheme.primary
-                    } else {
-                        colorScheme.onSurfaceVariant
+                    targetValue = when {
+                        isSelected && isDark -> Color.White
+                        isSelected -> colorScheme.primary
+                        isDark && !isFemale -> Color.White.copy(alpha = 0.62f)
+                        isDark -> colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                        else -> colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
                     },
                     animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
                     label = "liquid_multi_seg_color_$idx"

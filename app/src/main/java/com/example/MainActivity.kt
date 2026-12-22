@@ -3,6 +3,7 @@ package com.example
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -247,6 +248,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         val initialDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         enableEdgeToEdge(
@@ -432,6 +436,7 @@ private fun AppRoot(
     val liveBackdropEnabled = remember(appContext) { OemCompat.supportsLiveBackdrop(appContext) }
     val skyBackdrop = if (liveBackdropEnabled) rememberLayerBackdrop() else null
     var isSkyPausedForSwipe by remember { mutableStateOf(false) }
+    var isSkyPausedForNav by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -441,7 +446,7 @@ private fun AppRoot(
         ) {
             AtmosphericSkyBackground(
                 isDark = isDark,
-                paused = isSkyPausedForSwipe,
+                paused = isSkyPausedForSwipe || isSkyPausedForNav,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -474,7 +479,8 @@ private fun AppRoot(
                             isSavingApk = isSavingApk,
                             onSaveApk = onSaveApk,
                             unlockTrigger = unlockTrigger,
-                            onPagerBusyChanged = { isSkyPausedForSwipe = it }
+                            onPagerBusyChanged = { isSkyPausedForSwipe = it },
+                            onNavTransitioningChanged = { isSkyPausedForNav = it }
                         )
                     } else {
                         WelcomeOnboardingScreen(
@@ -532,7 +538,8 @@ private fun FlightLogShell(
     isSavingApk: Boolean,
     onSaveApk: () -> Unit,
     unlockTrigger: Int = 0,
-    onPagerBusyChanged: (Boolean) -> Unit = {}
+    onPagerBusyChanged: (Boolean) -> Unit = {},
+    onNavTransitioningChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -563,8 +570,20 @@ private fun FlightLogShell(
     LaunchedEffect(isPagerScrolling, isTopLevel) {
         onPagerBusyChanged(isTopLevel && isPagerScrolling)
     }
+    var lastObservedNavRoute by remember { mutableStateOf(navDestRoute) }
+    LaunchedEffect(navDestRoute) {
+        if (lastObservedNavRoute != null && navDestRoute != lastObservedNavRoute) {
+            onNavTransitioningChanged(true)
+            delay(380L)
+            onNavTransitioningChanged(false)
+        }
+        lastObservedNavRoute = navDestRoute
+    }
     DisposableEffect(Unit) {
-        onDispose { onPagerBusyChanged(false) }
+        onDispose {
+            onPagerBusyChanged(false)
+            onNavTransitioningChanged(false)
+        }
     }
     val activeTabIndex by remember { derivedStateOf { pagerState.currentPage } }
     val activeTabRoute = MainTab.entries.getOrElse(activeTabIndex) { MainTab.COUNTER }.route
@@ -643,6 +662,18 @@ private fun FlightLogShell(
         if (preferences.loaded && preferences.soundEffectsEnabled) {
             delay(450L)
             FlightSoundEffects.prewarmAsync()
+        }
+    }
+
+    // Prewarm Settings binder IPC & capability caches on IO once initial frame settles
+    LaunchedEffect(preferences.loaded) {
+        if (preferences.loaded) {
+            delay(500L)
+            withContext(Dispatchers.IO) {
+                FlightWidgetUpdater.isPinSupported(context.applicationContext)
+                OemCompat.detectOemFamily()
+                OemCompat.supportsAgslLens(context.applicationContext)
+            }
         }
     }
 
@@ -905,24 +936,20 @@ private fun FlightLogShell(
                         startDestination = ROUTE_MAIN_TABS,
                         modifier = Modifier.fillMaxSize(),
                         enterTransition = {
-                            slideInHorizontally(tween(340, easing = FlightMotion.EmphasizedDecelerate)) { (it * 0.12f).toInt() } +
-                                scaleIn(tween(340, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.965f) +
-                                fadeIn(tween(250, easing = FlightMotion.StandardEasing))
+                            slideInHorizontally(tween(280, easing = FlightMotion.EmphasizedDecelerate)) { (it * 0.10f).toInt() } +
+                                fadeIn(tween(210, easing = FlightMotion.StandardEasing))
                         },
                         exitTransition = {
-                            slideOutHorizontally(tween(260, easing = FlightMotion.StandardEasing)) { -(it * 0.06f).toInt() } +
-                                scaleOut(tween(260, easing = FlightMotion.StandardEasing), targetScale = 0.965f) +
-                                fadeOut(tween(180))
+                            slideOutHorizontally(tween(220, easing = FlightMotion.StandardEasing)) { -(it * 0.05f).toInt() } +
+                                fadeOut(tween(150))
                         },
                         popEnterTransition = {
-                            slideInHorizontally(tween(320, easing = FlightMotion.EmphasizedDecelerate)) { -(it * 0.06f).toInt() } +
-                                scaleIn(tween(320, easing = FlightMotion.EmphasizedDecelerate), initialScale = 0.965f) +
-                                fadeIn(tween(240, easing = FlightMotion.StandardEasing))
+                            slideInHorizontally(tween(260, easing = FlightMotion.EmphasizedDecelerate)) { -(it * 0.05f).toInt() } +
+                                fadeIn(tween(200, easing = FlightMotion.StandardEasing))
                         },
                         popExitTransition = {
-                            slideOutHorizontally(tween(240, easing = FlightMotion.EmphasizedAccelerate)) { (it * 0.12f).toInt() } +
-                                scaleOut(tween(240, easing = FlightMotion.EmphasizedAccelerate), targetScale = 0.965f) +
-                                fadeOut(tween(180))
+                            slideOutHorizontally(tween(210, easing = FlightMotion.EmphasizedAccelerate)) { (it * 0.10f).toInt() } +
+                                fadeOut(tween(140))
                         }
                     ) {
                         composable(ROUTE_MAIN_TABS) {

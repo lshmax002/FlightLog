@@ -1,10 +1,19 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
+import android.view.Display
+import android.view.Surface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -16,7 +25,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -39,11 +49,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,10 +76,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +93,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.domain.DateTimeUtils
 import com.example.model.FlightEntry
@@ -91,11 +112,17 @@ import com.example.ui.theme.SakuraStarPearl
 import com.example.ui.theme.SakuraStarRose
 import com.kyant.backdrop.Backdrop
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.pow
+import kotlin.math.sign
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 private const val TWO_PI_F = (2.0 * PI).toFloat()
@@ -690,6 +717,44 @@ private fun DrawScope.drawCrystalGem(
     }
 }
 
+internal const val BADGE_DRAG_SENSITIVITY = 0.055f
+internal const val BADGE_DRAG_MAX_TILT_DEG = 10.5f
+internal const val BADGE_GYRO_SENSITIVITY = 0.14f
+internal const val BADGE_GYRO_DEADZONE_RAD = 0.035f
+internal const val BADGE_GYRO_MAX_TILT_DEG = 5.5f
+internal const val BADGE_GYRO_SMOOTH_ALPHA = 0.08f
+private const val BADGE_GYRO_BASELINE_DRIFT = 0.004f
+private const val BADGE_COMBINED_MAX_TILT_DEG = 12.5f
+
+internal val BadgeTiltXKey = SemanticsPropertyKey<Float>("BadgeTiltX")
+internal val BadgeTiltYKey = SemanticsPropertyKey<Float>("BadgeTiltY")
+
+/**
+ * Converts a relative orientation angle delta (radians) into a gently damped badge tilt angle
+ * in degrees using a low-sensitivity gain, symmetric deadzone, and tight clamp.
+ */
+internal fun mapGyroDeltaToTiltDeg(
+    deltaRad: Float,
+    deadzoneRad: Float = BADGE_GYRO_DEADZONE_RAD,
+    sensitivity: Float = BADGE_GYRO_SENSITIVITY,
+    maxDeg: Float = BADGE_GYRO_MAX_TILT_DEG
+): Float {
+    val mag = abs(deltaRad)
+    if (mag <= deadzoneRad) return 0f
+    val adjusted = sign(deltaRad) * (mag - deadzoneRad)
+    val degrees = adjusted * (180f / PI.toFloat())
+    return (degrees * sensitivity).coerceIn(-maxDeg, maxDeg)
+}
+
+private fun wrapAngleRad(angle: Float): Float {
+    var a = angle
+    val pi = PI.toFloat()
+    val twoPi = TWO_PI_F
+    while (a > pi) a -= twoPi
+    while (a < -pi) a += twoPi
+    return a
+}
+
 /**
  * Secret Night Star-Track / Flight Badge commemorative card triggered by long-pressing the top-left
  * app logo. Strictly read-only, offline, and derived from real on-device records.
@@ -702,6 +767,8 @@ fun FlightBadgeEasterEggDialog(
     gender: UserGender = UserGender.MALE
 ) {
     val isFemale = gender == UserGender.FEMALE
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val summary = remember(entries) { computeFlightBadgeSummary(entries) }
     val mottoIndex = remember { (0 until BADGE_MOTTO_RES.size).random() }
     val mottoRes = if (isFemale) BADGE_MOTTO_RES_FEMALE[mottoIndex] else BADGE_MOTTO_RES[mottoIndex]
@@ -733,8 +800,15 @@ fun FlightBadgeEasterEggDialog(
     }
 
     val scope = rememberCoroutineScope()
-    val tiltX = remember { Animatable(0f) }
-    val tiltY = remember { Animatable(0f) }
+    val scrollState = rememberScrollState()
+    val dragTiltX = remember { mutableFloatStateOf(0f) }
+    val dragTiltY = remember { mutableFloatStateOf(0f) }
+    val gyroTiltX = remember { mutableFloatStateOf(0f) }
+    val gyroTiltY = remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableIntStateOf(0) }
+    var cardHeightPx by remember { mutableFloatStateOf(0f) }
+    val springReturnJob = remember { arrayOfNulls<Job>(1) }
+
     val enterScale = remember { Animatable(0.90f) }
     val enterAlpha = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -744,14 +818,219 @@ fun FlightBadgeEasterEggDialog(
         enterScale.animateTo(1f, FlightMotion.bouncySpring())
     }
 
+    // Low-sensitivity gyroscope / rotation parallax (zero permissions; pauses in background)
+    DisposableEffect(context, lifecycleOwner) {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val displayManager = context.getSystemService(DisplayManager::class.java)
+        val rotationVectorSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        val gyroFallbackSensor = if (rotationVectorSensor == null) {
+            sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        } else {
+            null
+        }
+        val accelFallbackSensor = if (rotationVectorSensor == null && gyroFallbackSensor == null) {
+            sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        } else {
+            null
+        }
+        val activeSensor = rotationVectorSensor ?: gyroFallbackSensor ?: accelFallbackSensor
+
+        val rotationMatrix = FloatArray(9)
+        val remappedMatrix = FloatArray(9)
+        val orientation = FloatArray(3)
+        var hasBaseline = false
+        var baselinePitch = 0f
+        var baselineRoll = 0f
+        var lastGyroTimestampNs = 0L
+        var gyroAccumX = 0f
+        var gyroAccumY = 0f
+
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val rotation = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
+                when (event.sensor.type) {
+                    Sensor.TYPE_GAME_ROTATION_VECTOR,
+                    Sensor.TYPE_ROTATION_VECTOR -> {
+                        SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+                        when (rotation) {
+                            Surface.ROTATION_90 ->
+                                SensorManager.remapCoordinateSystem(
+                                    rotationMatrix,
+                                    SensorManager.AXIS_Y,
+                                    SensorManager.AXIS_MINUS_X,
+                                    remappedMatrix
+                                )
+                            Surface.ROTATION_180 ->
+                                SensorManager.remapCoordinateSystem(
+                                    rotationMatrix,
+                                    SensorManager.AXIS_MINUS_X,
+                                    SensorManager.AXIS_MINUS_Y,
+                                    remappedMatrix
+                                )
+                            Surface.ROTATION_270 ->
+                                SensorManager.remapCoordinateSystem(
+                                    rotationMatrix,
+                                    SensorManager.AXIS_MINUS_Y,
+                                    SensorManager.AXIS_X,
+                                    remappedMatrix
+                                )
+                            else -> System.arraycopy(rotationMatrix, 0, remappedMatrix, 0, 9)
+                        }
+                        SensorManager.getOrientation(remappedMatrix, orientation)
+                        val pitch = orientation[1]
+                        val roll = orientation[2]
+                        if (!hasBaseline) {
+                            baselinePitch = pitch
+                            baselineRoll = roll
+                            hasBaseline = true
+                            return
+                        }
+                        val dPitch = wrapAngleRad(pitch - baselinePitch)
+                        val dRoll = wrapAngleRad(roll - baselineRoll)
+                        // Very gentle baseline adaptation so changing posture re-zeros automatically
+                        baselinePitch = wrapAngleRad(baselinePitch + dPitch * BADGE_GYRO_BASELINE_DRIFT)
+                        baselineRoll = wrapAngleRad(baselineRoll + dRoll * BADGE_GYRO_BASELINE_DRIFT)
+
+                        val targetX = mapGyroDeltaToTiltDeg(dPitch)
+                        val targetY = mapGyroDeltaToTiltDeg(dRoll)
+                        gyroTiltX.floatValue += (targetX - gyroTiltX.floatValue) * BADGE_GYRO_SMOOTH_ALPHA
+                        gyroTiltY.floatValue += (targetY - gyroTiltY.floatValue) * BADGE_GYRO_SMOOTH_ALPHA
+                    }
+
+                    Sensor.TYPE_GYROSCOPE -> {
+                        if (lastGyroTimestampNs == 0L) {
+                            lastGyroTimestampNs = event.timestamp
+                            return
+                        }
+                        val dt = ((event.timestamp - lastGyroTimestampNs) * 1e-9f).coerceIn(0f, 0.08f)
+                        lastGyroTimestampNs = event.timestamp
+                        val rawX = event.values[0]
+                        val rawY = event.values[1]
+                        val ratePitch: Float
+                        val rateRoll: Float
+                        when (rotation) {
+                            Surface.ROTATION_90 -> {
+                                ratePitch = -rawY
+                                rateRoll = rawX
+                            }
+                            Surface.ROTATION_180 -> {
+                                ratePitch = -rawX
+                                rateRoll = -rawY
+                            }
+                            Surface.ROTATION_270 -> {
+                                ratePitch = rawY
+                                rateRoll = -rawX
+                            }
+                            else -> {
+                                ratePitch = rawX
+                                rateRoll = rawY
+                            }
+                        }
+                        gyroAccumX = (gyroAccumX * 0.985f + ratePitch * dt).coerceIn(-0.9f, 0.9f)
+                        gyroAccumY = (gyroAccumY * 0.985f + rateRoll * dt).coerceIn(-0.9f, 0.9f)
+                        val targetX = mapGyroDeltaToTiltDeg(gyroAccumX)
+                        val targetY = mapGyroDeltaToTiltDeg(gyroAccumY)
+                        gyroTiltX.floatValue += (targetX - gyroTiltX.floatValue) * BADGE_GYRO_SMOOTH_ALPHA
+                        gyroTiltY.floatValue += (targetY - gyroTiltY.floatValue) * BADGE_GYRO_SMOOTH_ALPHA
+                    }
+
+                    Sensor.TYPE_ACCELEROMETER -> {
+                        val ax = event.values[0]
+                        val ay = event.values[1]
+                        val az = event.values[2]
+                        val norm = sqrt(ax * ax + ay * ay + az * az).coerceAtLeast(1f)
+                        val gx = ax / norm
+                        val gy = ay / norm
+                        val gz = az / norm
+                        val rx: Float
+                        val ry: Float
+                        when (rotation) {
+                            Surface.ROTATION_90 -> {
+                                rx = -gy
+                                ry = gx
+                            }
+                            Surface.ROTATION_180 -> {
+                                rx = -gx
+                                ry = -gy
+                            }
+                            Surface.ROTATION_270 -> {
+                                rx = gy
+                                ry = -gx
+                            }
+                            else -> {
+                                rx = gx
+                                ry = gy
+                            }
+                        }
+                        val pitch = atan2(ry, sqrt(rx * rx + gz * gz))
+                        val roll = atan2(-rx, sqrt(ry * ry + gz * gz))
+                        if (!hasBaseline) {
+                            baselinePitch = pitch
+                            baselineRoll = roll
+                            hasBaseline = true
+                            return
+                        }
+                        val dPitch = pitch - baselinePitch
+                        val dRoll = roll - baselineRoll
+                        baselinePitch += dPitch * BADGE_GYRO_BASELINE_DRIFT
+                        baselineRoll += dRoll * BADGE_GYRO_BASELINE_DRIFT
+                        val targetX = mapGyroDeltaToTiltDeg(-dPitch)
+                        val targetY = mapGyroDeltaToTiltDeg(dRoll)
+                        gyroTiltX.floatValue += (targetX - gyroTiltX.floatValue) * BADGE_GYRO_SMOOTH_ALPHA
+                        gyroTiltY.floatValue += (targetY - gyroTiltY.floatValue) * BADGE_GYRO_SMOOTH_ALPHA
+                    }
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+
+        fun register() {
+            if (sensorManager != null && activeSensor != null) {
+                hasBaseline = false
+                lastGyroTimestampNs = 0L
+                sensorManager.registerListener(listener, activeSensor, SensorManager.SENSOR_DELAY_GAME)
+            }
+        }
+
+        fun unregister() {
+            sensorManager?.unregisterListener(listener)
+        }
+
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> register()
+                Lifecycle.Event.ON_PAUSE -> unregister()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            register()
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            unregister()
+            springReturnJob[0]?.cancel()
+        }
+    }
+
+    val effectiveTiltX: () -> Float = {
+        (dragTiltX.floatValue + gyroTiltX.floatValue).coerceIn(-BADGE_COMBINED_MAX_TILT_DEG, BADGE_COMBINED_MAX_TILT_DEG)
+    }
+    val effectiveTiltY: () -> Float = {
+        (dragTiltY.floatValue + gyroTiltY.floatValue).coerceIn(-BADGE_COMBINED_MAX_TILT_DEG, BADGE_COMBINED_MAX_TILT_DEG)
+    }
+
     val infinite = rememberInfiniteTransition(label = "star_badge_orbit")
-    val slowPhase by infinite.animateFloat(
+    val slowPhaseState = infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
         label = "star_badge_phase"
     )
-    val twinklePhase by infinite.animateFloat(
+    val twinklePhaseState = infinite.animateFloat(
         initialValue = 0f,
         targetValue = TWO_PI_F,
         animationSpec = infiniteRepeatable(tween(4_200, easing = LinearEasing), RepeatMode.Restart),
@@ -773,36 +1052,105 @@ fun FlightBadgeEasterEggDialog(
                     .fillMaxWidth()
                     .padding(horizontal = 22.dp, vertical = 20.dp)
                     .widthIn(max = 420.dp)
+                    .onSizeChanged { cardHeightPx = it.height.toFloat() }
+                    .semantics {
+                        this[BadgeTiltXKey] = effectiveTiltX()
+                        this[BadgeTiltYKey] = effectiveTiltY()
+                    }
                     .graphicsLayer {
                         alpha = enterAlpha.value
                         scaleX = enterScale.value
                         scaleY = enterScale.value
-                        rotationX = tiltX.value
-                        rotationY = tiltY.value
+                        rotationX = effectiveTiltX()
+                        rotationY = effectiveTiltY()
                         cameraDistance = 14f * density
                     }
+                    // Observe on Initial pass so verticalScroll or child tiles never swallow drag-to-rotate.
+                    // Pure taps (movement < touchSlop) pass through untouched so the Close button works reliably.
                     .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragEnd = {
-                                scope.launch {
-                                    tiltX.animateTo(0f, spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow))
+                        val dragSlop = viewConfiguration.touchSlop * 0.65f
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            springReturnJob[0]?.cancel()
+                            val downPos = down.position
+                            var totalDx = 0f
+                            var totalDy = 0f
+                            var lastPos = downPos
+                            var capturedForTilt = false
+                            var yieldedToScroll = false
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val activeChange = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+                                        ?: break
+                                    if (!activeChange.pressed) {
+                                        if (capturedForTilt) {
+                                            activeChange.consume()
+                                        }
+                                        break
+                                    }
+                                    val delta = activeChange.position - lastPos
+                                    lastPos = activeChange.position
+                                    totalDx += delta.x
+                                    totalDy += delta.y
+
+                                    if (!capturedForTilt && !yieldedToScroll) {
+                                        val dist = hypot(totalDx, totalDy)
+                                        if (dist >= dragSlop) {
+                                            val canScroll = scrollState.maxValue > 0
+                                            val inEmblemZone = cardHeightPx <= 0f || downPos.y <= cardHeightPx * 0.56f
+                                            val tiltPreferred = !canScroll || inEmblemZone || abs(totalDx) >= abs(totalDy) * 0.65f
+                                            if (tiltPreferred) {
+                                                capturedForTilt = true
+                                                isDragging = 1
+                                                activeChange.consume()
+                                                val nextY = (dragTiltY.floatValue + totalDx * BADGE_DRAG_SENSITIVITY)
+                                                    .coerceIn(-BADGE_DRAG_MAX_TILT_DEG, BADGE_DRAG_MAX_TILT_DEG)
+                                                val nextX = (dragTiltX.floatValue - totalDy * BADGE_DRAG_SENSITIVITY)
+                                                    .coerceIn(-BADGE_DRAG_MAX_TILT_DEG, BADGE_DRAG_MAX_TILT_DEG)
+                                                dragTiltY.floatValue = nextY
+                                                dragTiltX.floatValue = nextX
+                                            } else {
+                                                yieldedToScroll = true
+                                            }
+                                        }
+                                    } else if (capturedForTilt) {
+                                        activeChange.consume()
+                                        val nextY = (dragTiltY.floatValue + delta.x * BADGE_DRAG_SENSITIVITY)
+                                            .coerceIn(-BADGE_DRAG_MAX_TILT_DEG, BADGE_DRAG_MAX_TILT_DEG)
+                                        val nextX = (dragTiltX.floatValue - delta.y * BADGE_DRAG_SENSITIVITY)
+                                            .coerceIn(-BADGE_DRAG_MAX_TILT_DEG, BADGE_DRAG_MAX_TILT_DEG)
+                                        dragTiltY.floatValue = nextY
+                                        dragTiltX.floatValue = nextX
+                                    }
                                 }
-                                scope.launch {
-                                    tiltY.animateTo(0f, spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow))
+                            } finally {
+                                isDragging = 0
+                                val startX = dragTiltX.floatValue
+                                val startY = dragTiltY.floatValue
+                                if (abs(startX) > 0.01f || abs(startY) > 0.01f) {
+                                    springReturnJob[0] = scope.launch {
+                                        val returnSpec = spring<Float>(
+                                            dampingRatio = 0.60f,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                        coroutineScope {
+                                            launch {
+                                                animate(startX, 0f, animationSpec = returnSpec) { value, _ ->
+                                                    dragTiltX.floatValue = value
+                                                }
+                                            }
+                                            launch {
+                                                animate(startY, 0f, animationSpec = returnSpec) { value, _ ->
+                                                    dragTiltY.floatValue = value
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                            },
-                            onDragCancel = {
-                                scope.launch { tiltX.animateTo(0f, spring(dampingRatio = 0.6f)) }
-                                scope.launch { tiltY.animateTo(0f, spring(dampingRatio = 0.6f)) }
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                val nextY = (tiltY.value + dragAmount.x * 0.045f).coerceIn(-9f, 9f)
-                                val nextX = (tiltX.value - dragAmount.y * 0.045f).coerceIn(-9f, 9f)
-                                scope.launch { tiltY.snapTo(nextY) }
-                                scope.launch { tiltX.snapTo(nextX) }
                             }
-                        )
+                        }
                     }
                     .clip(cardShape)
                     .background(
@@ -821,11 +1169,15 @@ fun FlightBadgeEasterEggDialog(
                         ),
                         shape = cardShape
                     )
+                    .testTag("star_badge_card")
             ) {
-                // Full-card subtle starfield + interactive specular sheen driven by drag parallax
+                // Full-card subtle starfield + interactive specular sheen driven by drag & gyro parallax
                 Canvas(modifier = Modifier.matchParentSize()) {
-                    val shiftX = tiltY.value * 2.2.dp.toPx()
-                    val shiftY = -tiltX.value * 2.2.dp.toPx()
+                    val tx = effectiveTiltX()
+                    val ty = effectiveTiltY()
+                    val twinklePhase = twinklePhaseState.value
+                    val shiftX = ty * 2.2.dp.toPx()
+                    val shiftY = -tx * 2.2.dp.toPx()
                     drawRect(
                         brush = Brush.radialGradient(
                             colors = listOf(tierAccent.copy(alpha = 0.20f), Color.Transparent),
@@ -859,12 +1211,12 @@ fun FlightBadgeEasterEggDialog(
                         }
                     }
                     // Diagonal specular glass sheen swept by tilt
-                    val sheenOffset = (tiltY.value / 9f) * size.width * 0.28f
+                    val sheenOffset = (ty / BADGE_COMBINED_MAX_TILT_DEG) * size.width * 0.30f
                     drawRect(
                         brush = Brush.linearGradient(
                             0.0f to Color.Transparent,
                             0.44f to Color.Transparent,
-                            0.50f to Color.White.copy(alpha = 0.08f),
+                            0.50f to Color.White.copy(alpha = 0.09f),
                             0.56f to Color.Transparent,
                             1.0f to Color.Transparent,
                             start = Offset(sheenOffset - size.width * 0.3f, 0f),
@@ -876,7 +1228,7 @@ fun FlightBadgeEasterEggDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scrollState)
                         .padding(horizontal = 22.dp, vertical = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -901,14 +1253,14 @@ fun FlightBadgeEasterEggDialog(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Celestial star-track emblem canvas
+                    // Celestial star-track emblem canvas (reads animated/tilt state strictly in draw phase)
                     StarTrackEmblem(
                         tierLevel = summary.tier.level,
                         tierAccent = tierAccent,
-                        slowPhase = slowPhase,
-                        twinklePhase = twinklePhase,
-                        tiltXDeg = tiltX.value,
-                        tiltYDeg = tiltY.value,
+                        slowPhaseProvider = { slowPhaseState.value },
+                        twinklePhaseProvider = { twinklePhaseState.value },
+                        tiltXProvider = effectiveTiltX,
+                        tiltYProvider = effectiveTiltY,
                         planePath = planePath,
                         starPath = starPath,
                         isFemale = isFemale,
@@ -1104,10 +1456,10 @@ fun FlightBadgeEasterEggDialog(
 private fun StarTrackEmblem(
     tierLevel: Int,
     tierAccent: Color,
-    slowPhase: Float,
-    twinklePhase: Float,
-    tiltXDeg: Float,
-    tiltYDeg: Float,
+    slowPhaseProvider: () -> Float,
+    twinklePhaseProvider: () -> Float,
+    tiltXProvider: () -> Float,
+    tiltYProvider: () -> Float,
     planePath: Path,
     starPath: Path,
     isFemale: Boolean = false,
@@ -1116,6 +1468,10 @@ private fun StarTrackEmblem(
     val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) }
     val innerDash = remember { PathEffect.dashPathEffect(floatArrayOf(5f, 8f), 0f) }
     Canvas(modifier = modifier) {
+        val slowPhase = slowPhaseProvider()
+        val twinklePhase = twinklePhaseProvider()
+        val tiltXDeg = tiltXProvider()
+        val tiltYDeg = tiltYProvider()
         val center = Offset(
             x = size.width / 2f + tiltYDeg * 1.4.dp.toPx(),
             y = size.height / 2f - tiltXDeg * 1.4.dp.toPx()

@@ -30,6 +30,8 @@
 3. **系统要求**：最低支持 **Android 7.0（API 24）**，在 **Android 9（API 28）及以上** 可体验全部硬件加密与桌面小组件功能；未设最高版本上限，已适配至 **Android 16（API 36）** 🚀
 
 > 💡 小提示：由于本应用采用纯本地硬件密钥加密且禁止系统云备份，**卸载应用或清除数据后记录无法恢复**，请妥善保管自己的设备哦～ (´･ω･`)
+>
+> 🛠️ 想用源码本地打包不依赖 Google Play 的独立 APK？请查看 **[APK_BUILD_GUIDE.md](./APK_BUILD_GUIDE.md)**（含 DeepSeek Harness / Antigravity 打包引导与签名说明）。
 
 ---
 

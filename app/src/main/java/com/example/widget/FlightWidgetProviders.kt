@@ -1712,10 +1712,16 @@ object FlightWidgetUpdater {
         }
     }
 
+    @Volatile
+    private var cachedPinSupported: Boolean? = null
+
+    fun peekPinSupported(): Boolean? = cachedPinSupported
+
     fun isPinSupported(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-        return runCatching { AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }
-            .getOrDefault(false)
+        return runCatching {
+            AppWidgetManager.getInstance(context.applicationContext).isRequestPinAppWidgetSupported
+        }.getOrDefault(false).also { cachedPinSupported = it }
     }
 
     private fun restingButtonBg(size: WidgetSize, timerRunning: Boolean = false): Int = when {

@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.os.Build
 import com.example.model.ThemeMode
 import com.example.model.UserGender
 
@@ -25,9 +26,45 @@ object AppIconSwitcher {
         ALIAS_FEMALE_LIGHT
     )
 
+    internal data class ComponentStateChange(
+        val alias: String,
+        val newState: Int
+    )
+
     internal fun resolveAliasName(isDark: Boolean, gender: UserGender): String = when (gender) {
         UserGender.FEMALE -> if (isDark) ALIAS_FEMALE_DARK else ALIAS_FEMALE_LIGHT
         UserGender.MALE -> if (isDark) ALIAS_DARK else ALIAS_LIGHT
+    }
+
+    /**
+     * Builds the minimal ordered list of component state transitions: target alias enabled first
+     * (when not already enabled), followed by disabling only currently enabled conflicting aliases.
+     * Returns an empty list when the launcher state is already in sync.
+     */
+    internal fun buildComponentUpdates(
+        targetAlias: String,
+        currentStates: Map<String, Boolean>
+    ): List<ComponentStateChange> {
+        val updates = ArrayList<ComponentStateChange>(2)
+        if (currentStates[targetAlias] != true) {
+            updates.add(
+                ComponentStateChange(
+                    alias = targetAlias,
+                    newState = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                )
+            )
+        }
+        ALL_ALIASES.forEach { alias ->
+            if (alias != targetAlias && currentStates[alias] == true) {
+                updates.add(
+                    ComponentStateChange(
+                        alias = alias,
+                        newState = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                    )
+                )
+            }
+        }
+        return updates
     }
 
     fun resolveDarkIcon(context: Context, themeMode: ThemeMode): Boolean {
@@ -50,9 +87,10 @@ object AppIconSwitcher {
         val wantDark = resolveDarkIcon(appContext, themeMode)
         val targetAlias = resolveAliasName(wantDark, gender)
         val pm = appContext.packageManager
+        val pkgName = appContext.packageName
 
         val states = ALL_ALIASES.associateWith { alias ->
-            val component = ComponentName(appContext.packageName, alias)
+            val component = ComponentName(pkgName, alias)
             when (pm.getComponentEnabledSetting(component)) {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED -> false
@@ -60,26 +98,32 @@ object AppIconSwitcher {
             }
         }
 
-        val alreadySynced = ALL_ALIASES.all { alias ->
-            states[alias] == (alias == targetAlias)
-        }
-        if (alreadySynced) return
+        val updates = buildComponentUpdates(targetAlias, states)
+        if (updates.isEmpty()) return
 
-        runCatching {
-            // Enable the target alias first so there is never a gap with zero launcher entries.
-            pm.setComponentEnabledSetting(
-                ComponentName(appContext.packageName, targetAlias),
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP
-            )
-            ALL_ALIASES.filter { it != targetAlias }.forEach { alias ->
-                if (states[alias] == true) {
-                    pm.setComponentEnabledSetting(
-                        ComponentName(appContext.packageName, alias),
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+        // On Android 13+ commit all alias flips in a single atomic PackageManager transaction so
+        // launchers never observe a transient state with 0 or 2 simultaneously active icons.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val batchedOk = runCatching {
+                val settings = updates.map { change ->
+                    PackageManager.ComponentEnabledSetting(
+                        ComponentName(pkgName, change.alias),
+                        change.newState,
                         PackageManager.DONT_KILL_APP
                     )
                 }
+                pm.setComponentEnabledSettings(settings)
+            }.isSuccess
+            if (batchedOk) return
+        }
+
+        runCatching {
+            updates.forEach { change ->
+                pm.setComponentEnabledSetting(
+                    ComponentName(pkgName, change.alias),
+                    change.newState,
+                    PackageManager.DONT_KILL_APP
+                )
             }
         }
     }
