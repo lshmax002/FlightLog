@@ -194,33 +194,33 @@ fun GalaxyWelcomeOverlay(
 
     // Palette tuned for deep cosmic velvet in dark mode and luminous aurora dawn in light mode
     val deepBgCenter = when {
-        isFemale && isDark -> Color(0xFF330C24)
-        isFemale -> Color(0xFFFFF1F7)
+        isFemale && isDark -> Color(0xFF1F1440)
+        isFemale -> Color(0xFFF6F2FD)
         isDark -> Color(0xFF0F2142)
         else -> Color(0xFFE0F2FE)
     }
     val deepBgMid = when {
-        isFemale && isDark -> Color(0xFF1A0614)
-        isFemale -> Color(0xFFFCE7F3)
+        isFemale && isDark -> Color(0xFF110B28)
+        isFemale -> Color(0xFFECE6FA)
         isDark -> Color(0xFF071022)
         else -> Color(0xFFCADFFD)
     }
     val deepBgEdge = when {
-        isFemale && isDark -> Color(0xFF0A0208)
-        isFemale -> Color(0xFFF9A8D4)
+        isFemale && isDark -> Color(0xFF070511)
+        isFemale -> Color(0xFFD9CDF5)
         isDark -> Color(0xFF030612)
         else -> Color(0xFF9EC5F8)
     }
 
     val streamColorA = when {
-        isFemale && isDark -> Color(0xFFF472B6)
-        isFemale -> Color(0xFFDB2777)
+        isFemale && isDark -> Color(0xFFC4B5FD)
+        isFemale -> Color(0xFF7C3AED)
         isDark -> Color(0xFF38BDF8)
         else -> Color(0xFF0284C7)
     }
     val streamColorB = when {
-        isFemale && isDark -> Color(0xFFFB7185)
-        isFemale -> Color(0xFFE11D6D)
+        isFemale && isDark -> Color(0xFFF4A8C7)
+        isFemale -> Color(0xFFC85A8B)
         isDark -> Color(0xFF818CF8)
         else -> Color(0xFF6366F1)
     }
@@ -623,7 +623,7 @@ fun GalaxyWelcomeOverlay(
                 ),
                 color = when {
                     isDark -> Color.White
-                    isFemale -> Color(0xFF36051E)
+                    isFemale -> Color(0xFF231642)
                     else -> Color(0xFF0F172A)
                 },
                 textAlign = TextAlign.Center
@@ -636,8 +636,8 @@ fun GalaxyWelcomeOverlay(
                     letterSpacing = 2.6.sp
                 ),
                 color = when {
-                    isFemale && isDark -> Color(0xFFFBCFE8)
-                    isFemale -> Color(0xFFBE185D)
+                    isFemale && isDark -> Color(0xFFDDD6FE)
+                    isFemale -> Color(0xFF6D28D9)
                     isDark -> Color(0xFFBAE6FD)
                     else -> Color(0xFF0369A1)
                 },
@@ -687,7 +687,7 @@ fun GalaxyWelcomeOverlay(
                     style = MaterialTheme.typography.labelMedium,
                     color = when {
                         isDark -> Color.White.copy(alpha = 0.85f)
-                        isFemale -> Color(0xFF36051E).copy(alpha = 0.80f)
+                        isFemale -> Color(0xFF231642).copy(alpha = 0.80f)
                         else -> Color(0xFF0F172A).copy(alpha = 0.78f)
                     }
                 )

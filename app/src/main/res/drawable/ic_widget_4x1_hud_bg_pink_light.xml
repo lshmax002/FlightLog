@@ -13,8 +13,8 @@
                 android:centerY="32"
                 android:gradientRadius="46"
                 android:type="radial">
-                <item android:color="#28F472B6" android:offset="0.0" />
-                <item android:color="#10DB2777" android:offset="0.52" />
+                <item android:color="#24A78BFA" android:offset="0.0" />
+                <item android:color="#10C85A8B" android:offset="0.52" />
                 <item android:color="#00FFFFFF" android:offset="1.0" />
             </gradient>
         </aapt:attr>
@@ -37,21 +37,21 @@
     <path
         android:pathData="M 16,32 L 26,32 M 38,32 L 50,32 M 64,32 L 76,32 M 262,32 L 272,32"
         android:strokeAlpha="0.28"
-        android:strokeColor="#FFDB2777"
+        android:strokeColor="#FF7C3AED"
         android:strokeLineCap="round"
         android:strokeWidth="1.0" />
 
     <path
         android:pathData="M 48,4 L 48,6.2 M 88,4 L 88,6.8 M 128,4 L 128,6.2 M 168,4 L 168,7.2 M 208,4 L 208,6.2 M 248,4 L 248,6.8 M 48,60 L 48,57.8 M 88,60 L 88,57.2 M 128,60 L 128,57.8 M 168,60 L 168,56.8 M 208,60 L 208,57.8 M 248,60 L 248,57.2"
         android:strokeAlpha="0.26"
-        android:strokeColor="#FF9F537B"
+        android:strokeColor="#FF776A91"
         android:strokeLineCap="round"
         android:strokeWidth="0.9" />
 
     <path
         android:pathData="M 278.5,24 A 28.5,28.5 0 0,1 312,4.2 M 278.5,40 A 28.5,28.5 0 0,0 312,59.8"
         android:strokeAlpha="0.38"
-        android:strokeColor="#FFDB2777"
+        android:strokeColor="#FFC85A8B"
         android:strokeLineCap="round"
         android:strokeWidth="0.95" />
 </vector>

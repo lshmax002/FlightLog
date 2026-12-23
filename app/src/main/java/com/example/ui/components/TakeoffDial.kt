@@ -974,8 +974,8 @@ private fun LaunchDialButton(
                     interactionSource.tryEmit(press)
                     val seqAtDown = rs?.launchSeq ?: 0
                     val center = Offset(size.width / 2f, size.height / 2f)
-                    val maxHoldRadius = (size.width.coerceAtMost(size.height) * 0.72f).coerceAtLeast(110f)
-                    val slop = viewConfiguration.touchSlop * 1.4f
+                    val maxHoldRadius = (size.width.coerceAtMost(size.height) * 0.78f).coerceAtLeast(120f)
+                    val slop = viewConfiguration.touchSlop * 1.5f
                     var startedCharge = false
                     val chargeTimerJob = if (!latestIsTimerRunning && rs != null) {
                         coroutineScope.launch {
@@ -998,7 +998,8 @@ private fun LaunchDialButton(
                                 break
                             }
                             if (!change.pressed || change.changedToUpIgnoreConsumed()) {
-                                if (!startedCharge && (change.isConsumed || (change.position - down.position).getDistance() > slop)) {
+                                val dist = (change.position - down.position).getDistance()
+                                if (!startedCharge && dist > slop) {
                                     cancelled = true
                                 }
                                 if (!cancelled && !startedCharge) {
@@ -1301,24 +1302,25 @@ private fun LaunchDialButton(
                                             sin(u * PI).toFloat() * 0.08f
                                         } else 0f
                                         val returnShift = (1f - returnU) * 32.dp.toPx()
-                                        val idleFloat = if (!launching && press < 0.05f && charge < 0.01f) {
-                                            -floatNorm * 3.0.dp.toPx()
+                                        val idleWeight = if (!launching) {
+                                            (1f - press * 8f).coerceIn(0f, 1f) * (1f - charge * 12f).coerceIn(0f, 1f)
                                         } else 0f
+                                        val idleWave = floatNorm - 0.5f
+                                        val idleSwell = sin(floatNorm * PI * 2.0).toFloat()
+                                        val idleFloat = ((-idleWave * 6.8f) + idleSwell * 1.4f).dp.toPx() * idleWeight
+                                        val idleDriftX = (idleSwell * 1.8f).dp.toPx() * idleWeight
                                         val crouch = if (!launching) press * 3.8.dp.toPx() * (1f - charge) else 0f
 
                                         val rotateVerticalU = smoothStep(0.0f, 0.56f, charge)
                                         val foldU = smoothStep(0.50f, 0.86f, charge)
                                         val spinU = smoothStep(0.52f, 0.90f, charge)
 
-                                        val idleRoll = if (!launching && press < 0.05f && charge < 0.01f) {
-                                            -floatNorm * 10.0f
-                                        } else 0f
-                                        val idlePitch = if (!launching && press < 0.05f && charge < 0.01f) {
-                                            (floatNorm - 0.5f) * 5.0f
-                                        } else 0f
+                                        val idleRoll = (-idleWave * 18.0f + idleSwell * 5.5f) * idleWeight
+                                        val idlePitch = (idleWave * 9.5f + idleSwell * 2.8f) * idleWeight
+                                        val idleHeading = (idleSwell * 3.8f) * idleWeight
 
                                         val headingDeg = if (!launching) {
-                                            (48f - press * 5f * (1f - charge)) * (1f - rotateVerticalU)
+                                            (48f + idleHeading - press * 5f * (1f - charge)) * (1f - rotateVerticalU)
                                         } else {
                                             48f - (1f - returnU) * 10f
                                         }
@@ -1340,10 +1342,10 @@ private fun LaunchDialButton(
 
                                         drawPaperPlane3D(
                                             center = Offset(
-                                                cx - returnShift - crouch * 0.72f,
+                                                cx - returnShift - crouch * 0.72f + idleDriftX,
                                                 cy + returnShift * 0.72f + crouch + idleFloat
                                             ),
-                                            radiusPx = 28.dp.toPx() * planeScale,
+                                            radiusPx = 30.dp.toPx() * planeScale,
                                             headingDeg = headingDeg,
                                             bankDeg = bankDeg,
                                             pitchDeg = pitchDeg,
@@ -1724,7 +1726,7 @@ private fun DrawScope.drawTakeoffChoreography(
         val pitchDeg = -34f - 12f * flightT
         drawPaperPlane3D(
             center = pos,
-            radiusPx = 28.dp.toPx() * perspectiveScale,
+            radiusPx = 30.dp.toPx() * perspectiveScale,
             headingDeg = headingDeg,
             bankDeg = bankDeg,
             pitchDeg = pitchDeg,

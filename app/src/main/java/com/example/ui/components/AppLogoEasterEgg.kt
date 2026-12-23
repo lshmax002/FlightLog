@@ -55,8 +55,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +99,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.util.RocketHaptics
 import com.example.domain.DateTimeUtils
 import com.example.model.FlightEntry
 import com.example.model.UserGender
@@ -719,19 +722,19 @@ private fun DrawScope.drawCrystalGem(
 
 internal const val BADGE_DRAG_SENSITIVITY = 0.055f
 internal const val BADGE_DRAG_MAX_TILT_DEG = 10.5f
-internal const val BADGE_GYRO_SENSITIVITY = 0.14f
-internal const val BADGE_GYRO_DEADZONE_RAD = 0.035f
-internal const val BADGE_GYRO_MAX_TILT_DEG = 5.5f
-internal const val BADGE_GYRO_SMOOTH_ALPHA = 0.08f
-private const val BADGE_GYRO_BASELINE_DRIFT = 0.004f
-private const val BADGE_COMBINED_MAX_TILT_DEG = 12.5f
+internal const val BADGE_GYRO_SENSITIVITY = 0.42f
+internal const val BADGE_GYRO_DEADZONE_RAD = 0.014f
+internal const val BADGE_GYRO_MAX_TILT_DEG = 12.5f
+internal const val BADGE_GYRO_SMOOTH_ALPHA = 0.22f
+private const val BADGE_GYRO_BASELINE_DRIFT = 0.002f
+private const val BADGE_COMBINED_MAX_TILT_DEG = 18.0f
 
 internal val BadgeTiltXKey = SemanticsPropertyKey<Float>("BadgeTiltX")
 internal val BadgeTiltYKey = SemanticsPropertyKey<Float>("BadgeTiltY")
 
 /**
- * Converts a relative orientation angle delta (radians) into a gently damped badge tilt angle
- * in degrees using a low-sensitivity gain, symmetric deadzone, and tight clamp.
+ * Converts a relative orientation angle delta (radians) into a responsive, smoothly damped badge
+ * tilt angle in degrees using a symmetric deadzone and comfortable clamp.
  */
 internal fun mapGyroDeltaToTiltDeg(
     deltaRad: Float,
@@ -811,11 +814,40 @@ fun FlightBadgeEasterEggDialog(
 
     val enterScale = remember { Animatable(0.90f) }
     val enterAlpha = remember { Animatable(0f) }
+    val exitShiftDp = remember { Animatable(0f) }
+    val exitTiltX = remember { Animatable(0f) }
+    var isDismissing by remember { mutableStateOf(false) }
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
     LaunchedEffect(Unit) {
         launch {
             enterAlpha.animateTo(1f, tween(260, easing = FlightMotion.EmphasizedDecelerate))
         }
         enterScale.animateTo(1f, FlightMotion.bouncySpring())
+    }
+
+    val triggerDismiss: () -> Unit = {
+        if (!isDismissing) {
+            isDismissing = true
+            springReturnJob[0]?.cancel()
+            RocketHaptics.playBadgeClose(context)
+            scope.launch {
+                coroutineScope {
+                    launch {
+                        enterAlpha.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        enterScale.animateTo(0.80f, tween(240, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        exitShiftDp.animateTo(38f, tween(240, easing = FastOutSlowInEasing))
+                    }
+                    launch {
+                        exitTiltX.animateTo(14f, tween(240, easing = FastOutSlowInEasing))
+                    }
+                }
+                currentOnDismiss()
+            }
+        }
     }
 
     // Low-sensitivity gyroscope / rotation parallax (zero permissions; pauses in background)
@@ -1043,7 +1075,7 @@ fun FlightBadgeEasterEggDialog(
     val emblemCd = stringResource(if (isFemale) R.string.star_badge_cd_emblem_female else R.string.star_badge_cd_emblem)
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = triggerDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         CompositionLocalProvider(LocalLiquidBackdrop provides null) {
@@ -1061,7 +1093,8 @@ fun FlightBadgeEasterEggDialog(
                         alpha = enterAlpha.value
                         scaleX = enterScale.value
                         scaleY = enterScale.value
-                        rotationX = effectiveTiltX()
+                        translationY = exitShiftDp.value.dp.toPx()
+                        rotationX = effectiveTiltX() + exitTiltX.value
                         rotationY = effectiveTiltY()
                         cameraDistance = 14f * density
                     }
@@ -1427,7 +1460,8 @@ fun FlightBadgeEasterEggDialog(
                     Spacer(modifier = Modifier.height(18.dp))
 
                     LiquidGlassButton(
-                        onClick = onDismiss,
+                        onClick = triggerDismiss,
+                        enabled = !isDismissing,
                         shape = RoundedCornerShape(999.dp),
                         tier = LiquidGlassTier.BAR,
                         tint = Color.White.copy(alpha = 0.14f),

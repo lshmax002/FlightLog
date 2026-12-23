@@ -40,8 +40,8 @@
 <table>
   <tr>
     <td align="center" width="42%">
-      <img src="./src/assets/images/hangji_poster_v2_1797952646957.jpg" alt="航迹 V43 竖版主海报" width="100%" />
-      <br/><sub><b>竖版主海报（3:4）</b> · 重绘版 · 极简流光星轨 × 晨曦云海 ✨</sub>
+      <img src="./src/assets/images/hangji_poster_v3_1798015810065.jpg" alt="航迹 V43 竖版主海报" width="100%" />
+      <br/><sub><b>竖版主海报（3:4）</b> · 潇洒行书 × 英文双语 · 流光星轨云海 ✨</sub>
     </td>
     <td align="center" width="58%">
       <img src="./src/assets/images/hangji_cover_1797951769997.jpg" alt="航迹 V43 横版主封面" width="100%" />

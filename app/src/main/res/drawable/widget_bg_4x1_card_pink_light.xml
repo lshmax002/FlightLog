@@ -4,14 +4,14 @@
         <shape android:shape="rectangle">
             <gradient
                 android:angle="0"
-                android:centerColor="#FFFFF7FA"
-                android:endColor="#FFFCEEF4"
+                android:centerColor="#FFF9F7FD"
+                android:endColor="#FFF1EDF9"
                 android:startColor="#FFFFFFFF"
                 android:type="linear" />
             <corners android:radius="24dp" />
             <stroke
                 android:width="1.1dp"
-                android:color="#FFF0C2D8" />
+                android:color="#FFD8CEE9" />
         </shape>
     </item>
     <item
@@ -23,7 +23,7 @@
             <gradient
                 android:angle="270"
                 android:endColor="#00000000"
-                android:startColor="#1CDB2777"
+                android:startColor="#167C3AED"
                 android:type="linear" />
             <corners android:radius="22.5dp" />
         </shape>

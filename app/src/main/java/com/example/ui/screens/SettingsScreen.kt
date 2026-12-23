@@ -156,6 +156,7 @@ import com.example.ui.components.DialogActionStyle
 import com.example.ui.components.EncryptionVaultAnimationPanel
 import com.example.ui.components.EncryptionVisualPhase
 import com.example.ui.components.FlightMotion
+import com.example.ui.components.GitHubPromoCard
 import com.example.ui.components.LiquidGlassButton
 import com.example.ui.components.LiquidGlassIconOrb
 import com.example.ui.components.LiquidGlassMultiSegmentedSlider
@@ -1309,6 +1310,16 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
+
+            // GitHub repository liquid-glass promo card
+            item(key = "section_github_promo", contentType = "github_promo_card") {
+                SettingsSection(title = stringResource(R.string.settings_github_section)) {
+                    GitHubPromoCard(
+                        onShowMessage = currentOnShowMessage,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
         }

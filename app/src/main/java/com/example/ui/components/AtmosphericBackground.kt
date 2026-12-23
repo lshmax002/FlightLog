@@ -467,21 +467,21 @@ fun AtmosphericSkyBackground(
                         val nebula1Center = Offset(w * 0.22f, h * 0.24f)
                         val nebula1Radius = diag * 0.42f
                         val nebula1Brush = Brush.radialGradient(
-                            colors = listOf(neb1.copy(alpha = if (isFemale) 0.11f else 0.055f), Color.Transparent),
+                            colors = listOf(neb1.copy(alpha = if (isFemale) 0.13f else 0.055f), Color.Transparent),
                             center = nebula1Center,
                             radius = nebula1Radius
                         )
                         val nebula2Center = Offset(w * 0.80f, h * 0.56f)
                         val nebula2Radius = diag * 0.46f
                         val nebula2Brush = Brush.radialGradient(
-                            colors = listOf(neb2.copy(alpha = if (isFemale) 0.095f else 0.05f), Color.Transparent),
+                            colors = listOf(neb2.copy(alpha = if (isFemale) 0.10f else 0.05f), Color.Transparent),
                             center = nebula2Center,
                             radius = nebula2Radius
                         )
                         val nebula3Center = Offset(w * 0.45f, h * 0.86f)
                         val nebula3Radius = diag * 0.38f
                         val nebula3Brush = Brush.radialGradient(
-                            colors = listOf(neb3.copy(alpha = if (isFemale) 0.085f else 0.04f), Color.Transparent),
+                            colors = listOf(neb3.copy(alpha = if (isFemale) 0.075f else 0.04f), Color.Transparent),
                             center = nebula3Center,
                             radius = nebula3Radius
                         )
@@ -513,9 +513,9 @@ fun AtmosphericSkyBackground(
                         val sunDiscR = minDim * 0.105f
                         val sunCoronaOuterBrush = Brush.radialGradient(
                             colorStops = arrayOf(
-                                0.00f to sunInnerTint.copy(alpha = if (isFemale) 0.30f else 0.24f),
-                                0.36f to sunOuterTint.copy(alpha = if (isFemale) 0.22f else 0.14f),
-                                0.72f to sunOuterTint.copy(alpha = if (isFemale) 0.08f else 0.04f),
+                                0.00f to sunInnerTint.copy(alpha = if (isFemale) 0.24f else 0.24f),
+                                0.36f to sunOuterTint.copy(alpha = if (isFemale) 0.16f else 0.14f),
+                                0.72f to sunOuterTint.copy(alpha = if (isFemale) 0.06f else 0.04f),
                                 1.00f to Color.Transparent
                             ),
                             center = sunCenter,

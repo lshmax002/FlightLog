@@ -17,19 +17,19 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Material classes matching the matte-ceramic 3D paper airplane launcher icons.
+ * Material classes for the purely procedural matte-ceramic 3D paper airplane model.
  */
 private const val MAT_WING_TOP = 0      // Raised matte-white folded upper wing flap
-private const val MAT_DECK = 1          // Smooth steel-blue inner wing deck beneath the flap
+private const val MAT_DECK = 1          // Smooth satin steel-blue inner wing deck beneath the flap
 private const val MAT_WING_UNDER = 2    // Underside ceramic plate (visible when rolled/inverted)
 private const val MAT_KEEL_INNER = 3    // Deep velvety-navy inner V-trough wall
-private const val MAT_KEEL_OUTER = 4    // Sculpted metallic outer underside of the V-keel
+private const val MAT_KEEL_OUTER = 4    // Sculpted metallic silver-blue outer underside of the V-keel
 private const val MAT_EDGE = 5          // Thick beveled ceramic paper edge & rear M-cap
-private const val MAT_BLUE_TRIM = 6     // Glossy azure-cobalt piping along V-trough ridges & keel
-private const val MAT_FLAP_SHADOW = 7   // Soft stepped shadow rim beneath curved folded flap
+private const val MAT_BLUE_TRIM = 6     // Deep sapphire rear keel bevel accent
+private const val MAT_FLAP_SHADOW = 7   // Soft stepped shadow lip beneath the curved folded flap
 
-private const val MAX_VERTS = 72
-private const val MAX_FACES = 88
+private const val MAX_VERTS = 96
+private const val MAX_FACES = 112
 
 /**
  * Reusable zero-allocation scratch buffer for real-time 120 FPS solid 3D paper airplane rendering.
@@ -98,13 +98,13 @@ class PaperPlane3DScratch {
 }
 
 // Normalized studio key light (upper-left-front) & cool sky rim bounce (right-front)
-private const val KEY_LX = -0.56f
-private const val KEY_LY = 0.54f
+private const val KEY_LX = -0.54f
+private const val KEY_LY = 0.56f
 private const val KEY_LZ = 0.63f
 
-private const val RIM_LX = 0.70f
-private const val RIM_LY = -0.22f
-private const val RIM_LZ = 0.68f
+private const val RIM_LX = 0.72f
+private const val RIM_LY = -0.20f
+private const val RIM_LZ = 0.66f
 
 private val KEY_H_LEN = sqrt(KEY_LX * KEY_LX + KEY_LY * KEY_LY + (KEY_LZ + 1f) * (KEY_LZ + 1f))
 private val KEY_HX = KEY_LX / KEY_H_LEN
@@ -112,13 +112,45 @@ private val KEY_HY = KEY_LY / KEY_H_LEN
 private val KEY_HZ = (KEY_LZ + 1f) / KEY_H_LEN
 
 /**
- * Renders a sculpted, thick, beveled 3D matte-ceramic paper airplane closely faithful to
- * `img_launcher_male_dark.png` & `img_launcher_male_light.png`:
- *  - Sleek, elongated narrow dart proportions matching the launcher icons
- *  - Deep velvety-navy V-trough central keel with M-shaped solid rear thickness
- *  - Twin glossy cobalt-sky rounded ridge spines & specular white rim highlights
- *  - Smooth steel-blue inner wing decks
- *  - Raised matte-white folded upper flaps with softly rounded outer trailing corners
+ * Returns a [Brush.linearGradient] only when [start] and [end] are separated by at least
+ * ~0.8 px so Skia/HWUI never receives a degenerate zero-length gradient during steep 3D spins.
+ */
+private fun safeLinearGradient(
+    start: Offset,
+    end: Offset,
+    colors: List<Color>
+): Brush? {
+    val dx = end.x - start.x
+    val dy = end.y - start.y
+    return if (dx * dx + dy * dy >= 0.64f) {
+        Brush.linearGradient(colors = colors, start = start, end = end)
+    } else {
+        null
+    }
+}
+
+private fun safeLinearGradientStops(
+    start: Offset,
+    end: Offset,
+    vararg colorStops: Pair<Float, Color>
+): Brush? {
+    val dx = end.x - start.x
+    val dy = end.y - start.y
+    return if (dx * dx + dy * dy >= 0.64f) {
+        Brush.linearGradient(colorStops = colorStops, start = start, end = end)
+    } else {
+        null
+    }
+}
+
+/**
+ * Purely procedural sculpted 3D matte-ceramic paper airplane rendered directly on Compose Canvas:
+ *  - Generously flared dart proportions with thick beveled ceramic edges & pillowy rounded wingtips
+ *  - Deep velvety-navy central V-trough with solid M-shaped rear keel cross-section
+ *  - Twin parallel bright-blue anodized brushed metallic ridge folds flanking the trough
+ *  - Exposed smooth cool steel-blue inner wing decks
+ *  - Raised matte-white folded upper wing flaps whose inner crease curves gracefully to converge
+ *    around the upper-middle body (not all radiating from the nose tip)
  *  - Real 3D rotation, back-face culling, painter depth sorting, and wing-folding rocket morph
  *
  * @param headingDeg Clockwise rotation in screen plane from straight UP (0° = UP, +48° = upper-right).
@@ -146,100 +178,106 @@ fun DrawScope.drawPaperPlane3D(
     val f = wingFold.coerceIn(0f, 1f)
     val glow = energyGlow.coerceIn(0f, 1f)
 
-    // Balanced sculpted silhouette with iconic wingspan and compact V-trough keel
+    // Wide, sculpted ceramic dart silhouette with unmistakable twin center fold ridges
     val sTip = 1f + (0.22f - 1f) * f
-    val sRidge = 1f + (0.48f - 1f) * f
-    val keelZ = -0.44f + (-0.28f - (-0.44f)) * f
-    val noseY = 1.42f + (1.54f - 1.42f) * f
-    val tailY = -0.76f + (-0.74f - (-0.76f)) * f
-    val thick = 0.050f
+    val sRidge = 1f + (0.46f - 1f) * f
+    val keelZ = -0.49f + (-0.28f - (-0.49f)) * f
+    val noseY = 1.42f + (1.55f - 1.42f) * f
+    val tailY = -0.78f + (-0.74f - (-0.78f)) * f
+    val thick = 0.060f
 
-    val xTip = 0.80f * sTip
-    val xRidge = 0.128f * sRidge
-    val xKeelHalf = 0.022f * sRidge
-    val keelRearY = tailY + (0.13f + (0.04f - 0.13f) * f) // Slightly tucked forward like real folded paper
+    val xTip = 0.87f * sTip
+    val xRidge = 0.168f * sRidge
+    val xKeelHalf = 0.028f * sRidge
+    val keelRearY = tailY + (0.11f + (0.04f - 0.11f) * f)
 
     scratch.reset()
 
     // Core spine vertices
-    val iNoseTop = scratch.v(0f, noseY, 0.064f)
+    val iNoseTop = scratch.v(0f, noseY, 0.070f)
     val iNoseBot = scratch.v(0f, noseY - 0.04f, 0.018f)
-    val iNoseKeel = scratch.v(0f, noseY - 0.19f, -0.004f)
-    val iNoseKeelDeep = scratch.v(0f, noseY - 0.19f, -0.015f)
+    val iNoseKeel = scratch.v(0f, noseY - 0.18f, -0.010f)
+    val iNoseKeelDeep = scratch.v(0f, noseY - 0.18f, -0.026f)
 
-    val iLR = scratch.v(-xRidge, tailY + 0.06f, 0.102f)
-    val iRR = scratch.v(xRidge, tailY + 0.06f, 0.102f)
+    val iLR = scratch.v(-xRidge, tailY + 0.06f, 0.116f)
+    val iRR = scratch.v(xRidge, tailY + 0.06f, 0.116f)
     val iKbl = scratch.v(-xKeelHalf, keelRearY, keelZ)
     val iKbr = scratch.v(xKeelHalf, keelRearY, keelZ)
-    val iKbb = scratch.v(0f, keelRearY - 0.014f, keelZ - thick * 0.84f)
-    val iLRb = scratch.v(-xRidge - 0.022f, tailY + 0.054f, 0.102f - thick)
-    val iRRb = scratch.v(xRidge + 0.022f, tailY + 0.054f, 0.102f - thick)
+    val iKbb = scratch.v(0f, keelRearY - 0.015f, keelZ - thick * 0.86f)
+    val iLRb = scratch.v(-xRidge - 0.024f, tailY + 0.052f, 0.116f - thick)
+    val iRRb = scratch.v(xRidge + 0.024f, tailY + 0.052f, 0.116f - thick)
 
-    // 1. Deep shadowed V-trough INNER walls
+    // 1. Deep shadowed velvety-navy V-trough INNER walls
     scratch.tri(iNoseTop, iLR, iKbl, MAT_KEEL_INNER, bias = -0.003f, cullBack = false)
     scratch.tri(iNoseTop, iKbl, iNoseKeel, MAT_KEEL_INNER, bias = -0.003f, cullBack = false)
     scratch.tri(iNoseTop, iKbr, iRR, MAT_KEEL_INNER, bias = -0.003f, cullBack = false)
     scratch.tri(iNoseTop, iNoseKeel, iKbr, MAT_KEEL_INNER, bias = -0.003f, cullBack = false)
-    // Inner V-trough bottom blue seam
-    scratch.quad(iNoseKeel, iKbl, iKbr, iNoseKeelDeep, MAT_BLUE_TRIM, bias = 0.002f, cullBack = false)
+    scratch.quad(iNoseKeel, iKbl, iKbr, iNoseKeelDeep, MAT_KEEL_INNER, bias = -0.001f, cullBack = false)
 
-    // 2. Outer underside of the V-keel (smooth metallic silver-blue!)
+    // 2. Sculpted outer underside of the V-keel (satin silver-blue ceramic)
     scratch.tri(iNoseBot, iKbb, iLRb, MAT_KEEL_OUTER, bias = -0.001f, cullBack = false)
     scratch.tri(iNoseBot, iRRb, iKbb, MAT_KEEL_OUTER, bias = -0.001f, cullBack = false)
-    // Solid rounded keel spine bottom bevel
     scratch.quad(iNoseKeel, iNoseBot, iKbb, iKbl, MAT_KEEL_OUTER, bias = -0.001f, cullBack = false)
     scratch.quad(iNoseKeel, iKbr, iKbb, iNoseBot, MAT_KEEL_OUTER, bias = -0.001f, cullBack = false)
 
-    // Save flap curve vertex indices so we can paint crisp anti-aliased overlap shadows & blue piping!
-    val flapEdgeStart = IntArray(2)
-    val flapCurve = Array(2) { IntArray(4) }
+    val flapInnerVerts = Array(2) { IntArray(5) } // Rear-deck fold -> mid-body elbow -> upper shoulder
     val ridgeTipIdx = IntArray(2)
     val ridgeRearIdx = IntArray(2)
     val cornerRearTop = Array(2) { IntArray(4) }
-    val cornerRearBot = Array(2) { IntArray(4) }
+    val flapOuterTipIdx = IntArray(2)
 
-    // 3. Base wing decks + undersides + rounded outer corner bevels + thick M-shaped trailing edges
+    // Helper ensuring +Z outward winding for dorsal triangles so none get accidentally culled
+    fun addDorsalTri(p0: Int, p1: Int, p2: Int, mat: Int, bias: Float) {
+        val ax = scratch.lx[p1] - scratch.lx[p0]
+        val ay = scratch.ly[p1] - scratch.ly[p0]
+        val bx = scratch.lx[p2] - scratch.lx[p0]
+        val by = scratch.ly[p2] - scratch.ly[p0]
+        if (ax * by - ay * bx >= 0f) {
+            scratch.tri(p0, p1, p2, mat, bias = bias, cullBack = true)
+        } else {
+            scratch.tri(p0, p2, p1, mat, bias = bias, cullBack = true)
+        }
+    }
+
+    // 3. Base steel-blue inner wing decks, underside plates, rounded wingtips & thick ceramic edges
     for (sIdx in 0..1) {
         val sign = if (sIdx == 0) -1f else 1f
         val rTop = if (sign < 0f) iLR else iRR
         val rBot = if (sign < 0f) iLRb else iRRb
 
-        val tz = -0.028f
-        val a0 = scratch.v(sign * xTip * 0.80f, tailY - 0.014f, tz + 0.018f)
-        val a1 = scratch.v(sign * xTip * 0.92f, tailY + 0.008f, tz + 0.006f)
-        val a2 = scratch.v(sign * xTip * 0.985f, tailY + 0.054f, tz + 0.002f)
-        val a3 = scratch.v(sign * xTip * 0.96f, tailY + 0.136f, tz + 0.012f)
-        cornerRearTop[sIdx][0] = a0; cornerRearTop[sIdx][1] = a1; cornerRearTop[sIdx][2] = a2; cornerRearTop[sIdx][3] = a3
+        val tz = -0.026f
+        // Generously rounded pillowy rear wingtip arc
+        val a0 = scratch.v(sign * xTip * 0.72f, tailY - 0.010f, tz + 0.022f)
+        val a1 = scratch.v(sign * xTip * 0.88f, tailY + 0.010f, tz + 0.008f)
+        val a2 = scratch.v(sign * xTip * 0.985f, tailY + 0.068f, tz + 0.002f)
+        val a3 = scratch.v(sign * xTip * 0.965f, tailY + 0.168f, tz + 0.014f)
+        cornerRearTop[sIdx][0] = a0; cornerRearTop[sIdx][1] = a1
+        cornerRearTop[sIdx][2] = a2; cornerRearTop[sIdx][3] = a3
 
-        val b0 = scratch.v(sign * xTip * 0.984f * 0.80f, tailY - 0.003f, tz - thick + 0.018f)
-        val b1 = scratch.v(sign * xTip * 0.984f * 0.92f, tailY + 0.019f, tz - thick + 0.006f)
-        val b2 = scratch.v(sign * xTip * 0.984f * 0.985f, tailY + 0.065f, tz - thick + 0.002f)
-        val b3 = scratch.v(sign * xTip * 0.984f * 0.96f, tailY + 0.147f, tz - thick + 0.012f)
-        cornerRearBot[sIdx][0] = b0; cornerRearBot[sIdx][1] = b1; cornerRearBot[sIdx][2] = b2; cornerRearBot[sIdx][3] = b3
+        val b0 = scratch.v(sign * xTip * 0.982f * 0.72f, tailY + 0.001f, tz - thick + 0.022f)
+        val b1 = scratch.v(sign * xTip * 0.982f * 0.88f, tailY + 0.021f, tz - thick + 0.008f)
+        val b2 = scratch.v(sign * xTip * 0.982f * 0.985f, tailY + 0.079f, tz - thick + 0.002f)
+        val b3 = scratch.v(sign * xTip * 0.982f * 0.965f, tailY + 0.179f, tz - thick + 0.014f)
+
+        // Smooth inner deck (exposed steel-blue ceramic valley between ridge & outer flap)
+        addDorsalTri(iNoseTop, rTop, a0, MAT_DECK, 0f)
+        addDorsalTri(iNoseTop, a0, a1, MAT_DECK, 0f)
+        addDorsalTri(iNoseTop, a1, a2, MAT_DECK, 0f)
+        addDorsalTri(iNoseTop, a2, a3, MAT_DECK, 0f)
 
         if (sign < 0f) {
-            // Top steel-blue inner deck (outward normal +Z)
-            scratch.tri(iNoseTop, a0, rTop, MAT_DECK, bias = 0f, cullBack = true)
-            scratch.tri(iNoseTop, a1, a0, MAT_DECK, bias = 0f, cullBack = true)
-            scratch.tri(iNoseTop, a2, a1, MAT_DECK, bias = 0f, cullBack = true)
-            scratch.tri(iNoseTop, a3, a2, MAT_DECK, bias = 0f, cullBack = true)
             // Underside plate (outward normal -Z)
             scratch.tri(iNoseBot, rBot, b0, MAT_WING_UNDER, bias = 0f, cullBack = true)
             scratch.tri(iNoseBot, b0, b1, MAT_WING_UNDER, bias = 0f, cullBack = true)
             scratch.tri(iNoseBot, b1, b2, MAT_WING_UNDER, bias = 0f, cullBack = true)
             scratch.tri(iNoseBot, b2, b3, MAT_WING_UNDER, bias = 0f, cullBack = true)
-            // Thick ceramic trailing edge
+            // Thick ceramic trailing & leading edges
             scratch.quad(a0, rTop, rBot, b0, MAT_EDGE, bias = 0.001f)
             scratch.quad(a1, a0, b0, b1, MAT_EDGE, bias = 0.001f)
             scratch.quad(a2, a1, b1, b2, MAT_EDGE, bias = 0.001f)
             scratch.quad(a3, a2, b2, b3, MAT_EDGE, bias = 0.001f)
-            // Thick leading edge
             scratch.quad(iNoseTop, iNoseBot, b3, a3, MAT_EDGE, bias = 0.001f)
         } else {
-            scratch.tri(iNoseTop, rTop, a0, MAT_DECK, bias = 0f, cullBack = true)
-            scratch.tri(iNoseTop, a0, a1, MAT_DECK, bias = 0f, cullBack = true)
-            scratch.tri(iNoseTop, a1, a2, MAT_DECK, bias = 0f, cullBack = true)
-            scratch.tri(iNoseTop, a2, a3, MAT_DECK, bias = 0f, cullBack = true)
             scratch.tri(iNoseBot, b0, rBot, MAT_WING_UNDER, bias = 0f, cullBack = true)
             scratch.tri(iNoseBot, b1, b0, MAT_WING_UNDER, bias = 0f, cullBack = true)
             scratch.tri(iNoseBot, b2, b1, MAT_WING_UNDER, bias = 0f, cullBack = true)
@@ -251,70 +289,75 @@ fun DrawScope.drawPaperPlane3D(
             scratch.quad(iNoseTop, a3, b3, iNoseBot, MAT_EDGE, bias = 0.001f)
         }
 
-        // 4. Layered matte-white upper folded wing flap (clearly raised over the steel-blue inner deck!)
-        val zLift = 0.032f
-        val fNose = scratch.v(sign * (0.048f + (0.018f - 0.048f) * f), noseY - 0.21f, 0.068f + zLift)
-        val fInM2 = scratch.v(sign * (0.245f * sTip), tailY + (noseY - tailY) * 0.54f, 0.056f + zLift)
-        val fInM1 = scratch.v(sign * (0.365f * sTip), tailY + (noseY - tailY) * 0.27f, 0.038f + zLift)
-        val fInR = scratch.v(sign * (0.435f * sTip), tailY + 0.052f, 0.022f + zLift)
-        val fy = tailY + 0.020f
-        val fz = tz + zLift + 0.005f
-        val fa0 = scratch.v(sign * xTip * 0.955f * 0.80f, fy - 0.014f, fz + 0.018f)
-        val fa1 = scratch.v(sign * xTip * 0.955f * 0.92f, fy + 0.008f, fz + 0.006f)
-        val fa2 = scratch.v(sign * xTip * 0.955f * 0.985f, fy + 0.054f, fz + 0.002f)
-        val fa3 = scratch.v(sign * xTip * 0.955f * 0.96f, fy + 0.136f, fz + 0.012f)
+        // 4. Sculpted matte-white upper folded wing flap!
+        //    Unlike a naive fan converging to the nose tip, the inner folded edge starts out on the
+        //    rear wing deck (exposing a wide steel-blue valley), sweeps diagonally inward to a soft
+        //    rounded mid-body elbow (~y = 0.16), and converges cleanly into the upper-mid spine
+        //    alongside the bright-blue ridge.
+        val zLift = 0.036f
+        // Leading-edge anchor points hugging the outer wing sweep
+        val fRearOut = scratch.v(sign * (xTip * 0.72f), tailY + 0.010f, tz + zLift + 0.024f)
+        val fTip1 = scratch.v(sign * (xTip * 0.88f), tailY + 0.028f, tz + zLift + 0.012f)
+        val fTip2 = scratch.v(sign * (xTip * 0.98f), tailY + 0.084f, tz + zLift + 0.006f)
+        val fTip3 = scratch.v(sign * (xTip * 0.96f), tailY + 0.180f, tz + zLift + 0.016f)
+        val fLeadMid = scratch.v(sign * (xTip * 0.50f), 0.24f, 0.044f + zLift)
+        val fLeadUp = scratch.v(sign * (xTip * 0.24f), 0.86f, 0.062f + zLift)
+        val fTop = scratch.v(sign * (0.042f + (0.016f - 0.042f) * f), noseY - 0.15f, 0.070f + zLift)
+        flapOuterTipIdx[sIdx] = fTip2
 
-        flapEdgeStart[sIdx] = fNose
-        flapCurve[sIdx][0] = fInM2; flapCurve[sIdx][1] = fInM1; flapCurve[sIdx][2] = fInR; flapCurve[sIdx][3] = fa0
+        // Inner curved fold edge: starts wide on rear deck -> converges to mid-body elbow -> hugs upper ridge
+        val iRearIn = scratch.v(sign * (xTip * 0.56f), tailY + 0.036f, tz + zLift + 0.022f)
+        val iDiagMid = scratch.v(sign * (xTip * 0.38f), -0.32f, 0.028f + zLift)
+        val iElbow = scratch.v(sign * (xRidge + 0.105f * sTip), 0.14f, 0.046f + zLift)
+        val iUpperMid = scratch.v(sign * (xRidge * 0.90f + 0.020f * sTip), 0.62f, 0.064f + zLift)
+        val iUpperEnd = scratch.v(sign * (0.046f + (0.018f - 0.046f) * f), 1.18f, 0.070f + zLift)
 
-        val dZ = -0.026f
-        val dfInM2 = scratch.v(scratch.lx[fInM2], scratch.ly[fInM2], scratch.lz[fInM2] + dZ)
-        val dfInM1 = scratch.v(scratch.lx[fInM1], scratch.ly[fInM1], scratch.lz[fInM1] + dZ)
-        val dfInR = scratch.v(scratch.lx[fInR], scratch.ly[fInR], scratch.lz[fInR] + dZ)
-        val dfa0 = scratch.v(scratch.lx[fa0], scratch.ly[fa0], scratch.lz[fa0] + dZ)
-        val dfa1 = scratch.v(scratch.lx[fa1], scratch.ly[fa1], scratch.lz[fa1] + dZ)
-        val dfa2 = scratch.v(scratch.lx[fa2], scratch.ly[fa2], scratch.lz[fa2] + dZ)
+        flapInnerVerts[sIdx][0] = iRearIn
+        flapInnerVerts[sIdx][1] = iDiagMid
+        flapInnerVerts[sIdx][2] = iElbow
+        flapInnerVerts[sIdx][3] = iUpperMid
+        flapInnerVerts[sIdx][4] = iUpperEnd
 
-        // Guarantee outward +Z winding on every raised flap triangle so none get back-face culled
-        fun addTopFlapTri(p0: Int, p1: Int, p2: Int) {
-            val ax = scratch.lx[p1] - scratch.lx[p0]
-            val ay = scratch.ly[p1] - scratch.ly[p0]
-            val bx = scratch.lx[p2] - scratch.lx[p0]
-            val by = scratch.ly[p2] - scratch.ly[p0]
-            if (ax * by - ay * bx >= 0f) {
-                scratch.tri(p0, p1, p2, MAT_WING_TOP, bias = 0.030f, cullBack = true)
-            } else {
-                scratch.tri(p0, p2, p1, MAT_WING_TOP, bias = 0.030f, cullBack = true)
-            }
-        }
-        addTopFlapTri(fNose, fInM2, fInM1)
-        addTopFlapTri(fNose, fInM1, fInR)
-        addTopFlapTri(fNose, fInR, fa0)
-        addTopFlapTri(fNose, fa0, fa1)
-        addTopFlapTri(fNose, fa1, fa2)
-        addTopFlapTri(fNose, fa2, fa3)
+        // Stepped shadow bevel directly underneath the curved inner fold edge
+        val dZ = -0.028f
+        val dRearIn = scratch.v(scratch.lx[iRearIn], scratch.ly[iRearIn], scratch.lz[iRearIn] + dZ)
+        val dDiagMid = scratch.v(scratch.lx[iDiagMid], scratch.ly[iDiagMid], scratch.lz[iDiagMid] + dZ)
+        val dElbow = scratch.v(scratch.lx[iElbow], scratch.ly[iElbow], scratch.lz[iElbow] + dZ)
+        val dUpperMid = scratch.v(scratch.lx[iUpperMid], scratch.ly[iUpperMid], scratch.lz[iUpperMid] + dZ)
+        val dUpperEnd = scratch.v(scratch.lx[iUpperEnd], scratch.ly[iUpperEnd], scratch.lz[iUpperEnd] + dZ)
 
+        // Build clean quad/tri mesh strip spanning between inner fold curve & outer leading edge
+        // (zero starburst fan seams converging on the nose apex!)
+        addDorsalTri(iRearIn, fRearOut, fTip1, MAT_WING_TOP, 0.030f)
+        addDorsalTri(iRearIn, fTip1, fTip2, MAT_WING_TOP, 0.030f)
+        addDorsalTri(iRearIn, fTip2, fTip3, MAT_WING_TOP, 0.030f)
+        addDorsalTri(iRearIn, fTip3, iDiagMid, MAT_WING_TOP, 0.030f)
+        addDorsalTri(iDiagMid, fTip3, fLeadMid, MAT_WING_TOP, 0.030f)
+        addDorsalTri(iDiagMid, fLeadMid, iElbow, MAT_WING_TOP, 0.030f)
+        addDorsalTri(iElbow, fLeadMid, fLeadUp, MAT_WING_TOP, 0.030f)
+        addDorsalTri(iElbow, fLeadUp, iUpperMid, MAT_WING_TOP, 0.030f)
+        addDorsalTri(iUpperMid, fLeadUp, iUpperEnd, MAT_WING_TOP, 0.030f)
+        addDorsalTri(iUpperEnd, fLeadUp, fTop, MAT_WING_TOP, 0.030f)
+
+        // Soft stepped thickness lip along the mid-converging curved flap boundary
         if (sign < 0f) {
-            // Soft stepped thickness lip along flap seam
-            scratch.quad(fInM2, dfInM2, dfInM1, fInM1, MAT_FLAP_SHADOW, bias = 0.024f, cullBack = false)
-            scratch.quad(fInM1, dfInM1, dfInR, fInR, MAT_FLAP_SHADOW, bias = 0.024f, cullBack = false)
-            scratch.quad(fInR, dfInR, dfa0, fa0, MAT_EDGE, bias = 0.024f, cullBack = false)
-            scratch.quad(fa0, dfa0, dfa1, fa1, MAT_EDGE, bias = 0.024f, cullBack = false)
-            scratch.quad(fa1, dfa1, dfa2, fa2, MAT_EDGE, bias = 0.024f, cullBack = false)
+            scratch.quad(iRearIn, dRearIn, dDiagMid, iDiagMid, MAT_FLAP_SHADOW, bias = 0.024f)
+            scratch.quad(iDiagMid, dDiagMid, dElbow, iElbow, MAT_FLAP_SHADOW, bias = 0.024f)
+            scratch.quad(iElbow, dElbow, dUpperMid, iUpperMid, MAT_FLAP_SHADOW, bias = 0.024f)
+            scratch.quad(iUpperMid, dUpperMid, dUpperEnd, iUpperEnd, MAT_FLAP_SHADOW, bias = 0.024f)
         } else {
-            scratch.quad(fInM1, dfInM1, dfInM2, fInM2, MAT_FLAP_SHADOW, bias = 0.024f, cullBack = false)
-            scratch.quad(fInR, dfInR, dfInM1, fInM1, MAT_FLAP_SHADOW, bias = 0.024f, cullBack = false)
-            scratch.quad(fa0, dfa0, dfInR, fInR, MAT_EDGE, bias = 0.024f, cullBack = false)
-            scratch.quad(fa1, dfa1, dfa0, fa0, MAT_EDGE, bias = 0.024f, cullBack = false)
-            scratch.quad(fa2, dfa2, dfa1, fa1, MAT_EDGE, bias = 0.024f, cullBack = false)
+            scratch.quad(iDiagMid, dDiagMid, dRearIn, iRearIn, MAT_FLAP_SHADOW, bias = 0.024f)
+            scratch.quad(iElbow, dElbow, dDiagMid, iDiagMid, MAT_FLAP_SHADOW, bias = 0.024f)
+            scratch.quad(iUpperMid, dUpperMid, dElbow, iElbow, MAT_FLAP_SHADOW, bias = 0.024f)
+            scratch.quad(iUpperEnd, dUpperEnd, dUpperMid, iUpperMid, MAT_FLAP_SHADOW, bias = 0.024f)
         }
 
-        // Save glossy blue ridge piping endpoints (tucked cleanly inside the sharp nose tip)
-        ridgeTipIdx[sIdx] = scratch.v(sign * 0.009f, noseY - 0.11f, 0.068f)
-        ridgeRearIdx[sIdx] = scratch.v(sign * xRidge, tailY + 0.06f, 0.110f)
+        // Save twin bright-blue brushed metallic ridge endpoints flanking the deep navy V-trough
+        ridgeTipIdx[sIdx] = scratch.v(sign * (0.032f * sRidge), noseY - 0.16f, 0.074f)
+        ridgeRearIdx[sIdx] = scratch.v(sign * xRidge, tailY + 0.06f, 0.120f)
     }
 
-    // 5. Rear M-shaped keel cross-section cap (true sculpted thickness!)
+    // 5. Rear M-shaped keel cross-section cap (true sculpted ceramic thickness)
     scratch.quad(iLR, iKbl, iKbb, iLRb, MAT_EDGE, bias = 0.002f)
     scratch.quad(iKbr, iRR, iRRb, iKbb, MAT_EDGE, bias = 0.002f)
     scratch.tri(iKbl, iKbr, iKbb, MAT_BLUE_TRIM, bias = 0.005f)
@@ -352,8 +395,8 @@ fun DrawScope.drawPaperPlane3D(
     }
 
     // Check whether the dorsal (top) face of the airplane faces the camera
-    val d1x = rx[iRR] - rx[iLR]; val d1y = ry[iRR] - ry[iLR]; val d1z = rz[iRR] - rz[iLR]
-    val d2x = rx[iNoseTop] - rx[iLR]; val d2y = ry[iNoseTop] - ry[iLR]; val d2z = rz[iNoseTop] - rz[iLR]
+    val d1x = rx[iRR] - rx[iLR]; val d1y = ry[iRR] - ry[iLR]
+    val d2x = rx[iNoseTop] - rx[iLR]; val d2y = ry[iNoseTop] - ry[iLR]
     val dorsalZ = d1x * d2y - d1y * d2x
     val isDorsalFacing = dorsalZ > -0.02f
 
@@ -372,12 +415,10 @@ fun DrawScope.drawPaperPlane3D(
         } else {
             (rz[fa[i]] + rz[fb[i]] + rz[fc[i]]) / 3f
         }
-        // Flip layer bias when viewing underside so upper flaps never pop through the belly!
         val signedBias = if (isDorsalFacing) fBias[i] else -fBias[i]
         fDepth[i] = avgZ + signedBias
     }
 
-    // Insertion sort (small N, zero allocations, very fast at 120 FPS)
     for (i in 1 until fcCount) {
         val keyIdx = fOrder[i]
         val keyD = fDepth[keyIdx]
@@ -389,22 +430,22 @@ fun DrawScope.drawPaperPlane3D(
         fOrder[j + 1] = keyIdx
     }
 
-    // Matte-ceramic palettes harmonized directly with the dark/light launcher icons
-    val topShade = if (isDark) Color(0xFFD6E1F0) else Color(0xFFDCE5F2)
+    // Matte-ceramic & bright-blue brushed anodized palettes
+    val topShade = if (isDark) Color(0xFFD5E0EF) else Color(0xFFDCE5F2)
     val topLit = Color(0xFFFFFFFF)
-    val deckShade = if (isDark) Color(0xFF7089B4) else Color(0xFF7E98C0)
-    val deckLit = if (isDark) Color(0xFFC6D5EA) else Color(0xFFD0DFF2)
-    val underShade = if (isDark) Color(0xFF4B638D) else Color(0xFF6681AA)
-    val underLit = if (isDark) Color(0xFF9AB0D2) else Color(0xFFB2C8E4)
-    val innerShade = if (isDark) Color(0xFF101E3D) else Color(0xFF1A3361)
-    val innerLit = if (isDark) Color(0xFF2C4D8B) else Color(0xFF426AA8)
-    val outerShade = if (isDark) Color(0xFF4B6490) else Color(0xFF6D88B3)
-    val outerLit = if (isDark) Color(0xFFC2D3E8) else Color(0xFFD8E4F5)
-    val edgeShade = if (isDark) Color(0xFF5E78A0) else Color(0xFF6C87B0)
-    val edgeLit = if (isDark) Color(0xFFC8D7EC) else Color(0xFFDCE6F4)
-    val flapShadowColor = if (isDark) Color(0xFF394F76) else Color(0xFF5B76A0)
-    val blueShade = if (isDark) Color(0xFF1E58E2) else Color(0xFF1A49D2)
-    val blueLit = if (isDark) Color(0xFF74C0FC) else Color(0xFF3B82F6)
+    val deckShade = if (isDark) Color(0xFF708CB8) else Color(0xFF819CC4)
+    val deckLit = if (isDark) Color(0xFFCFDCEF) else Color(0xFFD9E5F5)
+    val underShade = if (isDark) Color(0xFF4D6691) else Color(0xFF6985AE)
+    val underLit = if (isDark) Color(0xFF9EB4D5) else Color(0xFFB5CAE5)
+    val innerShade = if (isDark) Color(0xFF0A1630) else Color(0xFF13274F)
+    val innerLit = if (isDark) Color(0xFF233F75) else Color(0xFF335793)
+    val outerShade = if (isDark) Color(0xFF4E6894) else Color(0xFF708BB5)
+    val outerLit = if (isDark) Color(0xFFC5D5EA) else Color(0xFFDCE7F7)
+    val edgeShade = if (isDark) Color(0xFF5D78A3) else Color(0xFF708BB5)
+    val edgeLit = if (isDark) Color(0xFFD2DFEF) else Color(0xFFE3ECF8)
+    val flapShadowColor = if (isDark) Color(0xFF324870) else Color(0xFF55719C)
+    val blueShade = if (isDark) Color(0xFF1755DF) else Color(0xFF1549CC)
+    val blueLit = if (isDark) Color(0xFF64C8FF) else Color(0xFF3B82F6)
     val hotGold = Color(0xFFFFD166)
     val hotCore = Color(0xFFFFF7DC)
 
@@ -416,6 +457,26 @@ fun DrawScope.drawPaperPlane3D(
     val path = scratch.path
     val fMat = scratch.fMat
     val fFlipZ = scratch.fFlipZ
+
+    // Hoist shared fuselage nose-to-tail shading gradients (safe against zero-length projection)
+    val nosePt = Offset(sx[iNoseTop], sy[iNoseTop])
+    val tailMidPt = Offset((sx[iLR] + sx[iRR]) * 0.5f, (sy[iLR] + sy[iRR]) * 0.5f)
+    val topSheetBrush = safeLinearGradient(
+        start = nosePt,
+        end = tailMidPt,
+        colors = listOf(
+            lerp(topLit, hotCore, glow * 0.14f).copy(alpha = alpha),
+            lerp(topShade, hotGold, glow * 0.08f).copy(alpha = alpha)
+        )
+    )
+    val deckSheetBrush = safeLinearGradient(
+        start = nosePt,
+        end = tailMidPt,
+        colors = listOf(
+            lerp(deckLit, hotGold, glow * 0.18f).copy(alpha = alpha),
+            lerp(deckShade, Color(0xFF6B86B2), 0.12f).copy(alpha = alpha)
+        )
+    )
 
     for (k in 0 until fcCount) {
         val i = fOrder[k]
@@ -430,9 +491,7 @@ fun DrawScope.drawPaperPlane3D(
         val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
         nx /= nLen; ny /= nLen; nz /= nLen
 
-        // True back-face culling for closed top/bottom wing plates so layers never bleed through!
         if (fFlipZ[i] && nz < -0.04f) continue
-
         if (nz < 0f) {
             nx = -nx; ny = -ny; nz = -nz
         }
@@ -443,21 +502,17 @@ fun DrawScope.drawPaperPlane3D(
 
         var fillColor = when (mat) {
             MAT_WING_TOP -> {
-                val c = lerp(topShade, topLit, (0.38f + ndKey * 0.62f + ndRim * 0.12f).coerceIn(0f, 1f))
-                lerp(c, Color.White, (spec * 0.48f).coerceIn(0f, 0.56f))
+                val c = lerp(topShade, topLit, (0.42f + ndKey * 0.58f + ndRim * 0.10f).coerceIn(0f, 1f))
+                lerp(c, Color.White, (spec * 0.44f).coerceIn(0f, 0.52f))
             }
             MAT_DECK -> {
-                val c = lerp(deckShade, deckLit, (0.18f + ndKey * 0.64f + ndRim * 0.22f).coerceIn(0f, 1f))
+                val c = lerp(deckShade, deckLit, (0.20f + ndKey * 0.62f + ndRim * 0.22f).coerceIn(0f, 1f))
                 lerp(c, Color.White, (spec * 0.22f).coerceIn(0f, 0.30f))
             }
-            MAT_WING_UNDER -> {
-                lerp(underShade, underLit, (0.20f + ndKey * 0.60f + ndRim * 0.24f).coerceIn(0f, 1f))
-            }
-            MAT_KEEL_INNER -> {
-                lerp(innerShade, innerLit, (0.18f + ndKey * 0.56f + ndRim * 0.26f).coerceIn(0f, 1f))
-            }
+            MAT_WING_UNDER -> lerp(underShade, underLit, (0.20f + ndKey * 0.60f + ndRim * 0.24f).coerceIn(0f, 1f))
+            MAT_KEEL_INNER -> lerp(innerShade, innerLit, (0.18f + ndKey * 0.56f + ndRim * 0.26f).coerceIn(0f, 1f))
             MAT_KEEL_OUTER -> {
-                val c = lerp(outerShade, outerLit, (0.24f + ndKey * 0.60f + ndRim * 0.22f).coerceIn(0f, 1f))
+                val c = lerp(outerShade, outerLit, (0.26f + ndKey * 0.58f + ndRim * 0.22f).coerceIn(0f, 1f))
                 lerp(c, Color.White, (spec * 0.24f).coerceIn(0f, 0.32f))
             }
             MAT_FLAP_SHADOW -> flapShadowColor
@@ -469,7 +524,6 @@ fun DrawScope.drawPaperPlane3D(
             else -> lerp(edgeShade, edgeLit, (0.24f + ndKey * 0.58f + ndRim * 0.22f).coerceIn(0f, 1f))
         }
 
-        // Subtle warm ignition glow washing across ceramic facets during rocket charge
         if (glow > 0.02f && mat != MAT_BLUE_TRIM) {
             val wash = when (mat) {
                 MAT_KEEL_INNER -> 0.34f
@@ -488,84 +542,219 @@ fun DrawScope.drawPaperPlane3D(
         }
         path.close()
 
-        // Smooth molded gradient on main ceramic faces so facets blend effortlessly
-        if (mat == MAT_WING_TOP || mat == MAT_DECK || mat == MAT_KEEL_OUTER || mat == MAT_WING_UNDER) {
-            val tailX = (sx[ib] + sx[ic]) * 0.5f
-            val tailY = (sy[ib] + sy[ic]) * 0.5f
-            val brightEnd = lerp(fillColor, Color.White, if (mat == MAT_WING_TOP) 0.18f else 0.08f)
-            val shadeEnd = lerp(
-                fillColor,
-                if (mat == MAT_WING_TOP) Color(0xFF9CB2D2) else if (isDark) Color(0xFF364E78) else Color(0xFF6A86AD),
-                if (mat == MAT_WING_TOP) 0.10f else 0.20f
-            )
-            drawPath(
-                path = path,
-                brush = Brush.linearGradient(
-                    colors = listOf(brightEnd.copy(alpha = alpha), shadeEnd.copy(alpha = alpha)),
-                    start = Offset(sx[ia], sy[ia]),
-                    end = Offset(tailX, tailY)
-                )
-            )
-            // Hairline anti-seam fill to banish subpixel gaps between adjacent curved wing triangles
-            drawPath(path = path, color = fillColor.copy(alpha = alpha), style = seamStroke)
-        } else {
-            drawPath(path = path, color = fillColor.copy(alpha = alpha))
-            if (mat == MAT_KEEL_INNER || mat == MAT_EDGE) {
-                drawPath(path = path, color = fillColor.copy(alpha = alpha * 0.88f), style = seamStroke)
+        when (mat) {
+            MAT_WING_TOP -> {
+                // Blend adjacent triangles smoothly as ONE unified ceramic flap sheet
+                if (topSheetBrush != null) {
+                    drawPath(path = path, brush = topSheetBrush)
+                } else {
+                    drawPath(path = path, color = fillColor.copy(alpha = alpha))
+                }
+                // Light per-facet directional tint to preserve gentle 3D camber while hiding internal edges
+                drawPath(path = path, color = fillColor.copy(alpha = alpha * 0.24f))
+                drawPath(path = path, color = fillColor.copy(alpha = alpha * 0.42f), style = seamStroke)
+            }
+            MAT_DECK -> {
+                if (deckSheetBrush != null) {
+                    drawPath(path = path, brush = deckSheetBrush)
+                } else {
+                    drawPath(path = path, color = fillColor.copy(alpha = alpha))
+                }
+                drawPath(path = path, color = fillColor.copy(alpha = alpha * 0.34f))
+                drawPath(path = path, color = fillColor.copy(alpha = alpha * 0.50f), style = seamStroke)
+            }
+            else -> {
+                drawPath(path = path, color = fillColor.copy(alpha = alpha))
+                if (mat == MAT_KEEL_INNER || mat == MAT_EDGE || mat == MAT_KEEL_OUTER || mat == MAT_WING_UNDER) {
+                    drawPath(path = path, color = fillColor.copy(alpha = alpha * 0.85f), style = seamStroke)
+                }
             }
         }
     }
 
-    // --- Crisp rounded 3D details on top when dorsal side faces viewer ---
+    // --- Crisp 3D mid-converging flap crease & twin bright-blue brushed metallic ridges ---
     if (isDorsalFacing) {
-        val pipeW = (radiusPx * 0.056f).coerceIn(1.1f, 2.5f)
-        val specW = (pipeW * 0.36f).coerceIn(0.55f, 1.15f)
-        val baseBlue = lerp(if (isDark) Color(0xFF2E74F0) else Color(0xFF1E56DC), hotGold, glow)
-        val rimHighlight = lerp(if (isDark) Color(0xFFBAE6FD) else Color(0xFF93C5FD), hotCore, glow)
+        val pipeW = (radiusPx * 0.068f).coerceIn(1.5f, 3.2f)
+        val bevelW = pipeW * 1.30f
+        val brushedThinW = (pipeW * 0.24f).coerceIn(0.45f, 0.92f)
+        val brushedFineW = (pipeW * 0.16f).coerceIn(0.35f, 0.70f)
         val creasePath = scratch.creasePath
-        val flapLineColor = (if (isDark) Color(0xFF324870) else Color(0xFF5D78A2)).copy(alpha = alpha * 0.56f)
+        val flapShadowLine = (if (isDark) Color(0xFF283E66) else Color(0xFF4F6B97)).copy(alpha = alpha * 0.70f)
+        val flapLipHighlight = Color.White.copy(alpha = alpha * (if (isDark) 0.46f else 0.62f))
 
-        // Subtle curved overlap crease shadow line along the inner edge of BOTH matte-white flaps
+        // Brushed bright-blue anodized color stops (shifts smoothly to molten gold on rocket charge)
+        val cDeepBlue = lerp(if (isDark) Color(0xFF1643B8) else Color(0xFF133BA8), Color(0xFFC2410C), glow)
+        val cVividBlue = lerp(if (isDark) Color(0xFF2589FF) else Color(0xFF2563EB), hotGold, glow)
+        val cBrightCyan = lerp(if (isDark) Color(0xFF57C7FF) else Color(0xFF38BDF8), Color(0xFFFEF08A), glow)
+        val cIceGlint = lerp(if (isDark) Color(0xFFE0F2FE) else Color(0xFFBAE6FD), hotCore, glow)
+        val cTroughBevel = lerp(if (isDark) Color(0xFF0A1F52) else Color(0xFF102A68), Color(0xFF7C2D12), glow)
+
         for (sIdx in 0..1) {
-            val s = flapEdgeStart[sIdx]
-            val cv = flapCurve[sIdx]
+            val cv = flapInnerVerts[sIdx]
+            // 1. Continuous curved mid-converging flap crease shadow + upper ceramic bevel highlight
+            val p0 = Offset(sx[cv[0]], sy[cv[0]])
+            val p1 = Offset(sx[cv[1]], sy[cv[1]])
+            val p2 = Offset(sx[cv[2]], sy[cv[2]])
+            val p3 = Offset(sx[cv[3]], sy[cv[3]])
+            val p4 = Offset(sx[cv[4]], sy[cv[4]])
             creasePath.reset()
-            creasePath.moveTo(sx[s], sy[s])
-            creasePath.lineTo(sx[cv[0]], sy[cv[0]])
-            creasePath.lineTo(sx[cv[1]], sy[cv[1]])
-            creasePath.lineTo(sx[cv[2]], sy[cv[2]])
-            creasePath.lineTo(sx[cv[3]], sy[cv[3]])
+            creasePath.moveTo(p0.x, p0.y)
+            creasePath.quadraticTo(p1.x, p1.y, (p1.x + p2.x) * 0.5f, (p1.y + p2.y) * 0.5f)
+            creasePath.quadraticTo(p2.x, p2.y, (p2.x + p3.x) * 0.5f, (p2.y + p3.y) * 0.5f)
+            creasePath.quadraticTo(p3.x, p3.y, p4.x, p4.y)
             drawPath(
                 path = creasePath,
-                color = flapLineColor,
+                color = flapShadowLine,
                 style = Stroke(
-                    width = (radiusPx * 0.028f).coerceIn(0.65f, 1.4f),
+                    width = (radiusPx * 0.032f).coerceIn(0.75f, 1.55f),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+            drawPath(
+                path = creasePath,
+                color = flapLipHighlight,
+                style = Stroke(
+                    width = (radiusPx * 0.012f).coerceIn(0.35f, 0.70f),
                     cap = StrokeCap.Round,
                     join = StrokeJoin.Round
                 )
             )
 
-            // Glossy rounded azure-cobalt piping along BOTH V-trough spines!
+            // 2. Twin bright-blue brushed metallic spine ridges flanking the deep navy V-trough
             val pTip = Offset(sx[ridgeTipIdx[sIdx]], sy[ridgeTipIdx[sIdx]])
             val pRear = Offset(sx[ridgeRearIdx[sIdx]], sy[ridgeRearIdx[sIdx]])
-            // Soft outer cobalt body
+            val dx = pRear.x - pTip.x
+            val dy = pRear.y - pTip.y
+            val distSq = dx * dx + dy * dy
+            if (distSq < 0.64f) continue
+            val len = sqrt(distSq)
+            val sign = if (sIdx == 0) -1f else 1f
+            var nxOut = -dy / len
+            var nyOut = dx / len
+            val oppRear = Offset(sx[ridgeRearIdx[1 - sIdx]], sy[ridgeRearIdx[1 - sIdx]])
+            if ((pRear.x - oppRear.x) * nxOut + (pRear.y - oppRear.y) * nyOut < 0f) {
+                nxOut = -nxOut
+                nyOut = -nyOut
+            }
+            val offInX = -nxOut * pipeW * 0.24f
+            val offInY = -nyOut * pipeW * 0.24f
+            val offOutX = nxOut * pipeW * 0.26f
+            val offOutY = nyOut * pipeW * 0.26f
+            val offCenterX = nxOut * pipeW * 0.06f
+            val offCenterY = nyOut * pipeW * 0.06f
+
+            // (a) Deep navy bevel base on the trough side keeping the twin rails sharply separated
             drawLine(
-                color = baseBlue.copy(alpha = alpha * 0.96f),
-                start = pTip,
-                end = pRear,
-                strokeWidth = pipeW,
-                cap = StrokeCap.Round
-            )
-            // Crisp glossy specular streak along the top of the blue piping
-            drawLine(
-                color = rimHighlight.copy(alpha = alpha * (0.72f + glow * 0.28f)),
-                start = pTip,
-                end = pRear,
-                strokeWidth = specW,
+                color = cTroughBevel.copy(alpha = alpha * 0.90f),
+                start = Offset(pTip.x + offInX * 0.9f, pTip.y + offInY * 0.9f),
+                end = Offset(pRear.x + offInX * 0.9f, pRear.y + offInY * 0.9f),
+                strokeWidth = bevelW,
                 cap = StrokeCap.Round
             )
 
-            // Crisp ceramic rim accent around the outer rounded wingtip corner (essential for Light Mode contrast!)
+            // (b) Anisotropic bright-blue anodized metallic main rail body
+            val mainBlueBrush = safeLinearGradientStops(
+                start = pTip,
+                end = pRear,
+                0.00f to cDeepBlue.copy(alpha = alpha * 0.92f),
+                0.18f to cVividBlue.copy(alpha = alpha),
+                0.42f to cBrightCyan.copy(alpha = alpha),
+                0.62f to cVividBlue.copy(alpha = alpha),
+                0.84f to cBrightCyan.copy(alpha = alpha * (0.94f + glow * 0.06f)),
+                1.00f to cDeepBlue.copy(alpha = alpha * 0.96f)
+            )
+            if (mainBlueBrush != null) {
+                drawLine(
+                    brush = mainBlueBrush,
+                    start = pTip,
+                    end = pRear,
+                    strokeWidth = pipeW,
+                    cap = StrokeCap.Round
+                )
+            } else {
+                drawLine(
+                    color = cVividBlue.copy(alpha = alpha),
+                    start = pTip,
+                    end = pRear,
+                    strokeWidth = pipeW,
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // (c) Primary bright-cyan longitudinal brushed sheen streak (亮蓝色拉丝主纹)
+            val sStart = Offset(pTip.x + offCenterX, pTip.y + offCenterY)
+            val sEnd = Offset(pRear.x + offCenterX, pRear.y + offCenterY)
+            val brushedStreak = safeLinearGradientStops(
+                start = sStart,
+                end = sEnd,
+                0.00f to Color.Transparent,
+                0.12f to cIceGlint.copy(alpha = alpha * 0.68f),
+                0.36f to cBrightCyan.copy(alpha = alpha * 0.88f),
+                0.56f to cIceGlint.copy(alpha = alpha * (0.92f + glow * 0.08f)),
+                0.78f to cBrightCyan.copy(alpha = alpha * 0.62f),
+                0.94f to Color.White.copy(alpha = alpha * (0.85f + glow * 0.15f)),
+                1.00f to Color.Transparent
+            )
+            if (brushedStreak != null) {
+                drawLine(
+                    brush = brushedStreak,
+                    start = sStart,
+                    end = sEnd,
+                    strokeWidth = brushedThinW,
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // (d) Fine outer silver-blue brushed grain hairline (拉丝细纹)
+            val gStart = Offset(pTip.x + offOutX, pTip.y + offOutY)
+            val gEnd = Offset(pRear.x + offOutX, pRear.y + offOutY)
+            val brushedGrain = safeLinearGradientStops(
+                start = gStart,
+                end = gEnd,
+                0.00f to cDeepBlue.copy(alpha = alpha * 0.35f),
+                0.28f to cIceGlint.copy(alpha = alpha * 0.56f),
+                0.50f to cDeepBlue.copy(alpha = alpha * 0.40f),
+                0.74f to cIceGlint.copy(alpha = alpha * 0.70f),
+                1.00f to cBrightCyan.copy(alpha = alpha * 0.30f)
+            )
+            if (brushedGrain != null) {
+                drawLine(
+                    brush = brushedGrain,
+                    start = gStart,
+                    end = gEnd,
+                    strokeWidth = brushedFineW,
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // (e) Crisp inner dark-royal micro-groove separating brushed strands
+            drawLine(
+                color = cDeepBlue.copy(alpha = alpha * 0.48f),
+                start = Offset(pTip.x + offInX * 0.55f, pTip.y + offInY * 0.55f),
+                end = Offset(pRear.x + offInX * 0.55f, pRear.y + offInY * 0.55f),
+                strokeWidth = brushedFineW * 0.8f,
+                cap = StrokeCap.Round
+            )
+
+            // (f) Sharp rear metallic glint echoing the specular highlight on the folded ridge
+            val glintStart = Offset(
+                pTip.x + dx * (if (sign > 0f) 0.76f else 0.66f) + offCenterX,
+                pTip.y + dy * (if (sign > 0f) 0.76f else 0.66f) + offCenterY
+            )
+            val glintEnd = Offset(
+                pTip.x + dx * (if (sign > 0f) 0.90f else 0.80f) + offCenterX,
+                pTip.y + dy * (if (sign > 0f) 0.90f else 0.80f) + offCenterY
+            )
+            drawLine(
+                color = Color.White.copy(alpha = alpha * (if (sign > 0f) 0.90f else 0.62f)),
+                start = glintStart,
+                end = glintEnd,
+                strokeWidth = (brushedThinW * 1.15f).coerceIn(0.6f, 1.35f),
+                cap = StrokeCap.Round
+            )
+
+            // Crisp outer rounded wingtip bevel rim (boosts silhouette separation in Light Mode)
             if (!isDark) {
                 creasePath.reset()
                 creasePath.moveTo(sx[cornerRearTop[sIdx][0]], sy[cornerRearTop[sIdx][0]])
@@ -574,7 +763,7 @@ fun DrawScope.drawPaperPlane3D(
                 creasePath.lineTo(sx[cornerRearTop[sIdx][3]], sy[cornerRearTop[sIdx][3]])
                 drawPath(
                     path = creasePath,
-                    color = lerp(Color(0xFF6B86AE), secondary, 0.2f).copy(alpha = alpha * 0.45f),
+                    color = lerp(Color(0xFF6B86AE), secondary, 0.2f).copy(alpha = alpha * 0.48f),
                     style = Stroke(
                         width = (radiusPx * 0.024f).coerceIn(0.6f, 1.2f),
                         cap = StrokeCap.Round,
@@ -584,7 +773,7 @@ fun DrawScope.drawPaperPlane3D(
             }
         }
     } else {
-        // When inverted/rolled upside down, softly accent the center keel spine so silhouette reads sharply
+        // When inverted/rolled upside down, cleanly accent the center keel spine
         val spineColor = lerp(if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB), hotGold, glow)
         drawLine(
             color = spineColor.copy(alpha = alpha * (0.65f + glow * 0.30f)),

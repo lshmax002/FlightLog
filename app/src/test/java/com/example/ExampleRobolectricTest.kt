@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
@@ -47,8 +49,13 @@ import com.example.ui.components.DissolveProgressKey
 import com.example.ui.components.EntryEditorSheet
 import com.example.ui.components.FlightBadgeEasterEggDialog
 import com.example.ui.components.LocalLiquidBackdrop
+import com.example.ui.components.OrbitalTakeoffDial
 import com.example.ui.components.PinLockScreen
+import com.example.ui.components.RocketEasterEggState
+import com.example.ui.components.RocketLaunchOverlay
 import com.example.ui.components.mapGyroDeltaToTiltDeg
+import com.example.ui.components.rememberRocketEasterEggState
+import com.example.model.UserGender
 import com.example.ui.screens.CounterScreen
 import com.example.ui.screens.EntryDetailScreen
 import com.example.ui.screens.HistoryScreen
@@ -930,12 +937,12 @@ class ExampleRobolectricTest {
 
     @Test
     fun flightBadgeDialog_dragRotatesReliablyAndGyroMappingUsesLowSensitivity() {
-        // Gyroscope mapping: deadzone suppresses micro jitter, low sensitivity scales gently, clamps tight.
+        // Gyroscope mapping: deadzone suppresses micro jitter, boosted sensitivity feels responsive, clamps smoothly.
         assertEquals(0f, mapGyroDeltaToTiltDeg(0f), 0.0001f)
         assertEquals(0f, mapGyroDeltaToTiltDeg(BADGE_GYRO_DEADZONE_RAD * 0.9f), 0.0001f)
         assertEquals(0f, mapGyroDeltaToTiltDeg(-BADGE_GYRO_DEADZONE_RAD * 0.9f), 0.0001f)
-        val thirtyDegTilt = mapGyroDeltaToTiltDeg(Math.toRadians(30.0).toFloat())
-        assertTrue("Expected gentle positive tilt for 30 deg turn, got $thirtyDegTilt", thirtyDegTilt in 1.0f..BADGE_GYRO_MAX_TILT_DEG)
+        val fifteenDegTilt = mapGyroDeltaToTiltDeg(Math.toRadians(15.0).toFloat())
+        assertTrue("Expected noticeable positive tilt for 15 deg turn, got $fifteenDegTilt", fifteenDegTilt in 4.0f..BADGE_GYRO_MAX_TILT_DEG)
         assertEquals(BADGE_GYRO_MAX_TILT_DEG, mapGyroDeltaToTiltDeg(2.0f), 0.0001f)
         assertEquals(-BADGE_GYRO_MAX_TILT_DEG, mapGyroDeltaToTiltDeg(-2.0f), 0.0001f)
 
@@ -977,10 +984,116 @@ class ExampleRobolectricTest {
         assertTrue("Expected tiltX to spring back near 0, got $restX", abs(restX) < 0.6f)
         assertTrue("Expected tiltY to spring back near 0, got $restY", abs(restY) < 0.6f)
 
-        // Pure tap on Close button still passes through and dismisses the dialog.
+        // Pure tap on Close button runs the fold-away exit animation before dismissing.
         composeRule.onNodeWithTag("star_badge_close_button").performClick()
-        pumpFrames(150L)
-        assertTrue("Expected Close button tap to dismiss badge dialog", dismissed)
+        pumpFrames(100L)
+        assertTrue("Expected badge dialog to still be animating out at 100ms", !dismissed)
+        pumpFrames(260L)
+        assertTrue("Expected Close button tap to dismiss badge dialog after exit animation", dismissed)
+    }
+
+    @Test
+    fun orbitalTakeoffDial_maleTapAndLongPressTriggerAnimations() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        composeRule.mainClock.autoAdvance = false
+        var pulse by mutableIntStateOf(0)
+        var lastPlayed by mutableIntStateOf(0)
+        var showPlusOne by mutableStateOf(true)
+        var themeMode by mutableStateOf(ThemeMode.DARK)
+        var quickAdds = 0
+        var chargeStarted = 0
+        var liftoffs = 0
+        lateinit var rocketState: RocketEasterEggState
+
+        composeRule.setContent {
+            rocketState = rememberRocketEasterEggState()
+            val scope = rememberCoroutineScope()
+            FlightLogTheme(themeMode = themeMode, gender = UserGender.MALE) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    OrbitalTakeoffDial(
+                        weekCount = 3,
+                        weeklyGoal = 7,
+                        isMutating = false,
+                        pulseTrigger = pulse,
+                        lastPlayedPulse = lastPlayed,
+                        showPlusOneBadge = showPlusOne,
+                        onPulseConsumed = { lastPlayed = it },
+                        onQuickAdd = {
+                            quickAdds += 1
+                            showPlusOne = true
+                            pulse += 1
+                        },
+                        rocketState = rocketState,
+                        onRocketChargeStart = {
+                            chargeStarted += 1
+                            rocketState.startCharge(
+                                scope = scope,
+                                appContext = context,
+                                onLiftoff = { liftoffs += 1 }
+                            )
+                        },
+                        onRocketChargeCancel = {
+                            rocketState.cancelCharge(scope, context)
+                        },
+                        gender = UserGender.MALE
+                    )
+                    if (rocketState.isActive) {
+                        RocketLaunchOverlay(state = rocketState)
+                    }
+                }
+            }
+        }
+
+        // Idle bobbing frames in Dark mode
+        pumpFrames(600L)
+
+        // Tap 1 (Dark mode) -> must trigger quick add, display mid-flight +1 badge, and finish cleanly
+        composeRule.onNodeWithTag("quick_add_button").performTouchInput {
+            down(center)
+            advanceEventTime(60L)
+            up()
+        }
+        pumpFrames(260L)
+        assertEquals("Expected single tap to invoke quickAdd", 1, quickAdds)
+        assertEquals("Expected pulse to be consumed", 1, lastPlayed)
+        composeRule.onNodeWithText("+1").assertExists()
+        pumpFrames(1_100L)
+
+        // Switch to Light mode to exercise Light-mode bevel/rim rendering path too
+        themeMode = ThemeMode.LIGHT
+        pumpFrames(200L)
+
+        // Tap 2 (Light mode) -> must trigger takeoff choreography again
+        composeRule.onNodeWithTag("quick_add_button").performTouchInput {
+            down(center)
+            advanceEventTime(60L)
+            up()
+        }
+        pumpFrames(260L)
+        assertEquals("Expected second tap to invoke quickAdd", 2, quickAdds)
+        assertEquals("Expected second pulse to be consumed", 2, lastPlayed)
+        composeRule.onNodeWithText("+1").assertExists()
+        pumpFrames(1_100L)
+
+        // Long press -> enter charge, traverse wing-fold/spin/rocket morph, and launch overlay
+        composeRule.onNodeWithTag("quick_add_button").performTouchInput {
+            down(center)
+        }
+        pumpFrames(500L)
+        assertEquals("Expected hold to start rocket charge", 1, chargeStarted)
+        assertTrue("Expected rocketState to be charging", rocketState.isCharging)
+        assertTrue("Expected chargeAnim to advance", rocketState.chargeAnim.value > 0.05f)
+        // Step through wing-fold & morph peak (charge ~0.78)
+        pumpFrames(1_550L)
+        assertTrue("Expected chargeAnim to reach rocket morph phase", rocketState.chargeAnim.value > 0.70f)
+        pumpFrames(900L)
+        assertEquals("Expected full charge to trigger liftoff", 1, liftoffs)
+        assertTrue("Expected rocketState to be launching", rocketState.isLaunching)
+        composeRule.onNodeWithTag("rocket_launch_overlay").assertExists()
+        composeRule.onNodeWithTag("quick_add_button").performTouchInput { up() }
+        // Advance through launch flight & settle cleanly
+        pumpFrames(3_800L)
+        assertTrue("Expected launch to complete cleanly", !rocketState.isLaunching)
     }
 }
 

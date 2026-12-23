@@ -107,6 +107,26 @@ object RocketHaptics {
         }
     }
 
+    /** Crisp tactile latch-and-settle pulse when folding away the secret badge card. */
+    fun playBadgeClose(context: Context) {
+        val vibrator = getVibrator(context) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            runCatching { vibrator.hasAmplitudeControl() }.getOrDefault(false)
+        ) {
+            val timings = longArrayOf(0, 16, 32, 22)
+            val amplitudes = intArrayOf(0, 155, 0, 82)
+            vibrateEffect(vibrator, VibrationEffect.createWaveform(timings, amplitudes, -1))
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val timings = longArrayOf(0, 15, 32, 18)
+            vibrateEffect(vibrator, VibrationEffect.createWaveform(timings, -1))
+        } else {
+            runCatching {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(longArrayOf(0, 15, 32, 18), -1)
+            }
+        }
+    }
+
     /** Crisp accent thump when stepping into T-3, T-2, or T-1. */
     fun playCountdownTick(context: Context, stage: Int) {
         val vibrator = getVibrator(context) ?: return
