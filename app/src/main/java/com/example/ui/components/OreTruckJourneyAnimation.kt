@@ -198,9 +198,9 @@ fun OreTruckJourneyIllustration(
                     )
                 } else {
                     Brush.verticalGradient(
-                        0.00f to Color(0xFFFAF8FE),
-                        0.52f to Color(0xFFEDE9FE),
-                        1.00f to Color(0xFFEEDAF0),
+                        0.00f to Color(0xFFFFF8FA),
+                        0.52f to Color(0xFFFCEBF1),
+                        1.00f to Color(0xFFF7DAE5),
                         startY = 0f,
                         endY = h
                     )
@@ -211,7 +211,7 @@ fun OreTruckJourneyIllustration(
                 val orbHaloBrush = Brush.radialGradient(
                     colors = listOf(
                         (if (isDark) SakuraStarPearl else Color.White).copy(alpha = if (isDark) 0.34f else 0.72f),
-                        (if (isDark) Color(0xFFC4B5FD) else Color(0xFFDDD6FE)).copy(alpha = if (isDark) 0.22f else 0.42f),
+                        (if (isDark) Color(0xFFC4B5FD) else Color(0xFFF7D5E2)).copy(alpha = if (isDark) 0.22f else 0.42f),
                         Color.Transparent
                     ),
                     center = orbCenter,
@@ -237,7 +237,7 @@ fun OreTruckJourneyIllustration(
                     colors = if (isDark) {
                         listOf(Color(0xFF1F1733), Color(0xFF0E0A1B))
                     } else {
-                        listOf(Color(0xFF5D4D7A), Color(0xFF3E3156))
+                        listOf(Color(0xFF705260), Color(0xFF4F3843))
                     },
                     startY = roadY,
                     endY = h
@@ -333,13 +333,13 @@ fun OreTruckJourneyIllustration(
 
                 // Pre-cached colors & dimension constants
                 val skyCloudTint = Color.White.copy(alpha = 0.72f)
-                val farRidgeColor = if (isDark) Color(0xFF1D1433) else Color(0xFFD8CFF2)
-                val nearRidgeColor = if (isDark) Color(0xFF2C1D4A) else Color(0xFFC5B4EA)
-                val poleColor = if (isDark) Color(0xFF503F75) else Color(0xFF7F6BA8)
-                val roadTrimColor = if (isDark) Color(0xFFC4B5FD).copy(alpha = 0.45f) else Color(0xFFDDD6FE).copy(alpha = 0.85f)
+                val farRidgeColor = if (isDark) Color(0xFF1D1433) else Color(0xFFF0D2DE)
+                val nearRidgeColor = if (isDark) Color(0xFF2C1D4A) else Color(0xFFE2B5C7)
+                val poleColor = if (isDark) Color(0xFF503F75) else Color(0xFF9C7283)
+                val roadTrimColor = if (isDark) Color(0xFFC4B5FD).copy(alpha = 0.45f) else Color(0xFFF8D8E4).copy(alpha = 0.85f)
                 val dashColor = ExcavatorSoilGold.copy(alpha = if (isDark) 0.62f else 0.72f)
-                val pebbleColor = if (isDark) Color(0xFF423462) else Color(0xFF7B6B9B)
-                val petalColor = (if (isDark) Color(0xFFF4A8C7) else Color(0xFFC85A8B)).copy(alpha = 0.74f)
+                val pebbleColor = if (isDark) Color(0xFF423462) else Color(0xFF8C6B79)
+                val petalColor = (if (isDark) Color(0xFFF4A8C7) else Color(0xFFD46A92)).copy(alpha = 0.74f)
                 val groundShadowColor = Color.Black.copy(alpha = if (isDark) 0.52f else 0.30f)
                 val cabColorDark = Color(0xFF261C3B)
                 val smokestackColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)

@@ -492,7 +492,7 @@ fun AtmosphericSkyBackground(
                         val dayMid = if (isFemale) SakuraDaySkyMid else DaySkyMid
                         val dayBottom = if (isFemale) SakuraDaySkyBottom else DaySkyBottom
                         val sunOuterTint = if (isFemale) SakuraSunOuter else SunOuter
-                        val sunInnerTint = if (isFemale) SakuraStarBlush else SunInner
+                        val sunInnerTint = if (isFemale) SakuraSunOuter else SunInner
                         val sunMidTint = if (isFemale) SakuraStarRose else SunMid
                         val cloudMidTint = if (isFemale) SakuraCloudMid else CloudMid
                         val cloudShadowTint = if (isFemale) SakuraCloudShadow else CloudShadow

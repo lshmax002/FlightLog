@@ -142,7 +142,7 @@ object WidgetThemeHelper {
         isFemale: Boolean = false
     ): Int = when {
         isFemale && isDarkOverride == true -> if (is2x2) 0xFFEDE9FE.toInt() else 0xFFFFFFFF.toInt()
-        isFemale && isDarkOverride == false -> if (is2x2) 0xFF5B38B8.toInt() else 0xFF6D28D9.toInt()
+        isFemale && isDarkOverride == false -> if (is2x2) 0xFF9A345C.toInt() else 0xFFBE4B76.toInt()
         isDarkOverride == true -> if (is2x2) 0xFFDBEAFE.toInt() else 0xFFFFFFFF.toInt()
         isDarkOverride == false -> if (is2x2) 0xFF1E40AF.toInt() else 0xFF1D4ED8.toInt()
         else -> ContextCompat.getColor(
@@ -363,37 +363,37 @@ object WidgetThemeHelper {
 
         val textPrimary = when {
             isFemale && resolvedDark -> 0xFFFFFFFF.toInt()
-            isFemale -> 0xFF1E1633.toInt()
+            isFemale -> 0xFF2B1B22.toInt()
             resolvedDark -> 0xFFFFFFFF.toInt()
             else -> 0xFF0B0D12.toInt()
         }
         val textSecondary = when {
             isFemale && resolvedDark -> 0xFFD5CCE6.toInt()
-            isFemale -> 0xFF4F4369.toInt()
+            isFemale -> 0xFF634855.toInt()
             resolvedDark -> 0xFFD8DEE9.toInt()
             else -> 0xFF3B4252.toInt()
         }
         val textMuted = when {
             isFemale && resolvedDark -> 0xFF968AB0.toInt()
-            isFemale -> 0xFF776A91.toInt()
+            isFemale -> 0xFF8B6D7B.toInt()
             resolvedDark -> 0xFF9AA3B5.toInt()
             else -> 0xFF5F687A.toInt()
         }
         val textToday = when {
             isFemale && resolvedDark -> 0xFFC4B5FD.toInt()
-            isFemale -> 0xFF7C3AED.toInt()
+            isFemale -> 0xFFBE4B76.toInt()
             resolvedDark -> 0xFF60A5FA.toInt()
             else -> 0xFF1D4ED8.toInt()
         }
         val textTodaySoft = when {
             isFemale && resolvedDark -> 0xFFDDD6FE.toInt()
-            isFemale -> 0xFF5B38B8.toInt()
+            isFemale -> 0xFF9A345C.toInt()
             resolvedDark -> 0xFF93C5FD.toInt()
             else -> 0xFF1E40AF.toInt()
         }
         val textTodayVal = when {
             isFemale && resolvedDark -> 0xFFF3E8FF.toInt()
-            isFemale -> 0xFF3B1B75.toInt()
+            isFemale -> 0xFF7D2448.toInt()
             resolvedDark -> 0xFFDBEAFE.toInt()
             else -> 0xFF1E3A8A.toInt()
         }
@@ -406,7 +406,7 @@ object WidgetThemeHelper {
         val blockedIconTint = if (resolvedDark) 0xFFFBBF24.toInt() else 0xFFD97706.toInt()
         val barTrack = when {
             isFemale && resolvedDark -> 0xFF211A36.toInt()
-            isFemale -> 0xFFECE6F5.toInt()
+            isFemale -> 0xFFFAECF1.toInt()
             resolvedDark -> 0xFF1E222D.toInt()
             else -> 0xFFE3E8F0.toInt()
         }
@@ -498,12 +498,12 @@ object WidgetThemeHelper {
                     null
                 }
                 val pinkTodayBarTint = if (isFemale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    ColorStateList.valueOf(if (resolvedDark) 0xFFF4A8C7.toInt() else 0xFF7C3AED.toInt())
+                    ColorStateList.valueOf(if (resolvedDark) 0xFFF4A8C7.toInt() else 0xFFBE4B76.toInt())
                 } else {
                     null
                 }
                 val pinkPastBarTint = if (isFemale && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    ColorStateList.valueOf(if (resolvedDark) 0xFF6D48B8.toInt() else 0xFFA78BFA.toInt())
+                    ColorStateList.valueOf(if (resolvedDark) 0xFF6D48B8.toInt() else 0xFFF2AFC6.toInt())
                 } else {
                     null
                 }

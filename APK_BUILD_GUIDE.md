@@ -29,7 +29,7 @@
 | `targetSdk` | `36` |
 | `minSdk` | `24`（Android 7.0+） |
 | `applicationId` | `com.aistudio.flightlog.kzvqmx` |
-| `versionCode` / `versionName` | `43` / `"43.0"`（见 `app/build.gradle.kts`） |
+| `versionCode` / `versionName` | `47` / `"47.0"`（见 `app/build.gradle.kts`） |
 | Java 字节码目标 | Java `11`（运行 Gradle 建议安装 **JDK 17 或 JDK 21**） |
 | 资源/ABI 分包 | `bundle.{language,density,abi}.enableSplit = false`，`localeFilters = ["zh", "en"]` |
 | 防 testOnly 标记 | `gradle.properties` 已配置 `android.injected.testOnly=false` |

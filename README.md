@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="./src/assets/images/hangji_cover_1797951769997.jpg" alt="航迹 V43 横版封面" width="100%" />
+  <img src="./src/assets/images/hangji_cover_1797951769997.jpg" alt="航迹 V47 横版封面" width="100%" />
 </p>
 
-<h1 align="center">✈️ 航迹 (FlightLog) · V43</h1>
+<h1 align="center">✈️ 航迹 (FlightLog) · V47</h1>
 
 <p align="center">
   <b>🌌 100% 离线私密的个人节律与频率记录 Android 应用 ヾ(≧▽≦*)o</b><br/>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/版本-V43_(v43.0)-5B8DEF?style=flat-square" alt="Version V43" />
+  <img src="https://img.shields.io/badge/版本-V47_(v47.0)-5B8DEF?style=flat-square" alt="Version V47" />
   <img src="https://img.shields.io/badge/Android-7.0%2B_(API_24–36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 7.0+" />
   <img src="https://img.shields.io/badge/离线运行-100%25_零网络-FF8A65?style=flat-square" alt="100% Offline" />
   <img src="https://img.shields.io/badge/安全加密-PIN派生双层AEAD-26A69A?style=flat-square" alt="Dual-Layer AEAD" />
@@ -20,9 +20,9 @@
 
 ---
 
-## 👋 关于「航迹」V43
+## 👋 关于「航迹」V47
 
-哈喽，欢迎来到 **航迹 V43** 的代码仓库！(｡･ω･｡)ﾉ♡
+哈喽，欢迎来到 **航迹 V47** 的代码仓库！(｡･ω･｡)ﾉ♡
 
 **航迹 (FlightLog)** 是一款专为重视隐私与仪式感的用户打造的 **完全离线 Android 原生应用**（Kotlin + Jetpack Compose + Material 3）。所有记录、备注与偏好都安安静静锁在你自己的手机里，**绝不联网、绝不上传、不依赖 Google Play 服务** 🔒✨
 
@@ -40,11 +40,11 @@
 <table>
   <tr>
     <td align="center" width="42%">
-      <img src="./src/assets/images/hangji_poster_v3_1798015810065.jpg" alt="航迹 V43 竖版主海报" width="100%" />
+      <img src="./src/assets/images/hangji_poster_v3_1798015810065.jpg" alt="航迹 V47 竖版主海报" width="100%" />
       <br/><sub><b>竖版主海报（3:4）</b> · 潇洒行书 × 英文双语 · 流光星轨云海 ✨</sub>
     </td>
     <td align="center" width="58%">
-      <img src="./src/assets/images/hangji_cover_1797951769997.jpg" alt="航迹 V43 横版主封面" width="100%" />
+      <img src="./src/assets/images/hangji_cover_1797951769997.jpg" alt="航迹 V47 横版主封面" width="100%" />
       <br/><sub><b>横版主封面（16:9）</b> · 冰蓝星轨尾迹 × 极简排版 🌌</sub>
       <br/><br/>
       <table>
@@ -75,7 +75,19 @@
 
 ---
 
-## ✨ V43 全功能一览
+## 🆕 V47 更新亮点
+
+- **女性模式双外观精调** 🌸：深色模式保留经典 **梦幻紫（Twilight Iris）** 夜航质感；浅色模式全新焕新为 **柔雾淡粉（Pale Blush Pink）**，同步覆盖主界面、热力图、日间天空与云层、迎宾动画、矿车空状态、粒子消散特效及 4 种尺寸桌面小组件。
+
+### 历史更新 · V46
+
+- **纯程序化 3D 纸飞机模型全面重塑** ✈️：采用零位图实时 3D 贝塞尔矢量绘制，双三角对称翼面（白色哑光瓷感外翼呈流畅凹口箭头形 + 钢蓝色拉丝内翼），机头更修长尖锐；中央折脊升级为越靠上越收束的亮蓝拉丝金属棱脊，深蓝凹缝内侧新增亮蓝色高光描边，完整保留双频悬浮晃动与点击/长按起飞动画。
+- **全组件绘制与运行效率优化** ⚡：3D 纸飞机模型、液态玻璃按钮 / 开关 / 分段滑块以及节律分布时间轴全面引入绘制期对象、描边与画刷缓存，消除每帧重复数组与画刷分配，高光幂运算改为快速连乘，滚动与交互更轻盈跟手。
+- **Android 9.0（API 28）兼容性加固** 🛡️：3D 模型全纯矢量硬件加速并加强渐变非有限值与零向量防护，避免老版本 Skia 渲染异常；实时模糊与折射效果仅在 Android 12+ 开启，低版本自动平滑降级为轻量磨砂渐变。
+
+---
+
+## ✨ V47 全功能一览
 
 ### 1. 🔐 极致离线隐私与硬件级双层加密
 - **100% 离线 & 零危险权限** 📵：在 `AndroidManifest.xml` 中主动移除 `INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`READ_PHONE_STATE`、定位、相机、麦克风、存储、联系人与 `AD_ID` 等全部敏感权限，仅保留用于触感震动的 `VIBRATE` 普通权限。
@@ -135,7 +147,7 @@
 ### 7. 💎 液态玻璃美学、动态图标与竖屏锁定
 - **液态玻璃设计语言** 🫧：基于 `kyant.backdrop` 构建，涵盖液态玻璃开关、**深浅色双模式精调滑动分段选择条**（默认时间算法、主题切换等）、多选底栏按钮、恢复弹窗与本地保存 APK 图标。
 - **外观主题与原子图标切换** 🎨：支持「夜航深色 / 晨雾浅色 / 跟随系统」三套主题及 **4 套动态桌面图标**；Android 13+ 采用原子批量 API `setComponentEnabledSettings` 切换，**修复更改图标后桌面重新排列的问题**。
-- **仅竖屏锁定 & 高帧率优化** 📱：全应用锁定竖屏使用（兼容 Android 16 限制策略）；设置页采用 `LazyColumn` 惰性列表与状态缓存，显著消除点击与滑动卡顿。
+- **仅竖屏锁定 & 高帧率优化** 📱：全应用锁定竖屏使用（兼容 Android 16 限制策略）；3D 纸飞机、液态玻璃控件与图表全面采用绘制期画刷/描边缓存，设置页采用 `LazyColumn` 惰性列表与状态缓存，显著消除点击与滑动卡顿。
 
 ### 8. 📦 应用内独立 APK 导出与分享
 - **一键分享 / 保存到本地** 📤：设置页内置「分享安装包」与液态玻璃「保存到本地」按钮，可直接导出**不含任何个人记录的完整独立单文件 `.apk`**，无需依赖 Google Play，方便跨设备离线安装。

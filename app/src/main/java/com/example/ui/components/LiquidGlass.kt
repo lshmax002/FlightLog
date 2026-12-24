@@ -501,30 +501,34 @@ fun LiquidGlassButton(
                 backdropOverride = backdropOverride
             )
             .clip(shape)
-            .drawWithContent {
-                if (glossy) {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to glossTopColor,
-                            0.36f to glossMidColor,
-                            0.62f to Color.Transparent,
-                            1.0f to glossBottomGlow
-                        )
+            .drawWithCache {
+                val glossVerticalBrush = if (glossy) {
+                    Brush.verticalGradient(
+                        0.0f to glossTopColor,
+                        0.36f to glossMidColor,
+                        0.62f to Color.Transparent,
+                        1.0f to glossBottomGlow
                     )
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            0.0f to Color.White.copy(alpha = if (isDark) 0.14f else 0.26f),
-                            0.42f to Color.Transparent,
-                            1.0f to Color.Transparent,
-                            start = Offset.Zero,
-                            end = Offset(size.width * 0.68f, size.height)
-                        )
+                } else null
+                val glossDiagBrush = if (glossy) {
+                    Brush.linearGradient(
+                        0.0f to Color.White.copy(alpha = if (isDark) 0.14f else 0.26f),
+                        0.42f to Color.Transparent,
+                        1.0f to Color.Transparent,
+                        start = Offset.Zero,
+                        end = Offset(size.width * 0.68f, size.height)
                     )
-                }
-                drawContent()
-                val alpha = maxOf(pressOverlayAlphaState.value, tapPulse.value).coerceIn(0f, 1f)
-                if (alpha > 0.005f) {
-                    drawRect(color = pressTintColor.copy(alpha = 0.18f * alpha))
+                } else null
+                onDrawWithContent {
+                    if (glossVerticalBrush != null && glossDiagBrush != null) {
+                        drawRect(brush = glossVerticalBrush)
+                        drawRect(brush = glossDiagBrush)
+                    }
+                    drawContent()
+                    val alpha = maxOf(pressOverlayAlphaState.value, tapPulse.value).coerceIn(0f, 1f)
+                    if (alpha > 0.005f) {
+                        drawRect(color = pressTintColor.copy(alpha = 0.18f * alpha))
+                    }
                 }
             }
             .clickable(

@@ -201,11 +201,11 @@ fun ParticleDissolveOverlay(
             isFemale -> arrayOf(
                 LightEmeraldJewel,
                 LightGoldJewel,
-                Color(0xFF7C3AED),
-                Color(0xFFA78BFA),
+                Color(0xFFBE4B76),
+                Color(0xFFEB9CB7),
                 primary,
                 tertiary,
-                Color(0xFFC85A8B),
+                Color(0xFFD47295),
                 LightRoseJewel
             )
             isDark -> arrayOf(
@@ -334,7 +334,7 @@ fun ParticleDissolveOverlay(
             val flareH = 110.dp.toPx()
             val veilMid = when {
                 isFemale && isDark -> Color(0xFFA78BFA)
-                isFemale -> Color(0xFF7C3AED)
+                isFemale -> Color(0xFFD47295)
                 isDark -> AuroraViolet
                 else -> LightSapphireJewel
             }

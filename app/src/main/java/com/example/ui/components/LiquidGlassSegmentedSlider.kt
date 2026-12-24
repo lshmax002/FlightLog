@@ -67,6 +67,38 @@ import kotlin.math.sin
 private val SegmentedTrackMinHeight = 52.dp
 private val SegmentedThumbPadding = 4.dp
 
+private class SegmentedSliderDrawCache {
+    var width: Float = -1f
+    var height: Float = -1f
+    var isDark: Boolean = false
+    var density: Float = -1f
+    var wellBrush: Brush? = null
+    var outerRimBrush: Brush? = null
+    var trackStroke: Stroke = Stroke(width = 1f)
+    var thumbRimStroke: Stroke = Stroke(width = 1f)
+
+    fun ensure(w: Float, h: Float, dark: Boolean, d: Float) {
+        if (width == w && height == h && isDark == dark && density == d) return
+        width = w
+        height = h
+        isDark = dark
+        density = d
+        wellBrush = Brush.verticalGradient(
+            0.0f to Color.Black.copy(alpha = if (dark) 0.36f else 0.08f),
+            0.28f to Color.Black.copy(alpha = if (dark) 0.10f else 0.02f),
+            0.68f to Color.Transparent,
+            1.0f to Color.White.copy(alpha = if (dark) 0.06f else 0.32f)
+        )
+        outerRimBrush = Brush.verticalGradient(
+            0.0f to if (dark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.08f),
+            0.52f to if (dark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f),
+            1.0f to if (dark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.82f)
+        )
+        trackStroke = Stroke(width = 0.85f * d)
+        thumbRimStroke = Stroke(width = 0.95f * d)
+    }
+}
+
 /**
  * Shared optical renderer for both two-option and multi-option liquid-glass segmented sliders.
  *
@@ -77,6 +109,7 @@ private val SegmentedThumbPadding = 4.dp
  */
 private fun DrawScope.drawSegmentedGlassTrackAndThumb(
     thumbClipPath: Path,
+    cache: SegmentedSliderDrawCache,
     count: Int,
     rawIndex: Float,
     isRtl: Boolean,
@@ -90,21 +123,15 @@ private fun DrawScope.drawSegmentedGlassTrackAndThumb(
     val h = size.height
     if (w <= 1f || h <= 1f || count <= 0) return
 
+    cache.ensure(w, h, isDark, density)
+
     val maxIdx = (count - 1).coerceAtLeast(1)
     val visualIdx = if (isRtl) (maxIdx - rawIndex) else rawIndex
     val trackRadius = h * 0.5f
     val trackCorner = CornerRadius(trackRadius, trackRadius)
 
     // 1. Recessed glass well shading (top inner shadow + whisper bottom bounce light)
-    drawRoundRect(
-        brush = Brush.verticalGradient(
-            0.0f to Color.Black.copy(alpha = if (isDark) 0.36f else 0.08f),
-            0.28f to Color.Black.copy(alpha = if (isDark) 0.10f else 0.02f),
-            0.68f to Color.Transparent,
-            1.0f to Color.White.copy(alpha = if (isDark) 0.06f else 0.32f)
-        ),
-        cornerRadius = trackCorner
-    )
+    cache.wellBrush?.let { drawRoundRect(brush = it, cornerRadius = trackCorner) }
 
     // 2. Thumb geometry with restrained elastic droplet stretch while pressed or gliding
     val pad = SegmentedThumbPadding.toPx()
@@ -157,17 +184,15 @@ private fun DrawScope.drawSegmentedGlassTrackAndThumb(
     // 4. Soft single outer track hairline rim (replaces previous heavy double border)
     val trackStrokePx = 0.85.dp.toPx()
     val halfTrackStroke = trackStrokePx * 0.5f
-    drawRoundRect(
-        brush = Brush.verticalGradient(
-            0.0f to if (isDark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.08f),
-            0.52f to if (isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f),
-            1.0f to if (isDark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.82f)
-        ),
-        topLeft = Offset(halfTrackStroke, halfTrackStroke),
-        size = Size(w - trackStrokePx, h - trackStrokePx),
-        cornerRadius = CornerRadius(trackRadius - halfTrackStroke, trackRadius - halfTrackStroke),
-        style = Stroke(width = trackStrokePx)
-    )
+    cache.outerRimBrush?.let {
+        drawRoundRect(
+            brush = it,
+            topLeft = Offset(halfTrackStroke, halfTrackStroke),
+            size = Size(w - trackStrokePx, h - trackStrokePx),
+            cornerRadius = CornerRadius(trackRadius - halfTrackStroke, trackRadius - halfTrackStroke),
+            style = cache.trackStroke
+        )
+    }
 
     // 5. Layered soft elevation shadow under the floating glass lens
     val shadowY1 = 0.9.dp.toPx() + 0.4.dp.toPx() * press
@@ -296,7 +321,7 @@ private fun DrawScope.drawSegmentedGlassTrackAndThumb(
         topLeft = Offset(thumbLeft + halfRim, thumbTop + halfRim),
         size = Size(thumbW - rimPx, thumbH - rimPx),
         cornerRadius = CornerRadius(thumbRadius - halfRim, thumbRadius - halfRim),
-        style = Stroke(width = rimPx)
+        style = cache.thumbRimStroke
     )
 }
 
@@ -369,6 +394,7 @@ fun LiquidGlassSegmentedSlider(
         onSurface.copy(alpha = 0.055f)
     }
     val thumbClipPath = remember { Path() }
+    val drawCache = remember { SegmentedSliderDrawCache() }
 
     Box(
         modifier = modifier
@@ -431,6 +457,7 @@ fun LiquidGlassSegmentedSlider(
             val motionStretch = sin(pClamped * PI).toFloat().coerceIn(0f, 1f)
             drawSegmentedGlassTrackAndThumb(
                 thumbClipPath = thumbClipPath,
+                cache = drawCache,
                 count = 2,
                 rawIndex = rawProgress,
                 isRtl = isRtl,
@@ -626,6 +653,7 @@ fun LiquidGlassMultiSegmentedSlider(
         onSurface.copy(alpha = 0.055f)
     }
     val thumbClipPath = remember { Path() }
+    val drawCache = remember { SegmentedSliderDrawCache() }
 
     Box(
         modifier = modifier
@@ -689,6 +717,7 @@ fun LiquidGlassMultiSegmentedSlider(
             val fractionalMotion = sin(frac * PI).toFloat().coerceIn(0f, 1f)
             drawSegmentedGlassTrackAndThumb(
                 thumbClipPath = thumbClipPath,
+                cache = drawCache,
                 count = count,
                 rawIndex = rawIdx,
                 isRtl = isRtl,

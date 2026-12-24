@@ -74,6 +74,8 @@ import com.example.ui.theme.MonoReadoutStyle
 import kotlin.math.abs
 import kotlin.math.exp
 
+private val RHYTHM_GRID_FRACS = floatArrayOf(0.25f, 0.55f, 0.85f)
+
 private enum class TimelineTier {
     UNSET, SPRINT, SHORT, MEDIAN, RELAXED, LONG, MARATHON
 }
@@ -618,19 +620,32 @@ private fun DistributionCurveStage(
                     val trackBorder = onSurface.copy(alpha = if (isDark) 0.16f else 0.10f)
                     val trackBorderStroke = Stroke(width = 0.8.dp.toPx())
                     val diamondSize = 5.dp.toPx()
+                    val gridStrokePx = 0.8.dp.toPx()
+                    val guideStrokePx = 1.dp.toPx()
+                    val upperGuideStrokePx = 1.1.dp.toPx()
+                    val dropStrokePx = 1.8.dp.toPx()
+                    val capHighlightOffsetPx = 1.4.dp.toPx()
+                    val capHighlightStrokePx = 1.2.dp.toPx()
+                    val progGlowPadPx = 2.dp.toPx()
+                    val progGlowCorner = CornerRadius((trackH + progGlowPadPx * 2f) / 2f)
+                    val jewelOuterR = 6.dp.toPx()
+                    val jewelMidR = 3.6.dp.toPx()
+                    val jewelCoreR = 2.1.dp.toPx()
+                    val majorTickStrokePx = 1.2.dp.toPx()
+                    val minorTickStrokePx = 0.9.dp.toPx()
 
                     onDrawBehind {
                         val rev = revealProvider().coerceIn(0f, 1f)
                         val revScaleY = 0.18f + 0.82f * rev
 
                         // 1. Faint horizontal radar gridlines
-                        for (frac in floatArrayOf(0.25f, 0.55f, 0.85f)) {
+                        for (frac in RHYTHM_GRID_FRACS) {
                             val gy = curveBase - curveH * frac
                             drawLine(
                                 color = gridColor,
                                 start = Offset(pX, gy),
                                 end = Offset(pX + usableW, gy),
-                                strokeWidth = 0.8.dp.toPx(),
+                                strokeWidth = gridStrokePx,
                                 pathEffect = gridDash
                             )
                         }
@@ -691,18 +706,22 @@ private fun DistributionCurveStage(
                             val boundaryAlpha = ((rev - 0.25f) / 0.75f).coerceIn(0f, 1f)
                             val adjLeftY = curveBase - (curveBase - medLeftY) * revScaleY
                             val adjRightY = curveBase - (curveBase - medRightY) * revScaleY
-                            for ((bx, by) in arrayOf(medLeftX to adjLeftY, medRightX to adjRightY)) {
+                            val guideLineColor = medianColor.copy(alpha = 0.42f * boundaryAlpha)
+                            val halfDiamond = diamondSize * 0.5f
+                            for (side in 0..1) {
+                                val bx = if (side == 0) medLeftX else medRightX
+                                val by = if (side == 0) adjLeftY else adjRightY
                                 drawLine(
-                                    color = medianColor.copy(alpha = 0.42f * boundaryAlpha),
+                                    color = guideLineColor,
                                     start = Offset(bx, by),
                                     end = Offset(bx, curveBase),
-                                    strokeWidth = 1.dp.toPx(),
+                                    strokeWidth = guideStrokePx,
                                     pathEffect = guideDash
                                 )
                                 rotate(degrees = 45f, pivot = Offset(bx, by)) {
                                     drawRect(
                                         color = medianColor,
-                                        topLeft = Offset(bx - diamondSize / 2f, by - diamondSize / 2f),
+                                        topLeft = Offset(bx - halfDiamond, by - halfDiamond),
                                         size = Size(diamondSize, diamondSize),
                                         alpha = boundaryAlpha
                                     )
@@ -734,9 +753,9 @@ private fun DistributionCurveStage(
                         )
                         drawLine(
                             color = Color.White.copy(alpha = if (isDark) 0.55f else 0.72f),
-                            start = Offset(medLeftX + trackH * 0.4f, trackTop + 1.4.dp.toPx()),
-                            end = Offset((medLeftX + medW - trackH * 0.4f).coerceAtLeast(medLeftX + trackH * 0.4f), trackTop + 1.4.dp.toPx()),
-                            strokeWidth = 1.2.dp.toPx(),
+                            start = Offset(medLeftX + trackH * 0.4f, trackTop + capHighlightOffsetPx),
+                            end = Offset((medLeftX + medW - trackH * 0.4f).coerceAtLeast(medLeftX + trackH * 0.4f), trackTop + capHighlightOffsetPx),
+                            strokeWidth = capHighlightStrokePx,
                             cap = StrokeCap.Round
                         )
 
@@ -748,9 +767,9 @@ private fun DistributionCurveStage(
                             if (progW > 1f) {
                                 drawRoundRect(
                                     color = accent.copy(alpha = if (isDark) 0.22f else 0.14f),
-                                    topLeft = Offset(pX, trackTop - 2.dp.toPx()),
-                                    size = Size(progW, trackH + 4.dp.toPx()),
-                                    cornerRadius = CornerRadius((trackH + 4.dp.toPx()) / 2f)
+                                    topLeft = Offset(pX, trackTop - progGlowPadPx),
+                                    size = Size(progW, trackH + progGlowPadPx * 2f),
+                                    cornerRadius = progGlowCorner
                                 )
                                 drawRoundRect(
                                     brush = progressBrush,
@@ -776,7 +795,7 @@ private fun DistributionCurveStage(
                                 color = accent.copy(alpha = 0.52f),
                                 start = Offset(markerX, calloutBottomY),
                                 end = Offset(markerX, curveY),
-                                strokeWidth = 1.1.dp.toPx(),
+                                strokeWidth = upperGuideStrokePx,
                                 pathEffect = guideDash
                             )
                             // Lower luminous vertical drop guide from curve to runway bead
@@ -784,24 +803,24 @@ private fun DistributionCurveStage(
                                 brush = dropBrush,
                                 start = Offset(markerX, curveY),
                                 end = Offset(markerX, trackCenterY),
-                                strokeWidth = 1.8.dp.toPx(),
+                                strokeWidth = dropStrokePx,
                                 cap = StrokeCap.Round
                             )
 
                             // Curve intersection jewel
                             drawCircle(
                                 color = accent.copy(alpha = 0.28f),
-                                radius = 6.dp.toPx(),
+                                radius = jewelOuterR,
                                 center = Offset(markerX, curveY)
                             )
                             drawCircle(
                                 color = Color.White,
-                                radius = 3.6.dp.toPx(),
+                                radius = jewelMidR,
                                 center = Offset(markerX, curveY)
                             )
                             drawCircle(
                                 color = accent,
-                                radius = 2.1.dp.toPx(),
+                                radius = jewelCoreR,
                                 center = Offset(markerX, curveY)
                             )
 
@@ -830,7 +849,7 @@ private fun DistributionCurveStage(
                                 color = onSurfaceVariant.copy(alpha = if (isDark) 0.48f else 0.40f),
                                 start = Offset(tx, tickTop),
                                 end = Offset(tx, tickTop + majorTickH),
-                                strokeWidth = 1.2.dp.toPx(),
+                                strokeWidth = majorTickStrokePx,
                                 cap = StrokeCap.Round
                             )
                             if (idx < tickList.lastIndex) {
@@ -842,7 +861,7 @@ private fun DistributionCurveStage(
                                         color = onSurfaceVariant.copy(alpha = if (isDark) 0.20f else 0.16f),
                                         start = Offset(sx, tickTop),
                                         end = Offset(sx, tickTop + minorTickH),
-                                        strokeWidth = 0.9.dp.toPx(),
+                                        strokeWidth = minorTickStrokePx,
                                         cap = StrokeCap.Round
                                     )
                                 }
