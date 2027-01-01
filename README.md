@@ -1,9 +1,6 @@
-<p align="right">
-  <img src="https://img.shields.io/badge/🌐_当前语言-简体中文-5B8DEF?style=for-the-badge" alt="当前语言：简体中文" />
-  <a href="./readmeEN.md">
-    <img src="https://img.shields.io/badge/🌐_Switch_to-English_→-1E293B?style=for-the-badge" alt="Switch to English" />
-  </a>
-</p>
+> 🌐 **语言 / Language**：**简体中文（当前）** ｜ [**Switch to English →**](./READMEen.md)
+
+![简体中文](https://img.shields.io/badge/%E5%BD%93%E5%89%8D%E8%AF%AD%E8%A8%80-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-5B8DEF?style=for-the-badge) [![Switch to English](https://img.shields.io/badge/Switch%20to-English-1E293B?style=for-the-badge)](./READMEen.md)
 
 <p align="center">
   <a href="https://github.com/lshmax002/FlightLog">
@@ -32,7 +29,7 @@
 </p>
 
 <p align="center">
-  <a href="./readmeEN.md"><b>🌐 Switch to English</b></a> ·
+  <a href="./READMEen.md"><b>🌐 Switch to English</b></a> ·
   <a href="#-v52-重磅更新亮点">🆕 V52 新特性</a> ·
   <a href="#-支持-declaude-倡议开源平权与创作主权">🛡️ #DeClaude 倡议</a> ·
   <a href="#-视觉海报封面与多表情包合集">🎨 视觉与表情包</a> ·

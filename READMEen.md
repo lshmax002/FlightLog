@@ -1,9 +1,6 @@
-<p align="right">
-  <a href="./README.md">
-    <img src="https://img.shields.io/badge/🌐_切换至-简体中文_←-1E293B?style=for-the-badge" alt="切换至简体中文" />
-  </a>
-  <img src="https://img.shields.io/badge/🌐_Language-English-5B8DEF?style=for-the-badge" alt="Current Language: English" />
-</p>
+> 🌐 **Language**：[**← 切换至简体中文**](./README.md) ｜ **English (Current)**
+
+[![简体中文版](https://img.shields.io/badge/%E5%88%87%E6%8D%A2%E8%87%B3-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-1E293B?style=for-the-badge)](./README.md) ![English](https://img.shields.io/badge/Language-English-5B8DEF?style=for-the-badge)
 
 <p align="center">
   <a href="https://github.com/lshmax002/FlightLog">
@@ -89,7 +86,7 @@ Five core principles define every commit:
 | ✨ **Warm Ritual Over Cold Spreadsheets** | Dual persona universes (Pilot Edition / Miner Edition), cosmic warp onboarding, real-time 3D paper plane physics, animated pill navigation, parallax secret badges, synthesized audio FX, and 3 sticker packs. |
 
 > 🧑‍💻 FlightLog is an independently crafted project refined step by step from concept to encryption architecture, procedural 3D shaders, and bilingual copywriting. If you enjoy its design, smoothness, or stickers, feel free to drop a **Star ⭐**! (๑•̀ㅂ•́)و✧  
-> 🐛 Spotted an issue or have an idea? Open a thread in **[Issues](../../issues)** anytime! (ง •̀_•́)ง
+> 🐛 Spotted an issue or have an idea? Open a thread in **[Issues](https://github.com/lshmax002/FlightLog/issues)** anytime! (ง •̀_•́)ง
 
 ---
 
@@ -415,7 +412,7 @@ Select during onboarding or switch anytime in **Settings → Profile &amp; Refer
 1. **Third-Party Open-Source Compliance** 📜 — All third-party libraries remain governed solely by their respective upstream licenses (Apache-2.0 / MIT / EPL-1.0) and are not subject to `MITNC-1.0` restrictions.
 2. **Independent Implementation &amp; Non-Affiliation** 🚫 — FlightLog is an independent personal project with zero closed-source assets copied and no affiliation with Apple, Google, vivo, Xiaomi, Huawei, or Honor; brand names appear strictly for OS/launcher compatibility guidance.
 3. **Health Disclaimer** 🩺 — All goals, reference ranges, and playful debriefs are strictly for personal logging and entertainment and do not constitute medical advice.
-4. **Takedown / Attribution Contact** 📮 — If any credit or asset requires adjustment, please open an **[Issue](../../issues)** with specifics for prompt resolution.
+4. **Takedown / Attribution Contact** 📮 — If any credit or asset requires adjustment, please open an **[Issue](https://github.com/lshmax002/FlightLog/issues)** with specifics for prompt resolution.
 
 ---
 
