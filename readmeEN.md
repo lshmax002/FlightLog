@@ -32,7 +32,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md"><b>🌐 简体中文版 (README)</b></a> ·
+  <a href="./README.md"><b>🌐 简体中文版</b></a> ·
   <a href="#-whats-new-in-v52">🆕 V52 Highlights</a> ·
   <a href="#-standing-with-declaude-open-research-parity--creator-sovereignty">🛡️ #DeClaude</a> ·
   <a href="#-posters-covers--sticker-packs">🎨 Posters &amp; Stickers</a> ·
