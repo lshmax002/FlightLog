@@ -1,5 +1,12 @@
+<p align="right">
+  <img src="https://img.shields.io/badge/🌐_当前语言-简体中文-5B8DEF?style=for-the-badge" alt="当前语言：简体中文" />
+  <a href="./README_EN.md">
+    <img src="https://img.shields.io/badge/🌐_Switch_to-English_→-1E293B?style=for-the-badge" alt="Switch to English" />
+  </a>
+</p>
+
 <p align="center">
-  <img src="./src/assets/images/hangji_cover_v2_1798117265722.jpg" alt="航迹 V52 横版封面 · 潇洒行书 × FLIGHTLOG 英文双语" width="100%" />
+  <img src="./src/assets/images/hangji_cover_zh_v52.jpg" alt="航迹 V52 横版封面 · 潇洒行书 × FLIGHTLOG 完全离线双层加密" width="100%" />
 </p>
 
 <h1 align="center">✈️ 航迹 (FlightLog) · V52</h1>
@@ -20,6 +27,7 @@
 </p>
 
 <p align="center">
+  <a href="./README_EN.md"><b>🌐 English Version</b></a> ·
   <a href="#-v52-重磅更新亮点">🆕 V52 新特性</a> ·
   <a href="#-视觉海报封面与多表情包合集">🎨 视觉与表情包</a> ·
   <a href="#-核心功能全景详解">✨ 核心功能</a> ·
@@ -141,12 +149,12 @@
 <table>
   <tr>
     <td align="center" width="42%">
-      <img src="./src/assets/images/hangji_poster_v3_1798015810065.jpg" alt="航迹 V52 竖版主海报" width="100%" />
-      <br/><sub><b>竖版主海报（3:4）</b> · 潇洒行书 × 英文双语 · 流光星轨云海 ✨</sub>
+      <img src="./src/assets/images/hangji_poster_zh_v52.jpg" alt="航迹 V52 中文版竖版主海报" width="100%" />
+      <br/><sub><b>竖版主海报（3:4）</b> · 潇洒行书 × 完全离线双层加密 · V52 ✨</sub>
     </td>
     <td align="center" width="58%">
-      <img src="./src/assets/images/hangji_cover_v2_1798117265722.jpg" alt="航迹 V52 横版主封面 · 潇洒行书 × FLIGHTLOG 英文双语" width="100%" />
-      <br/><sub><b>横版主封面（16:9）</b> · 潇洒行书 × 英文双语 · 冰蓝星轨云海 🌌</sub>
+      <img src="./src/assets/images/hangji_cover_zh_v52.jpg" alt="航迹 V52 中文版横版主封面 · 潇洒行书 × FLIGHTLOG" width="100%" />
+      <br/><sub><b>横版主封面（16:9）</b> · 潇洒行书 × 冰蓝星轨云海 · V52 🌌</sub>
       <br/><br/>
       <table>
         <tr>
