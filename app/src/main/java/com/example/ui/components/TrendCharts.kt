@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
@@ -730,6 +731,7 @@ fun DistributionBreakdownCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -744,7 +746,9 @@ fun DistributionBreakdownCard(
                                 Text(
                                     text = slot.label,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             val valueLabel = if (showPercentage) {
@@ -757,7 +761,9 @@ fun DistributionBreakdownCard(
                                 text = valueLabel,
                                 style = MonoReadoutStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
                                 color = if (slot.count > 0) MaterialTheme.colorScheme.onSurfaceVariant
-                                else extended.mutedText
+                                else extended.mutedText,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         AvionicsProgressBar(

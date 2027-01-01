@@ -488,9 +488,9 @@ fun LiquidGlassSegmentedSlider(
                     .weight(1f)
                     .fillMaxHeight(),
                 onClick = {
-                    if (!isDragging && !isLeftSelected) {
+                    if (!isDragging && currentEnabled && !currentIsLeft) {
                         view.performTickHaptic()
-                        onSelectionChange(true)
+                        currentOnChange(true)
                     }
                 }
             )
@@ -505,9 +505,9 @@ fun LiquidGlassSegmentedSlider(
                     .weight(1f)
                     .fillMaxHeight(),
                 onClick = {
-                    if (!isDragging && isLeftSelected) {
+                    if (!isDragging && currentEnabled && currentIsLeft) {
                         view.performTickHaptic()
-                        onSelectionChange(false)
+                        currentOnChange(false)
                     }
                 }
             )
@@ -768,9 +768,9 @@ fun LiquidGlassMultiSegmentedSlider(
                             enabled = enabled,
                             role = Role.RadioButton,
                             onClick = {
-                                if (!isDragging && idx != safeSelected) {
+                                if (!isDragging && currentEnabled && idx != currentSelected) {
                                     view.performTickHaptic()
-                                    onSelectIndex(idx)
+                                    currentOnSelect(idx)
                                 }
                             }
                         )

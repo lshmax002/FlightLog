@@ -106,6 +106,9 @@ enum class LiquidGlassTier {
     CHIP
 }
 
+private val DefaultHighlightProvider: () -> Highlight = { Highlight.Default }
+private val DefaultShadowProvider: () -> Shadow = { Shadow.Default }
+
 private class GlassSurfaceDrawCache {
     var size: Size = Size.Unspecified
     var layoutDirection: LayoutDirection = LayoutDirection.Ltr
@@ -282,30 +285,38 @@ fun Modifier.liquidGlass(
         liquidGlassDefaultTint(tier = tier, isDark = isDark, liveBackdrop = canUseLiveBackdrop)
     }
     val resolvedStroke = if (borderWidth != Dp.Unspecified) borderWidth else spec.borderWidth
-    val isVibrantTint = tint != Color.Unspecified && tint.luminance() < 0.62f && !isDark && tint.alpha >= 0.6f
+    val isVibrantTint = remember(tint, isDark) {
+        tint != Color.Unspecified && tint.luminance() < 0.62f && !isDark && tint.alpha >= 0.6f
+    }
     val topSheenAlpha = when {
         isVibrantTint -> 0.42f
         isDark -> spec.topSheenAlphaDark
         else -> spec.topSheenAlphaLight
     }
-    val bottomRimColor = if (borderColor != Color.Unspecified) {
-        borderColor
-    } else if (isDark) {
-        Color.White.copy(alpha = if (tier == LiquidGlassTier.BAR || tier == LiquidGlassTier.KEY) 0.24f else 0.14f)
-    } else {
-        Color.Black.copy(alpha = if (tier == LiquidGlassTier.BAR || tier == LiquidGlassTier.KEY) 0.14f else 0.10f)
+    val bottomRimColor = remember(borderColor, isDark, tier) {
+        if (borderColor != Color.Unspecified) {
+            borderColor
+        } else if (isDark) {
+            Color.White.copy(alpha = if (tier == LiquidGlassTier.BAR || tier == LiquidGlassTier.KEY) 0.24f else 0.14f)
+        } else {
+            Color.Black.copy(alpha = if (tier == LiquidGlassTier.BAR || tier == LiquidGlassTier.KEY) 0.14f else 0.10f)
+        }
     }
-    val topRimColor = if (isDark) {
-        Color.White.copy(alpha = (topSheenAlpha * 1.45f).coerceAtMost(0.56f))
-    } else {
-        Color.White.copy(alpha = if (isVibrantTint) 0.68f else 0.88f)
+    val topRimColor = remember(isDark, topSheenAlpha, isVibrantTint) {
+        if (isDark) {
+            Color.White.copy(alpha = (topSheenAlpha * 1.45f).coerceAtMost(0.56f))
+        } else {
+            Color.White.copy(alpha = if (isVibrantTint) 0.68f else 0.88f)
+        }
     }
-    val midRimColor = if (borderColor != Color.Unspecified) {
-        borderColor.copy(alpha = (borderColor.alpha * 0.55f).coerceAtLeast(0.14f))
-    } else if (isDark) {
-        Color.White.copy(alpha = 0.10f)
-    } else {
-        Color.White.copy(alpha = 0.42f)
+    val midRimColor = remember(borderColor, isDark) {
+        if (borderColor != Color.Unspecified) {
+            borderColor.copy(alpha = (borderColor.alpha * 0.55f).coerceAtLeast(0.14f))
+        } else if (isDark) {
+            Color.White.copy(alpha = 0.10f)
+        } else {
+            Color.White.copy(alpha = 0.42f)
+        }
     }
     val topMeniscusAlpha = if (isDark) topSheenAlpha * 0.58f else topSheenAlpha * 0.44f
 
@@ -341,12 +352,12 @@ fun Modifier.liquidGlass(
                 }
             },
             highlight = if (tier == LiquidGlassTier.BAR || tier == LiquidGlassTier.KEY || tier == LiquidGlassTier.FAB) {
-                { Highlight.Default }
+                DefaultHighlightProvider
             } else {
                 null
             },
             shadow = if (spec.useShadow) {
-                { Shadow.Default }
+                DefaultShadowProvider
             } else {
                 null
             },

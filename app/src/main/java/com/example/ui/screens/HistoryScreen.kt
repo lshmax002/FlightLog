@@ -52,7 +52,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -93,6 +92,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.DateTimeUtils
@@ -110,6 +110,7 @@ import com.example.ui.components.AvionicsCard
 import com.example.ui.components.BatchEditSheet
 import com.example.ui.components.DialogActionButton
 import com.example.ui.components.DialogActionColumn
+import com.example.ui.components.LiquidGlassConfirmDialog
 import com.example.ui.components.DialogActionStyle
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.EntryListItemCard
@@ -366,6 +367,8 @@ fun HistoryScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
                                 TextButton(
@@ -386,7 +389,9 @@ fun HistoryScreen(
                                             else R.string.history_batch_select_all
                                         ),
                                         color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -654,7 +659,10 @@ fun HistoryScreen(
                                                 DateTimeUtils.formatFullDateWithWeekday(selectedDayMillis)
                                             ),
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                                         )
                                         TactileIconButton(
                                             onClick = { onSelectDay(null, null) },
@@ -894,13 +902,13 @@ fun HistoryScreen(
                                 backdropOverride = localOverlayBackdrop,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("history_batch_edit_button")
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                                 ) {
                                     LiquidGlassIconOrb(
                                         accentColor = editPrimary,
@@ -915,12 +923,13 @@ fun HistoryScreen(
                                             tint = editInk.copy(alpha = if (batchActionEnabled) 1f else 0.45f)
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = stringResource(R.string.history_batch_edit),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -953,13 +962,13 @@ fun HistoryScreen(
                                 backdropOverride = localOverlayBackdrop,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("history_batch_delete_button")
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                                 ) {
                                     LiquidGlassIconOrb(
                                         accentColor = deleteError,
@@ -974,7 +983,7 @@ fun HistoryScreen(
                                             tint = deleteInk.copy(alpha = if (batchActionEnabled) 1f else 0.45f)
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = if (hasSelection) {
                                             stringResource(R.string.history_batch_delete_count, selectedIds.size)
@@ -983,7 +992,8 @@ fun HistoryScreen(
                                         },
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -1076,47 +1086,33 @@ fun HistoryScreen(
             }
 
             if (showBatchDeleteDialog && selectedIds.isNotEmpty()) {
-                AlertDialog(
-                    onDismissRequest = { if (!isMutating) showBatchDeleteDialog = false },
-                    shape = RoundedCornerShape(26.dp),
-                    title = {
-                        Text(
-                            text = stringResource(R.string.history_batch_delete_title, selectedIds.size),
-                            fontWeight = FontWeight.Bold
-                        )
-                    },
-                    text = {
-                        Text(text = stringResource(R.string.history_batch_delete_message))
-                    },
-                    confirmButton = {
-                        DialogActionColumn {
-                            DialogActionButton(
-                                text = stringResource(R.string.history_batch_delete),
-                                onClick = {
-                                    view.performConfirmHaptic()
-                                    onBatchDelete(selectedIds) {
-                                        showBatchDeleteDialog = false
-                                        selectionMode = false
-                                        selectedIds = emptySet()
-                                    }
-                                },
-                                style = DialogActionStyle.DESTRUCTIVE,
-                                enabled = !isMutating,
-                                isLoading = isMutating,
-                                testTag = "history_batch_delete_confirm"
-                            )
-                            DialogActionButton(
-                                text = stringResource(R.string.detail_cancel),
-                                onClick = {
-                                    view.performTapHaptic()
-                                    showBatchDeleteDialog = false
-                                },
-                                style = DialogActionStyle.OUTLINED,
-                                enabled = !isMutating,
-                                testTag = "history_batch_delete_cancel"
-                            )
+                LiquidGlassConfirmDialog(
+                    title = stringResource(R.string.history_batch_delete_title, selectedIds.size),
+                    message = stringResource(R.string.history_batch_delete_message),
+                    confirmText = stringResource(R.string.history_batch_delete),
+                    cancelText = stringResource(R.string.detail_cancel),
+                    onConfirm = {
+                        view.performConfirmHaptic()
+                        onBatchDelete(selectedIds) {
+                            showBatchDeleteDialog = false
+                            selectionMode = false
+                            selectedIds = emptySet()
                         }
-                    }
+                    },
+                    onDismiss = {
+                        if (!isMutating) {
+                            view.performTapHaptic()
+                            showBatchDeleteDialog = false
+                        }
+                    },
+                    icon = AppIcons.DeleteOutline,
+                    isDestructive = true,
+                    isLoading = isMutating,
+                    confirmEnabled = !isMutating,
+                    cancelEnabled = !isMutating,
+                    dialogTestTag = "history_batch_delete_dialog",
+                    confirmButtonTestTag = "history_batch_delete_confirm",
+                    cancelButtonTestTag = "history_batch_delete_cancel"
                 )
             }
         }

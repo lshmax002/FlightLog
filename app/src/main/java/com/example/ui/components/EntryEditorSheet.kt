@@ -594,6 +594,7 @@ fun EntryEditorSheet(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f).padding(end = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -620,12 +621,16 @@ fun EntryEditorSheet(
                                     text = stringResource(R.string.editor_timed_duration_label),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = stringResource(R.string.editor_timed_duration_precision),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -704,13 +709,18 @@ fun EntryEditorSheet(
                         Text(
                             text = stringResource(R.string.editor_auto_calc_duration),
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         val calculatedDurMs = exactDurationMillis
                         Text(
                             text = if (calculatedDurMs != null) DateTimeUtils.formatStopwatchMillis(calculatedDurMs) else "00:00.000",
                             style = MonoReadoutStyle.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -761,7 +771,7 @@ fun EntryEditorSheet(
                     val columnGap = 10.dp
                     // Account for ClockDurationPicker's internal 16.dp horizontal padding on each side
                     val dialSize = (maxWidth - presetColWidth - columnGap - 32.dp)
-                        .coerceIn(164.dp, 212.dp)
+                        .coerceIn(136.dp, 212.dp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1469,7 +1479,7 @@ internal fun EditorSectionHeader(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f, fill = false)
+            modifier = Modifier.weight(1f).padding(end = 8.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -1491,7 +1501,10 @@ internal fun EditorSectionHeader(
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
                 ),
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
             if (optional) {
                 Surface(
@@ -1502,6 +1515,8 @@ internal fun EditorSectionHeader(
                         text = stringResource(R.string.editor_optional_tag),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }

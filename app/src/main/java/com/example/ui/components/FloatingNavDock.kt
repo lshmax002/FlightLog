@@ -54,13 +54,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalFlightLogColors
@@ -69,7 +73,11 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private class FloatRef(var value: Float)
 
 @Immutable
 data class NavDockItem(
@@ -95,10 +103,12 @@ private fun rubberBandFraction(raw: Float, maxIdx: Float): Float = when {
 
 /**
  * Clean, understated frosted capsule bottom navigation bar featuring:
- * - Slimmer translucent outer capsule with a whisper-thin hairline border (no glowing bottom bars)
+ * - Slimmer translucent outer capsule with a whisper-thin hairline border
  * - Soft flat-tinted active pill (soft primary tint in dark mode, clean crisp white pill in light mode)
- * - Direct horizontal finger sliding with soft rubber-band overscroll & haptic ticks
- * - Zero-recomposition GPU-layer tracking & bespoke animated icons on selection/re-tap
+ * - Unified single-gesture handler for rock-solid taps AND direct horizontal finger sliding
+ *   with soft rubber-band overscroll, zero competing click listeners, and haptic ticks
+ * - Seamless handoff between drag, tab-tap spring, and pager swipe (zero teleport or snap-back)
+ * - Bespoke animated icons on selection/re-tap
  */
 @Composable
 fun FloatingLiquidBottomBar(
@@ -122,9 +132,11 @@ fun FloatingLiquidBottomBar(
 
     val selectedIndex = items.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
     val maxIndexFloat = (items.size - 1).coerceAtLeast(0).toFloat()
+    val latestItems by rememberUpdatedState(items)
     val latestSelectedIndex by rememberUpdatedState(selectedIndex)
     val latestOnSelectTab by rememberUpdatedState(onSelectTab)
     val latestPagerFractionProvider by rememberUpdatedState(pagerFractionProvider)
+    val latestIsPagerScrolling by rememberUpdatedState(isPagerScrolling)
 
     val dockShape = CircleShape
     val pillShape = CircleShape
@@ -133,38 +145,91 @@ fun FloatingLiquidBottomBar(
     val dragFraction = remember { mutableFloatStateOf(Float.NaN) }
     val pagerFraction = remember { mutableFloatStateOf(selectedIndex.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
-    var suppressPagerSyncUntilSettled by remember { mutableStateOf(false) }
+    var pressedIndex by remember { mutableIntStateOf(-1) }
     var hoveredIndex by remember { mutableIntStateOf(selectedIndex) }
-    var reselectPulse by remember { mutableIntStateOf(0) }
+    // Locked target tab after a direct tap or capsule-drag release so intermediate pager frames
+    // never snap the pill back or falsely animate a middle tab icon.
+    var pendingTargetIndex by remember { mutableIntStateOf(-1) }
+    val lastVisualFraction = remember { FloatRef(selectedIndex.toFloat()) }
+    var reselectRoute by remember { mutableStateOf<String?>(null) }
+    var reselectSeq by remember { mutableIntStateOf(0) }
+    var pillAnimJob by remember { mutableStateOf<Job?>(null) }
 
-    val visualFractionProvider: () -> Float = remember(isPagerScrolling, suppressPagerSyncUntilSettled, maxIndexFloat) {
-        {
-            val dragged = dragFraction.floatValue
-            when {
-                !dragged.isNaN() -> rubberBandFraction(dragged, maxIndexFloat)
-                isPagerScrolling && !suppressPagerSyncUntilSettled -> pagerFraction.floatValue.coerceIn(0f, maxIndexFloat)
-                else -> springFraction.value.coerceIn(0f, maxIndexFloat)
+    fun animatePillTo(targetIdx: Int, startFrom: Float = lastVisualFraction.value) {
+        val target = targetIdx.coerceIn(0, latestItems.lastIndex).toFloat()
+        val safeStart = startFrom.coerceIn(-0.10f, maxIndexFloat + 0.10f)
+        pillAnimJob?.cancel()
+        pillAnimJob = scope.launch {
+            if (abs(springFraction.value - safeStart) > 0.001f) {
+                springFraction.snapTo(safeStart)
+            }
+            if (abs(springFraction.value - target) > 0.001f) {
+                springFraction.animateTo(
+                    targetValue = target,
+                    animationSpec = capsuleSpring()
+                )
             }
         }
     }
-    val activeFractionProvider: () -> Float = remember(isPagerScrolling, suppressPagerSyncUntilSettled, maxIndexFloat) {
+
+    fun commitTabSelection(targetIdx: Int, fromDragVisual: Float? = null) {
+        val clamped = targetIdx.coerceIn(0, latestItems.lastIndex)
+        val targetRoute = latestItems[clamped].route
+        val currentIdx = latestSelectedIndex
+        if (clamped == currentIdx && !latestIsPagerScrolling && pendingTargetIndex == -1) {
+            // Re-tapping (or releasing back onto) the already active tab
+            if (fromDragVisual != null) {
+                animatePillTo(clamped, startFrom = fromDragVisual)
+                reselectRoute = targetRoute
+                reselectSeq += 1
+            } else {
+                reselectRoute = targetRoute
+                reselectSeq += 1
+                view.performTickHaptic()
+            }
+            return
+        }
+        pendingTargetIndex = clamped
+        hoveredIndex = clamped
+        if (fromDragVisual != null) {
+            // Drag suppressed spin on intermediate tabs; trigger signature spin ONLY on committed target
+            reselectRoute = targetRoute
+            reselectSeq += 1
+        }
+        animatePillTo(clamped, startFrom = fromDragVisual ?: lastVisualFraction.value)
+        latestOnSelectTab(targetRoute)
+    }
+
+    val latestCommitTabSelection by rememberUpdatedState(::commitTabSelection)
+
+    val visualFractionProvider: () -> Float = remember(maxIndexFloat) {
+        {
+            val dragged = dragFraction.floatValue
+            val raw = when {
+                !dragged.isNaN() -> rubberBandFraction(dragged, maxIndexFloat)
+                latestIsPagerScrolling && pendingTargetIndex == -1 ->
+                    pagerFraction.floatValue.coerceIn(0f, maxIndexFloat)
+                else -> springFraction.value.coerceIn(-0.10f, maxIndexFloat + 0.10f)
+            }
+            lastVisualFraction.value = raw
+            raw
+        }
+    }
+    val activeFractionProvider: () -> Float = remember(maxIndexFloat) {
         {
             visualFractionProvider().coerceIn(0f, maxIndexFloat)
         }
     }
 
-    LaunchedEffect(isPagerScrolling) {
-        if (!isPagerScrolling) {
-            suppressPagerSyncUntilSettled = false
-        }
-    }
-
-    LaunchedEffect(isDragging, isPagerScrolling, suppressPagerSyncUntilSettled) {
-        if (!isDragging && isPagerScrolling && !suppressPagerSyncUntilSettled) {
+    // Track HorizontalPager only during genuine page-body swipes (never fighting a dock tap/drag).
+    LaunchedEffect(isDragging, isPagerScrolling, pendingTargetIndex) {
+        if (!isDragging && isPagerScrolling && pendingTargetIndex == -1) {
+            pillAnimJob?.cancel()
             snapshotFlow { latestPagerFractionProvider() }
                 .collect { frac ->
                     val clamped = frac.coerceIn(0f, maxIndexFloat)
                     pagerFraction.floatValue = clamped
+                    lastVisualFraction.value = clamped
                     val nearest = clamped.roundToInt().coerceIn(0, items.lastIndex)
                     if (nearest != hoveredIndex) {
                         hoveredIndex = nearest
@@ -173,15 +238,50 @@ fun FloatingLiquidBottomBar(
         }
     }
 
-    LaunchedEffect(selectedIndex, isDragging, isPagerScrolling, suppressPagerSyncUntilSettled) {
-        if (!isDragging && (!isPagerScrolling || suppressPagerSyncUntilSettled)) {
-            hoveredIndex = selectedIndex
-            if (abs(springFraction.value - selectedIndex.toFloat()) > 0.001f) {
-                springFraction.animateTo(
-                    targetValue = selectedIndex.toFloat(),
-                    animationSpec = capsuleSpring()
-                )
+    // Keep the locked target active until the pager actually starts moving and settles,
+    // preventing frame-1 snap-back while animateScrollToPage is still spinning up.
+    LaunchedEffect(pendingTargetIndex) {
+        val pending = pendingTargetIndex
+        if (pending == -1) return@LaunchedEffect
+
+        var sawPagerScrolling = latestIsPagerScrolling
+        val watchdogJob = launch {
+            delay(450L)
+            if (!sawPagerScrolling && !latestIsPagerScrolling && latestSelectedIndex != pending && pendingTargetIndex == pending && !isDragging) {
+                pendingTargetIndex = -1
+                hoveredIndex = latestSelectedIndex
+                animatePillTo(latestSelectedIndex, startFrom = lastVisualFraction.value)
             }
+        }
+        try {
+            snapshotFlow { Triple(latestSelectedIndex, latestIsPagerScrolling, isDragging) }
+                .collect { (sel, scrolling, dragging) ->
+                    if (dragging) return@collect
+                    if (scrolling) {
+                        sawPagerScrolling = true
+                        return@collect
+                    }
+                    if (sel == pending) {
+                        pendingTargetIndex = -1
+                        hoveredIndex = sel
+                        animatePillTo(sel, startFrom = lastVisualFraction.value)
+                    } else if (sawPagerScrolling) {
+                        // Pager scrolled and settled on a different tab (e.g. cancelled mid-flight)
+                        pendingTargetIndex = -1
+                        hoveredIndex = sel
+                        animatePillTo(sel, startFrom = lastVisualFraction.value)
+                    }
+                }
+        } finally {
+            watchdogJob.cancel()
+        }
+    }
+
+    // Sync directly to external route/state changes when no dock gesture or pending transition is active.
+    LaunchedEffect(selectedIndex, isDragging, isPagerScrolling) {
+        if (!isDragging && !isPagerScrolling && pendingTargetIndex == -1) {
+            hoveredIndex = selectedIndex
+            animatePillTo(selectedIndex, startFrom = lastVisualFraction.value)
         }
     }
 
@@ -228,31 +328,26 @@ fun FloatingLiquidBottomBar(
     ) {
         val tabWidth = maxWidth / items.size
         val tabWidthPx = with(density) { tabWidth.toPx() }.coerceAtLeast(1f)
-        val activeHighlightIndex = if (isDragging || (isPagerScrolling && !suppressPagerSyncUntilSettled)) {
-            hoveredIndex
-        } else {
-            selectedIndex
+        val latestTabWidthPx by rememberUpdatedState(tabWidthPx)
+
+        val activeHighlightIndex = when {
+            isDragging -> hoveredIndex
+            pendingTargetIndex != -1 -> pendingTargetIndex
+            isPagerScrolling -> hoveredIndex
+            else -> selectedIndex
         }
 
-        val activePillColor = remember(isDark, isFemale, primary) {
-            when {
-                isDark -> primary.copy(alpha = 0.22f)
-                isFemale -> Color.White.copy(alpha = 0.94f)
-                else -> Color.White.copy(alpha = 0.94f)
-            }
+        val activePillColor = remember(isDark) {
+            if (isDark) primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.94f)
         }
-        val activePillBorder = remember(isDark, isFemale, primary) {
-            when {
-                isDark -> primary.copy(alpha = 0.28f)
-                isFemale -> primary.copy(alpha = 0.14f)
-                else -> primary.copy(alpha = 0.12f)
-            }
+        val activePillBorder = remember(isDark, primary) {
+            if (isDark) primary.copy(alpha = 0.28f) else primary.copy(alpha = 0.12f)
         }
         val lightPillShadow = remember(isDark) {
             if (isDark) Color.Transparent else Color.Black.copy(alpha = 0.05f)
         }
 
-        // Clean, soft tinted sliding active pill (zero bottom glow bar)
+        // Clean, soft tinted sliding active pill
         Box(
             modifier = Modifier
                 .width(tabWidth)
@@ -262,7 +357,7 @@ fun FloatingLiquidBottomBar(
                     val clamped = vFrac.coerceIn(0f, maxIndexFloat)
                     val over = abs(vFrac - clamped)
                     val transit = computeTransitFactor(clamped)
-                    translationX = vFrac * tabWidthPx
+                    translationX = vFrac * latestTabWidthPx
                     scaleX = 1f + transit * 0.09f + dragScale * 0.035f - over * 0.14f
                     scaleY = 1f - transit * 0.03f + dragScale * 0.045f + over * 0.06f
                 }
@@ -299,101 +394,116 @@ fun FloatingLiquidBottomBar(
                 }
         )
 
+        // Single unified gesture handler owns BOTH tap and horizontal drag so they never race.
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(items.size, tabWidthPx) {
+                .pointerInput(items.size) {
                     val touchSlop = viewConfiguration.touchSlop
                     awaitEachGesture {
-                        val down = awaitFirstDown(
-                            requireUnconsumed = false,
-                            pass = PointerEventPass.Initial
-                        )
+                        val down = awaitFirstDown(requireUnconsumed = true)
                         val pointerId = down.id
+                        val downX = down.position.x
+                        val downY = down.position.y
+                        val w = latestTabWidthPx.coerceAtLeast(1f)
+                        val downIndex = (downX / w).toInt().coerceIn(0, latestItems.lastIndex)
+
                         var startedDrag = false
-                        var totalDx = 0f
-                        var totalDy = 0f
-                        var lastX = down.position.x
-                        var lastY = down.position.y
+                        var abortedVertically = false
+                        var resolvedNormally = false
 
-                        while (true) {
-                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        pressedIndex = downIndex
+                        down.consume()
 
-                            if (!change.pressed) {
-                                if (startedDrag) {
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                val curW = latestTabWidthPx.coerceAtLeast(1f)
+
+                                if (!change.pressed) {
+                                    resolvedNormally = true
                                     change.consume()
-                                    val finalVisualFrac = rubberBandFraction(
-                                        if (dragFraction.floatValue.isNaN()) latestSelectedIndex.toFloat() else dragFraction.floatValue,
-                                        maxIndexFloat
-                                    )
-                                    val targetIdx = hoveredIndex.coerceIn(0, items.lastIndex)
-                                    dragFraction.floatValue = Float.NaN
-                                    isDragging = false
-                                    scope.launch {
-                                        springFraction.snapTo(finalVisualFrac)
-                                        springFraction.animateTo(
-                                            targetValue = targetIdx.toFloat(),
-                                            animationSpec = capsuleSpring()
+                                    if (startedDrag) {
+                                        val finalVisualFrac = rubberBandFraction(
+                                            if (dragFraction.floatValue.isNaN()) {
+                                                latestSelectedIndex.toFloat()
+                                            } else {
+                                                dragFraction.floatValue
+                                            },
+                                            maxIndexFloat
                                         )
+                                        val targetIdx = hoveredIndex.coerceIn(0, latestItems.lastIndex)
+                                        dragFraction.floatValue = Float.NaN
+                                        isDragging = false
+                                        pressedIndex = -1
+                                        latestCommitTabSelection(targetIdx, finalVisualFrac)
+                                    } else if (!abortedVertically) {
+                                        pressedIndex = -1
+                                        latestCommitTabSelection(downIndex, null)
+                                    } else {
+                                        pressedIndex = -1
                                     }
-                                    if (targetIdx != latestSelectedIndex) {
-                                        suppressPagerSyncUntilSettled = true
-                                        latestOnSelectTab(items[targetIdx].route)
-                                    }
-                                }
-                                break
-                            }
-
-                            val dx = change.position.x - lastX
-                            val dy = change.position.y - lastY
-                            lastX = change.position.x
-                            lastY = change.position.y
-
-                            if (!startedDrag) {
-                                totalDx += dx
-                                totalDy += dy
-                                if (abs(totalDy) > touchSlop && abs(totalDy) > abs(totalDx)) {
                                     break
                                 }
-                                if (abs(totalDx) > touchSlop && abs(totalDx) >= abs(totalDy)) {
-                                    startedDrag = true
-                                    isDragging = true
+
+                                val totalDx = change.position.x - downX
+                                val totalDy = change.position.y - downY
+
+                                if (!startedDrag) {
+                                    if (abs(totalDy) > touchSlop * 1.4f && abs(totalDy) > abs(totalDx) * 1.3f) {
+                                        abortedVertically = true
+                                        pressedIndex = -1
+                                        break
+                                    }
+                                    if (abs(totalDx) > touchSlop) {
+                                        startedDrag = true
+                                        isDragging = true
+                                        pendingTargetIndex = -1
+                                        pillAnimJob?.cancel()
+                                        pressedIndex = -1
+                                        change.consume()
+                                        val rawFrac = (change.position.x / curW) - 0.5f
+                                        val hovered = rawFrac.coerceIn(0f, maxIndexFloat)
+                                            .roundToInt()
+                                            .coerceIn(0, latestItems.lastIndex)
+                                        dragFraction.floatValue = rawFrac
+                                        lastVisualFraction.value = rubberBandFraction(rawFrac, maxIndexFloat)
+                                        if (hovered != hoveredIndex) {
+                                            hoveredIndex = hovered
+                                            view.performTickHaptic()
+                                        }
+                                    }
+                                } else {
                                     change.consume()
-                                    val rawFrac = (change.position.x / tabWidthPx) - 0.5f
-                                    val hovered = rawFrac.coerceIn(0f, maxIndexFloat).roundToInt().coerceIn(0, items.lastIndex)
+                                    val rawFrac = (change.position.x / curW) - 0.5f
+                                    val hovered = rawFrac.coerceIn(0f, maxIndexFloat)
+                                        .roundToInt()
+                                        .coerceIn(0, latestItems.lastIndex)
                                     dragFraction.floatValue = rawFrac
-                                    hoveredIndex = hovered
-                                    if (hovered != latestSelectedIndex) {
+                                    lastVisualFraction.value = rubberBandFraction(rawFrac, maxIndexFloat)
+                                    if (hovered != hoveredIndex) {
+                                        hoveredIndex = hovered
                                         view.performTickHaptic()
                                     }
                                 }
-                            } else {
-                                change.consume()
-                                val rawFrac = (change.position.x / tabWidthPx) - 0.5f
-                                val hovered = rawFrac.coerceIn(0f, maxIndexFloat).roundToInt().coerceIn(0, items.lastIndex)
-                                dragFraction.floatValue = rawFrac
-                                if (hovered != hoveredIndex) {
-                                    hoveredIndex = hovered
-                                    view.performTickHaptic()
-                                }
                             }
-                        }
-
-                        if (startedDrag && isDragging) {
-                            val cancelFrac = rubberBandFraction(
-                                if (dragFraction.floatValue.isNaN()) latestSelectedIndex.toFloat() else dragFraction.floatValue,
-                                maxIndexFloat
-                            )
-                            dragFraction.floatValue = Float.NaN
-                            isDragging = false
-                            hoveredIndex = latestSelectedIndex
-                            scope.launch {
-                                springFraction.snapTo(cancelFrac)
-                                springFraction.animateTo(
-                                    targetValue = latestSelectedIndex.toFloat(),
-                                    animationSpec = capsuleSpring()
+                        } finally {
+                            pressedIndex = -1
+                            if (!resolvedNormally && startedDrag) {
+                                val cancelFrac = rubberBandFraction(
+                                    if (dragFraction.floatValue.isNaN()) {
+                                        latestSelectedIndex.toFloat()
+                                    } else {
+                                        dragFraction.floatValue
+                                    },
+                                    maxIndexFloat
                                 )
+                                dragFraction.floatValue = Float.NaN
+                                isDragging = false
+                                val restoreIdx = if (pendingTargetIndex != -1) pendingTargetIndex else latestSelectedIndex
+                                hoveredIndex = restoreIdx
+                                animatePillTo(restoreIdx, startFrom = cancelFrac)
                             }
                         }
                     }
@@ -403,6 +513,12 @@ fun FloatingLiquidBottomBar(
             items.forEachIndexed { index, item ->
                 val isHighlighted = index == activeHighlightIndex
                 val isSelected = index == selectedIndex
+                val isPressed = index == pressedIndex && !isDragging
+                val pressScale by animateFloatAsState(
+                    targetValue = if (isPressed) 0.92f else 1f,
+                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+                    label = "nav_tab_press_${item.route}"
+                )
                 val activeColor = if (isDark) lerp(primary, Color.White, 0.22f) else primary
                 val inactiveColor = onSurfaceVariant.copy(alpha = if (isDark) 0.72f else 0.68f)
                 val tint by animateColorAsState(
@@ -410,27 +526,23 @@ fun FloatingLiquidBottomBar(
                     animationSpec = tween(160),
                     label = "nav_tab_tint_${item.route}"
                 )
-                val interactionSource = remember { MutableInteractionSource() }
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(pillShape)
-                        .selectable(
-                            selected = isSelected,
-                            role = Role.Tab,
-                            interactionSource = interactionSource,
-                            indication = ripple(bounded = true, color = primary),
-                            onClick = {
-                                if (isSelected) {
-                                    reselectPulse += 1
-                                    view.performTickHaptic()
-                                } else {
-                                    suppressPagerSyncUntilSettled = false
-                                    onSelectTab(item.route)
-                                }
+                        .graphicsLayer {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                        }
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Tab
+                            selected = isSelected
+                            onClick(label = item.label) {
+                                latestCommitTabSelection(index, null)
+                                true
                             }
-                        )
+                        }
                         .testTag("nav_tab_${item.route}"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
@@ -442,7 +554,8 @@ fun FloatingLiquidBottomBar(
                         unselectedIcon = item.unselectedIcon,
                         contentDescription = item.label,
                         tint = tint,
-                        reselectTrigger = if (isSelected) reselectPulse else 0,
+                        reselectTrigger = if (reselectRoute == item.route) reselectSeq else 0,
+                        animateOnSelect = !isDragging,
                         modifier = Modifier.graphicsLayer {
                             val proximity = (1f - abs(activeFractionProvider() - index)).coerceIn(0f, 1f)
                             val s = 0.94f + 0.12f * proximity
@@ -462,6 +575,7 @@ fun FloatingLiquidBottomBar(
                         color = tint,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.graphicsLayer {
                             val proximity = (1f - abs(activeFractionProvider() - index)).coerceIn(0f, 1f)
                             alpha = 0.72f + 0.28f * proximity
@@ -499,7 +613,8 @@ fun FloatingLiquidNavigationRail(
     val slotSpacing = 8.dp
     val stepPx = with(density) { (slotHeight + slotSpacing).toPx() }
     val slideIndex = remember { Animatable(selectedIndex.toFloat()) }
-    var reselectPulse by remember { mutableIntStateOf(0) }
+    var reselectRoute by remember { mutableStateOf<String?>(null) }
+    var reselectSeq by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(selectedIndex) {
         slideIndex.animateTo(
@@ -588,7 +703,8 @@ fun FloatingLiquidNavigationRail(
                                 indication = ripple(bounded = true, color = primary),
                                 onClick = {
                                     if (selected) {
-                                        reselectPulse += 1
+                                        reselectRoute = item.route
+                                        reselectSeq += 1
                                     } else {
                                         onSelectTab(item.route)
                                     }
@@ -605,7 +721,7 @@ fun FloatingLiquidNavigationRail(
                             unselectedIcon = item.unselectedIcon,
                             contentDescription = item.label,
                             tint = tint,
-                            reselectTrigger = if (selected) reselectPulse else 0
+                            reselectTrigger = if (reselectRoute == item.route) reselectSeq else 0
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -617,7 +733,8 @@ fun FloatingLiquidNavigationRail(
                             ),
                             color = tint,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

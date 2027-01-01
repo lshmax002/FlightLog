@@ -153,6 +153,7 @@ import com.example.model.WidgetThemeMode
 import com.example.ui.components.AvionicsCard
 import com.example.ui.components.DialogActionButton
 import com.example.ui.components.DialogActionColumn
+import com.example.ui.components.LiquidGlassConfirmDialog
 import com.example.ui.components.DialogActionStyle
 import com.example.ui.components.EncryptionVaultAnimationPanel
 import com.example.ui.components.EncryptionVisualPhase
@@ -182,6 +183,7 @@ import com.example.ui.components.performTickHaptic
 import com.example.ui.components.pressScale
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.util.AppLocaleHelper
 import com.example.util.FlightSoundEffects
 import com.example.util.OemCompat
 import com.example.util.OemFamily
@@ -330,7 +332,7 @@ fun SettingsScreen(
                 val oemLabel = pendingOemLabel
                 if (oemLabel != null) {
                     pendingOemLabel = null
-                    currentOnShowMessage(context.getString(R.string.settings_widget_pin_requested, oemLabel))
+                    currentOnShowMessage(currentContext.getString(R.string.settings_widget_pin_requested, oemLabel))
                 }
             }
         }
@@ -349,8 +351,8 @@ fun SettingsScreen(
             showPinGuide = false
             if (lastPinRequestAtMs > 0L && now - lastPinRequestAtMs in 0L..60_000L) {
                 lastPinRequestAtMs = 0L
-                val pinnedLabel = context.getString(widgetLabelResFor(pinnedSize))
-                currentOnShowMessage(context.getString(R.string.settings_widget_pin_confirmed, pinnedLabel))
+                val pinnedLabel = currentContext.getString(widgetLabelResFor(pinnedSize))
+                currentOnShowMessage(currentContext.getString(R.string.settings_widget_pin_confirmed, pinnedLabel))
             }
         }
     }
@@ -595,22 +597,27 @@ fun SettingsScreen(
                                     },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.dp)
+                                        .heightIn(min = 58.dp)
                                         .testTag("settings_gender_${option.name.lowercase()}")
                                 ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
                                     ) {
                                         Text(
                                             text = stringResource(titleRes),
                                             style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = stringResource(roleRes),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -698,8 +705,8 @@ fun SettingsScreen(
                                                         if (mayBlock) {
                                                             pendingOemLabel = label
                                                         } else {
-                                                            onShowMessage(
-                                                                context.getString(R.string.settings_widget_pin_requested, label)
+                                                            currentOnShowMessage(
+                                                                currentContext.getString(R.string.settings_widget_pin_requested, label)
                                                             )
                                                         }
                                                         pinCheckJob = scope.launch {
@@ -715,7 +722,7 @@ fun SettingsScreen(
                                             interactionSource = interactionSource,
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("pin_widget_${size.name.lowercase()}"),
                                             shape = RoundedCornerShape(14.dp),
                                             tier = LiquidGlassTier.BUTTON,
@@ -725,7 +732,7 @@ fun SettingsScreen(
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.Center,
-                                                modifier = Modifier.padding(horizontal = 10.dp)
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = AppIcons.Widgets,
@@ -737,7 +744,9 @@ fun SettingsScreen(
                                                 Text(
                                                     text = label,
                                                     style = MaterialTheme.typography.labelLarge,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
@@ -811,7 +820,7 @@ fun SettingsScreen(
                         val playPreview: (() -> Unit) -> Unit = { play ->
                             view.performTickHaptic()
                             if (FlightSoundEffects.isMediaVolumeMuted(context)) {
-                                onShowMessage(context.getString(R.string.settings_sound_media_muted_hint))
+                                currentOnShowMessage(currentContext.getString(R.string.settings_sound_media_muted_hint))
                             } else {
                                 play()
                             }
@@ -1182,13 +1191,14 @@ fun SettingsScreen(
                                     view.performTapHaptic()
                                     isSharingApk = true
                                     val appContext = context.applicationContext
+                                    val localizedAppContext = AppLocaleHelper.wrapContext(appContext, AppLocaleHelper.currentLanguage)
                                     ApkShareHelper.ioScope.launch {
                                         val prepared = ApkShareHelper.prepareShareFile(appContext)
                                         withContext(Dispatchers.Main) {
                                             isSharingApk = false
                                             when (prepared) {
                                                 is ApkShareHelper.PreparedShare.Ready -> {
-                                                    val chooserTitle = appContext.getString(R.string.settings_apk_share_chooser)
+                                                    val chooserTitle = localizedAppContext.getString(R.string.settings_apk_share_chooser)
                                                     val launched = ApkShareHelper.launchShareIntent(
                                                         context = currentContext,
                                                         file = prepared.file,
@@ -1196,11 +1206,11 @@ fun SettingsScreen(
                                                         chooserTitle = chooserTitle
                                                     )
                                                     if (!launched) {
-                                                        currentOnShowMessage(appContext.getString(R.string.settings_apk_share_failed))
+                                                        currentOnShowMessage(localizedAppContext.getString(R.string.settings_apk_share_failed))
                                                     }
                                                 }
                                                 ApkShareHelper.PreparedShare.Failed -> {
-                                                    currentOnShowMessage(appContext.getString(R.string.settings_apk_share_failed))
+                                                    currentOnShowMessage(localizedAppContext.getString(R.string.settings_apk_share_failed))
                                                 }
                                             }
                                         }
@@ -1209,7 +1219,7 @@ fun SettingsScreen(
                                 enabled = !apkBusy,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("share_apk_button"),
                                 shape = RoundedCornerShape(14.dp),
                                 tier = LiquidGlassTier.KEY,
@@ -1222,7 +1232,7 @@ fun SettingsScreen(
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                                 ) {
                                     if (isSharingApk) {
                                         CircularProgressIndicator(
@@ -1245,7 +1255,7 @@ fun SettingsScreen(
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = stringResource(
                                             if (isSharingApk) R.string.settings_apk_preparing
@@ -1254,7 +1264,8 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -1269,7 +1280,7 @@ fun SettingsScreen(
                                 enabled = !apkBusy,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("save_apk_button"),
                                 shape = RoundedCornerShape(14.dp),
                                 tier = LiquidGlassTier.KEY,
@@ -1282,7 +1293,7 @@ fun SettingsScreen(
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                                 ) {
                                     if (isSavingApk) {
                                         CircularProgressIndicator(
@@ -1305,7 +1316,7 @@ fun SettingsScreen(
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = stringResource(
                                             if (isSavingApk) R.string.settings_apk_preparing
@@ -1314,7 +1325,8 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -1343,12 +1355,13 @@ fun SettingsScreen(
                             rippleColor = errorColor,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("clear_all_entries_button")
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Icon(
                                     imageVector = AppIcons.DeleteForever,
@@ -1361,7 +1374,9 @@ fun SettingsScreen(
                                     text = stringResource(R.string.settings_clear_all_button),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = errorColor
+                                    color = errorColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1409,7 +1424,10 @@ fun SettingsScreen(
                     text = stringResource(R.string.settings_title),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = topBarFg
+                    color = topBarFg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -1439,7 +1457,7 @@ fun SettingsScreen(
             oemFamily = oemFamily,
             onOpenSettings = {
                 if (!FlightWidgetUpdater.openAppDetailsSettings(context)) {
-                    onShowMessage(context.getString(R.string.settings_widget_guide_open_failed))
+                    currentOnShowMessage(currentContext.getString(R.string.settings_widget_guide_open_failed))
                 }
             },
             onDismiss = { showPinGuide = false }
@@ -1456,15 +1474,15 @@ fun SettingsScreen(
                 onNicknameChange(clean)
                 showNicknameDialog = false
                 if (clean.isNotEmpty()) {
-                    onShowMessage(
-                        context.getString(
+                    currentOnShowMessage(
+                        currentContext.getString(
                             if (isFemale) R.string.settings_nickname_saved_female else R.string.settings_nickname_saved,
                             clean
                         )
                     )
                 } else {
-                    onShowMessage(
-                        context.getString(
+                    currentOnShowMessage(
+                        currentContext.getString(
                             if (isFemale) R.string.settings_nickname_cleared_female else R.string.settings_nickname_cleared
                         )
                     )
@@ -1480,10 +1498,10 @@ fun SettingsScreen(
             onSelect = { group ->
                 onReferenceGroupChange(group)
                 showRefGroupDialog = false
-                onShowMessage(
-                    context.getString(
+                currentOnShowMessage(
+                    currentContext.getString(
                         R.string.settings_ref_group_saved,
-                        context.getString(group.labelRes)
+                        currentContext.getString(group.labelRes)
                     )
                 )
             },
@@ -1492,39 +1510,25 @@ fun SettingsScreen(
     }
 
     if (showClearAllDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearAllDialog = false },
-            shape = RoundedCornerShape(26.dp),
-            title = {
-                Text(
-                    text = stringResource(R.string.settings_clear_all_title),
-                    fontWeight = FontWeight.Bold
-                )
+        LiquidGlassConfirmDialog(
+            title = stringResource(R.string.settings_clear_all_title),
+            message = stringResource(R.string.settings_clear_all_message),
+            confirmText = stringResource(R.string.settings_clear_all_confirm),
+            cancelText = stringResource(R.string.detail_cancel),
+            onConfirm = {
+                view.performConfirmHaptic()
+                showClearAllDialog = false
+                onClearAllEntries()
             },
-            text = { Text(stringResource(R.string.settings_clear_all_message)) },
-            confirmButton = {
-                DialogActionColumn {
-                    DialogActionButton(
-                        text = stringResource(R.string.settings_clear_all_confirm),
-                        onClick = {
-                            view.performConfirmHaptic()
-                            showClearAllDialog = false
-                            onClearAllEntries()
-                        },
-                        style = DialogActionStyle.DESTRUCTIVE,
-                        testTag = "confirm_clear_all_button"
-                    )
-                    DialogActionButton(
-                        text = stringResource(R.string.detail_cancel),
-                        onClick = {
-                            view.performTapHaptic()
-                            showClearAllDialog = false
-                        },
-                        style = DialogActionStyle.OUTLINED,
-                        testTag = "cancel_clear_all_button"
-                    )
-                }
-            }
+            onDismiss = {
+                view.performTapHaptic()
+                showClearAllDialog = false
+            },
+            icon = AppIcons.DeleteForever,
+            isDestructive = true,
+            dialogTestTag = "clear_all_dialog",
+            confirmButtonTestTag = "confirm_clear_all_button",
+            cancelButtonTestTag = "cancel_clear_all_button"
         )
     }
 }
@@ -1646,11 +1650,11 @@ private fun StepperSettingRow(
             .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 4.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             AnimatedContent(

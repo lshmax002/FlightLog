@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -100,6 +101,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -371,6 +373,8 @@ fun WelcomeOnboardingScreen(
                         },
                         style = MonoReadoutStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     )
                 }
@@ -673,10 +677,11 @@ fun WelcomeOnboardingScreen(
                                         contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(54.dp)
+                                            .heightIn(min = 58.dp)
                                             .testTag("onboarding_gender_${genderOption.name.lowercase()}")
                                     ) {
                                         Column(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.Center
                                         ) {
@@ -684,12 +689,16 @@ fun WelcomeOnboardingScreen(
                                                 text = stringResource(titleRes),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = stringResource(roleRes),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = if (selected) primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = if (selected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -700,10 +709,13 @@ fun WelcomeOnboardingScreen(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 10.dp)
+                                        .testTag("onboarding_nickname_label"),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
@@ -720,14 +732,31 @@ fun WelcomeOnboardingScreen(
                                         ),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    text = "${nickname.length}/${EntryConstraints.MAX_NICKNAME_LENGTH}",
-                                    style = MonoReadoutStyle.copy(fontSize = 12.sp),
-                                    color = extended.mutedText
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(
+                                        alpha = if (extended.isDark) 0.42f else 0.65f
+                                    ),
+                                    border = BorderStroke(0.8.dp, extended.hairlineBorder),
+                                    modifier = Modifier.testTag("onboarding_nickname_counter")
+                                ) {
+                                    Text(
+                                        text = "${nickname.length}/${EntryConstraints.MAX_NICKNAME_LENGTH}",
+                                        style = MonoReadoutStyle.copy(
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = extended.mutedText,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
 
                             Spacer(modifier = Modifier.height(12.dp))
@@ -822,7 +851,7 @@ fun WelcomeOnboardingScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(50.dp)
+                                    .heightIn(min = 50.dp)
                                     .testTag("onboarding_next_to_ref"),
                                 shape = RoundedCornerShape(16.dp),
                                 tint = primary.copy(alpha = 0.82f),
@@ -832,7 +861,10 @@ fun WelcomeOnboardingScreen(
                                 Text(
                                     text = stringResource(R.string.onboarding_next_to_ref),
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 )
                             }
                         }
@@ -911,12 +943,18 @@ fun WelcomeOnboardingScreen(
                                     },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("onboarding_back_to_nickname"),
                                     shape = RoundedCornerShape(14.dp),
                                     contentColor = MaterialTheme.colorScheme.onSurface
                                 ) {
-                                    Text(stringResource(R.string.onboarding_back), style = MaterialTheme.typography.labelLarge)
+                                    Text(
+                                        text = stringResource(R.string.onboarding_back),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
                                 }
                                 LiquidGlassButton(
                                     onClick = {
@@ -925,7 +963,7 @@ fun WelcomeOnboardingScreen(
                                     },
                                     modifier = Modifier
                                         .weight(1.4f)
-                                        .height(48.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("onboarding_next_to_pin"),
                                     shape = RoundedCornerShape(14.dp),
                                     tint = primary.copy(alpha = 0.82f),
@@ -935,7 +973,10 @@ fun WelcomeOnboardingScreen(
                                     Text(
                                         text = stringResource(R.string.onboarding_next_to_pin),
                                         style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
                             }
@@ -1023,12 +1064,15 @@ fun WelcomeOnboardingScreen(
                                             contentColor = MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("onboarding_back_to_ref")
                                         ) {
                                             Text(
                                                 text = stringResource(R.string.onboarding_back_to_ref),
-                                                style = MaterialTheme.typography.labelLarge
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                             )
                                         }
                                     }
@@ -1086,7 +1130,7 @@ fun WelcomeOnboardingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(if (step == 0) 76.dp else 24.dp))
         }
 
         // Bottom-right circular frosted-glass language switcher on Step 0 (gender selection page)

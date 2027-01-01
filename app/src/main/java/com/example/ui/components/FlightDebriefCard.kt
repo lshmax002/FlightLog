@@ -55,8 +55,10 @@ import com.example.domain.DebriefTone
 import com.example.domain.FlightDebriefEngine
 import com.example.model.DurationReferenceGroup
 import com.example.model.UserGender
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.util.AppLocaleHelper
 
 /**
  * Shared glass tower-debrief card displayed after timed flights in [EntryEditorSheet] and at the
@@ -81,7 +83,8 @@ fun FlightDebriefCard(
     val scheme = MaterialTheme.colorScheme
     val range = remember(referenceGroup, gender) { referenceGroup.rangeFor(gender) }
 
-    val debrief = remember(elapsedSeconds, referenceGroup, nickname, seed, gender) {
+    val activeLanguage by AppLocaleHelper.languageFlow.collectAsStateWithLifecycle()
+    val debrief = remember(elapsedSeconds, referenceGroup, nickname, seed, gender, activeLanguage) {
         if (elapsedSeconds == null) {
             FlightDebriefEngine.evaluateEntry(
                 durationMinutes = null,

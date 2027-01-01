@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -77,6 +77,7 @@ import com.example.ui.components.AppIcons
 import com.example.ui.components.AvionicsCard
 import com.example.ui.components.DialogActionButton
 import com.example.ui.components.DialogActionColumn
+import com.example.ui.components.LiquidGlassConfirmDialog
 import com.example.ui.components.DialogActionStyle
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FlightDebriefCard
@@ -564,7 +565,9 @@ fun EntryDetailScreen(
                                     if (activeEntry.hiddenFromRecent) R.string.detail_recent_show_action
                                     else R.string.detail_recent_hide_action
                                 ),
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -611,7 +614,7 @@ fun EntryDetailScreen(
                 interactionSource = deleteInteraction,
                 modifier = Modifier
                     .weight(0.9f)
-                    .height(50.dp)
+                    .heightIn(min = 50.dp)
                     .testTag("detail_delete_button"),
                 shape = RoundedCornerShape(16.dp),
                 tier = LiquidGlassTier.BUTTON,
@@ -623,7 +626,8 @@ fun EntryDetailScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                 ) {
                     Icon(
                         imageVector = AppIcons.DeleteOutline,
@@ -634,7 +638,9 @@ fun EntryDetailScreen(
                     Text(
                         text = stringResource(R.string.detail_delete),
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -648,7 +654,7 @@ fun EntryDetailScreen(
                 interactionSource = editInteraction,
                 modifier = Modifier
                     .weight(1.4f)
-                    .height(50.dp)
+                    .heightIn(min = 50.dp)
                     .testTag("detail_edit_button"),
                 shape = RoundedCornerShape(16.dp),
                 tier = LiquidGlassTier.BUTTON,
@@ -659,7 +665,8 @@ fun EntryDetailScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Edit,
@@ -670,7 +677,9 @@ fun EntryDetailScreen(
                     Text(
                         text = stringResource(R.string.detail_edit),
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -706,6 +715,8 @@ fun EntryDetailScreen(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = topBarFg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 if (displayEntry != null) {
@@ -738,40 +749,26 @@ fun EntryDetailScreen(
 
     val targetForDelete = displayEntry
     if (showDeleteDialog && !isDeleting && targetForDelete != null) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            shape = RoundedCornerShape(26.dp),
-            title = {
-                Text(
-                    text = stringResource(R.string.detail_delete_title),
-                    fontWeight = FontWeight.Bold
-                )
+        LiquidGlassConfirmDialog(
+            title = stringResource(R.string.detail_delete_title),
+            message = stringResource(R.string.detail_delete_message),
+            confirmText = stringResource(R.string.detail_delete_confirm),
+            cancelText = stringResource(R.string.detail_cancel),
+            onConfirm = {
+                view.performConfirmHaptic()
+                showDeleteDialog = false
+                isDeleting = true
+                onDeleteConfirm(targetForDelete.id)
             },
-            text = { Text(stringResource(R.string.detail_delete_message)) },
-            confirmButton = {
-                DialogActionColumn {
-                    DialogActionButton(
-                        text = stringResource(R.string.detail_delete_confirm),
-                        onClick = {
-                            view.performConfirmHaptic()
-                            showDeleteDialog = false
-                            isDeleting = true
-                            onDeleteConfirm(targetForDelete.id)
-                        },
-                        style = DialogActionStyle.DESTRUCTIVE,
-                        testTag = "confirm_delete_button"
-                    )
-                    DialogActionButton(
-                        text = stringResource(R.string.detail_cancel),
-                        onClick = {
-                            view.performTapHaptic()
-                            showDeleteDialog = false
-                        },
-                        style = DialogActionStyle.OUTLINED,
-                        testTag = "cancel_delete_button"
-                    )
-                }
-            }
+            onDismiss = {
+                view.performTapHaptic()
+                showDeleteDialog = false
+            },
+            icon = AppIcons.DeleteOutline,
+            isDestructive = true,
+            dialogTestTag = "delete_entry_dialog",
+            confirmButtonTestTag = "confirm_delete_button",
+            cancelButtonTestTag = "cancel_delete_button"
         )
     }
 }

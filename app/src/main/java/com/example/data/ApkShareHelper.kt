@@ -44,6 +44,7 @@ object ApkShareHelper {
     val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val exportMutex = Mutex()
+    private val SAFE_VERSION_REGEX = Regex("[^A-Za-z0-9._-]")
 
     data class PackageSnapshot(
         val files: List<File>,
@@ -71,7 +72,7 @@ object ApkShareHelper {
     fun buildExportFileName(versionName: String, isSplit: Boolean = false): String {
         val sanitized = versionName
             .trim()
-            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .replace(SAFE_VERSION_REGEX, "_")
             .trim('.', '_')
             .ifEmpty { "1.0" }
         return if (isSplit) "HangJi_v${sanitized}_bundle.zip" else "HangJi_v${sanitized}.apk"

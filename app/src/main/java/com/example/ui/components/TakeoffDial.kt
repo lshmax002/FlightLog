@@ -259,17 +259,31 @@ fun OrbitalTakeoffDial(
     val isPageActive = LocalPageActive.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val dialAmbientTimeSec = remember { mutableFloatStateOf(0f) }
+    val latestPressed by rememberUpdatedState(isPressed)
+    val latestLaunching by rememberUpdatedState(isLaunching)
+    val latestRocketState by rememberUpdatedState(rocketState)
     LaunchedEffect(isPageActive, lifecycleOwner) {
         if (!isPageActive) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var lastNanos = 0L
+            var lastEmitNanos = 0L
             while (true) {
                 withFrameNanos { now ->
-                    if (lastNanos != 0L) {
-                        val dt = ((now - lastNanos) * 1e-9).toFloat().coerceIn(0f, 0.05f)
-                        dialAmbientTimeSec.floatValue += dt
+                    if (lastNanos == 0L) {
+                        lastNanos = now
+                        lastEmitNanos = now
+                    } else {
+                        val highPrecision = latestPressed ||
+                            latestLaunching ||
+                            (latestRocketState?.chargeAnim?.value ?: 0f) > 0.004f
+                        val minIntervalNanos = if (highPrecision) 0L else 32_000_000L
+                        if ((now - lastEmitNanos) >= minIntervalNanos) {
+                            val dt = ((now - lastNanos) * 1e-9).toFloat().coerceIn(0f, 0.08f)
+                            dialAmbientTimeSec.floatValue += dt
+                            lastNanos = now
+                            lastEmitNanos = now
+                        }
                     }
-                    lastNanos = now
                 }
             }
         }
@@ -392,6 +406,15 @@ fun OrbitalTakeoffDial(
                     val starRadii = FloatArray(DIAL_STARS.size) { DIAL_STARS[it].radiusDp.dp.toPx() }
                     val starPath = Path()
                     val dashTrackColor = primary.copy(alpha = if (extended.isDark) 0.22f else 0.16f)
+                    val oneDpPx = 1.dp.toPx()
+                    val cometCorePx = 2.4.dp.toPx()
+                    val waveExtraPx = 3.dp.toPx()
+                    val goalTipHaloPx = 6.5.dp.toPx()
+                    val goalTipCorePx = 2.6.dp.toPx()
+                    val chargeTipCorePx = 3.2.dp.toPx()
+                    val shockStroke1Px = 3.4.dp.toPx()
+                    val shockStroke2Px = 2.5.dp.toPx()
+                    val shockStroke3Px = 1.3.dp.toPx()
 
                     onDrawBehind {
                         val ambientT = dialAmbientTimeSec.floatValue
@@ -481,7 +504,7 @@ fun OrbitalTakeoffDial(
                             drawCircle(brush = orbitSweepBrush, radius = orbitR, center = center, style = orbitStroke)
                             translate(center.x + orbitR, center.y) {
                                 drawCircle(brush = cometHaloBrush, radius = cometHaloR, center = Offset.Zero)
-                                drawCircle(color = bright.copy(alpha = 0.95f), radius = 2.4.dp.toPx(), center = Offset.Zero)
+                                drawCircle(color = bright.copy(alpha = 0.95f), radius = cometCorePx, center = Offset.Zero)
                             }
                         }
 
@@ -509,7 +532,7 @@ fun OrbitalTakeoffDial(
                                 if (band > 0.01f) {
                                     val pulse = band * band * (1f - waveAngleFrac * 0.35f)
                                     tickColor = lerp(tickColor, secondary.copy(alpha = 0.95f), pulse)
-                                    extraLen = pulse * 3.dp.toPx()
+                                    extraLen = pulse * waveExtraPx
                                 }
                             }
                             if (charge > 0.004f) {
@@ -523,7 +546,7 @@ fun OrbitalTakeoffDial(
                                         lerp(RocketAccentGold, RocketFlameCore, headBoost * 0.8f + charge * 0.25f)
                                     }
                                     tickColor = lerp(tickColor, chargeCol, 0.88f)
-                                    extraLen = maxOf(extraLen, (2.2f + headBoost * 3.6f + charge * 2.0f).dp.toPx())
+                                    extraLen = maxOf(extraLen, (2.2f + headBoost * 3.6f + charge * 2.0f) * oneDpPx)
                                 }
                             }
                             val tickInner = if (isMajor) majorInner else minorInner
@@ -576,12 +599,12 @@ fun OrbitalTakeoffDial(
                                 )
                                 drawCircle(
                                     color = goalTipColor.copy(alpha = 0.42f * tipAlpha),
-                                    radius = 6.5.dp.toPx(),
+                                    radius = goalTipHaloPx,
                                     center = tip
                                 )
                                 drawCircle(
                                     color = bright.copy(alpha = tipAlpha),
-                                    radius = 2.6.dp.toPx(),
+                                    radius = goalTipCorePx,
                                     center = tip
                                 )
                             }
@@ -609,7 +632,7 @@ fun OrbitalTakeoffDial(
                                 useCenter = false,
                                 topLeft = goalArcTopLeft,
                                 size = goalArcSize,
-                                style = Stroke(width = (10f + charge * 5f).dp.toPx(), cap = StrokeCap.Round)
+                                style = Stroke(width = (10f + charge * 5f) * oneDpPx, cap = StrokeCap.Round)
                             )
                             drawArc(
                                 color = arcColor,
@@ -618,22 +641,22 @@ fun OrbitalTakeoffDial(
                                 useCenter = false,
                                 topLeft = goalArcTopLeft,
                                 size = goalArcSize,
-                                style = Stroke(width = (4.2f + charge * 1.4f).dp.toPx(), cap = StrokeCap.Round)
+                                style = Stroke(width = (4.2f + charge * 1.4f) * oneDpPx, cap = StrokeCap.Round)
                             )
                             val endRad = (sweep - 90f) * (PI / 180.0)
                             val tip = Offset(
                                 center.x + (cos(endRad) * ringR).toFloat(),
                                 center.y + (sin(endRad) * ringR).toFloat()
                             )
-                            drawCircle(color = tipOuter.copy(alpha = 0.78f), radius = (7.5f + charge * 4f).dp.toPx(), center = tip)
-                            drawCircle(color = tipCore, radius = 3.2.dp.toPx(), center = tip)
+                            drawCircle(color = tipOuter.copy(alpha = 0.78f), radius = (7.5f + charge * 4f) * oneDpPx, center = tip)
+                            drawCircle(color = tipCore, radius = chargeTipCorePx, center = tip)
                         }
 
                         // Triple staggered sonic shockwave rings on launch
                         if (drawLaunching) {
-                            drawShockwave(center, dialMaxR, drawT, 0.00f, 0.62f, 0.66f, 0.62f, 3.4.dp.toPx(), primary, 0.84f)
-                            drawShockwave(center, dialMaxR, drawT, 0.08f, 0.64f, 0.62f, 0.56f, 2.5.dp.toPx(), secondary, 0.74f)
-                            drawShockwave(center, dialMaxR, drawT, 0.17f, 0.66f, 0.60f, 0.68f, 1.3.dp.toPx(), bright, 0.48f)
+                            drawShockwave(center, dialMaxR, drawT, 0.00f, 0.62f, 0.66f, 0.62f, shockStroke1Px, primary, 0.84f)
+                            drawShockwave(center, dialMaxR, drawT, 0.08f, 0.64f, 0.62f, 0.56f, shockStroke2Px, secondary, 0.74f)
+                            drawShockwave(center, dialMaxR, drawT, 0.17f, 0.66f, 0.60f, 0.68f, shockStroke3Px, bright, 0.48f)
                         }
                     }
                 }

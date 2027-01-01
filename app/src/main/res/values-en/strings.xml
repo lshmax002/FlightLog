@@ -67,7 +67,7 @@
     <string name="counter_stat_total">Total</string>
     <string name="counter_unit_times">×</string>
     <string name="counter_unit_days">d</string>
-    <string name="counter_detailed_add">Backfill / Note</string>
+    <string name="counter_detailed_add">Add / Note</string>
     <string name="counter_timer_start">Start Timer</string>
     <string name="counter_recent_title">Recent</string>
     <string name="counter_view_all">View All</string>
@@ -412,7 +412,7 @@
     <string name="onboarding_badge">Welcome aboard · 100% Offline</string>
     <string name="onboarding_title">Welcome to FlightLog</string>
     <string name="onboarding_subtitle">Your private offline rhythm &amp; cadence log. Double-encrypted on device, never uploaded.</string>
-    <string name="onboarding_nickname_label">Captain, what should we call you?</string>
+    <string name="onboarding_nickname_label">Your Pilot Callsign</string>
     <string name="onboarding_nickname_hint">Nickname (e.g., Nova, Alex)</string>
     <string name="onboarding_nickname_helper">Used for personalized greetings and debriefs. Editable anytime in Settings.</string>
     <string name="onboarding_start_button">Begin Journey</string>
@@ -502,8 +502,8 @@
     <string name="debrief_shuffle_cd">Next debrief line</string>
     <string name="settings_recording_section">Logging</string>
     <string name="settings_duration_anchor_title">When editing duration</string>
-    <string name="settings_duration_anchor_start">Keep start time fixed</string>
-    <string name="settings_duration_anchor_end">Keep end time fixed</string>
+    <string name="settings_duration_anchor_start">Fix Start Time</string>
+    <string name="settings_duration_anchor_end">Fix End Time</string>
     <string name="settings_duration_anchor_desc_start">Adjusts end time automatically while keeping start time fixed</string>
     <string name="settings_duration_anchor_desc_end">Adjusts start time automatically while keeping end time fixed</string>
     <string name="settings_sound_effects_title">Flight &amp; Rocket SFX</string>
@@ -561,11 +561,11 @@
 
     <!-- In-app APK Share & Export -->
     <string name="settings_share_apk_button">Share APK</string>
-    <string name="settings_save_apk_button">Save Locally</string>
+    <string name="settings_save_apk_button">Save APK</string>
     <string name="settings_apk_preparing">Preparing…</string>
     <string name="settings_apk_share_chooser">Share standalone FlightLog (.apk)</string>
     <string name="settings_apk_share_hint">Exports a clean standalone .apk without any personal data. Runs on Android 9.0+ without Google Play.</string>
-    <string name="settings_apk_share_failed">Could not share APK. Try \"Save Locally\" instead.</string>
+    <string name="settings_apk_share_failed">Could not share APK. Try \"Save APK\" instead.</string>
     <string name="settings_apk_saved">Standalone APK saved. Tap it in your file manager to install.</string>
     <string name="settings_apk_saved_split">Standalone APK saved</string>
     <string name="settings_apk_share_split_hint">Standalone APK ready</string>
@@ -617,7 +617,7 @@
     <string name="onboarding_step_badge_female">Step %1$d / 3 · Crystal Vein Guide</string>
     <string name="onboarding_title_female">Welcome to StarVein</string>
     <string name="onboarding_subtitle_female">Your private offline rhythm &amp; crystal vein log. Double-encrypted on device, never uploaded.</string>
-    <string name="onboarding_nickname_label_female">Miner, what should we call you?</string>
+    <string name="onboarding_nickname_label_female">Your Miner Callsign</string>
     <string name="onboarding_nickname_helper_female">Used for personalized greetings and dig debriefs. Editable anytime in Settings.</string>
     <string name="onboarding_pin_subtitle_female">A 6-digit PIN is required on first launch to keep your vault private</string>
     <string name="onboarding_greeting_preview_female">Hello, Miner %1$s! Ready to explore?</string>
@@ -721,7 +721,7 @@
     <string name="settings_github_subtitle">Source code, artwork &amp; latest standalone APKs</string>
     <string name="settings_github_display_url">github.com/lshmax002/FlightLog</string>
     <string name="settings_github_full_url">https://github.com/lshmax002/FlightLog</string>
-    <string name="settings_github_open_button">Open GitHub Repository</string>
+    <string name="settings_github_open_button">Open on GitHub</string>
     <string name="settings_github_copy_cd">Copy GitHub URL</string>
     <string name="settings_github_copied_toast">Repository link copied to clipboard</string>
     <string name="settings_github_open_failed_toast">Could not open browser; link copied instead</string>
@@ -731,9 +731,9 @@
     <string name="settings_language_desc">Switches app UI, debriefs, and all home widgets instantly</string>
     <string name="cd_switch_language">Switch app language</string>
     <string name="onboarding_step_badge">Step %1$d / 3 · Launch Guide</string>
-    <string name="onboarding_next_to_ref">Next: Reference Group</string>
+    <string name="onboarding_next_to_ref">Next: Reference</string>
     <string name="onboarding_back">Back</string>
-    <string name="onboarding_next_to_pin">Next: Set App Lock</string>
+    <string name="onboarding_next_to_pin">Next: App Lock</string>
     <string name="onboarding_pin_title">Set 6-digit App Lock PIN</string>
     <string name="onboarding_pin_subtitle">A security PIN is required on first launch to protect local privacy</string>
     <string name="onboarding_pin_step_label">Step 3 / 3 · Security</string>

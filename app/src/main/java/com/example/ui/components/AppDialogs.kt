@@ -1,6 +1,8 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import android.os.Build
+import android.view.WindowManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,19 +18,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -37,10 +47,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import com.example.R
 import com.example.model.DurationReferenceGroup
 import com.example.model.MoodTag
 import com.example.ui.theme.LocalFlightLogColors
+import com.example.util.OemCompat
 
 private val DialogButtonShape = RoundedCornerShape(14.dp)
 private val DialogButtonPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
@@ -266,6 +278,171 @@ fun LiquidGlassReferenceGroupOption(
 }
 
 /**
+ * Applies native Android 12+ cross-window background blur (`FLAG_BLUR_BEHIND`) behind a frosted
+ * liquid-glass [Dialog] window when supported by the current device/ROM.
+ */
+@Composable
+internal fun ApplyGlassDialogBlur(
+    isDark: Boolean,
+    blurRadius: Int = 38
+) {
+    val context = LocalContext.current
+    val dialogView = LocalView.current
+    SideEffect {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && OemCompat.supportsLiveBackdrop(context)) {
+            runCatching {
+                val window = (dialogView.parent as? DialogWindowProvider)?.window ?: return@runCatching
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                val params = window.attributes
+                params.blurBehindRadius = blurRadius
+                params.dimAmount = if (isDark) 0.42f else 0.28f
+                window.attributes = params
+            }
+        }
+    }
+}
+
+/**
+ * Luminous frosted liquid-glass confirmation modal dialog with optional circular glass icon orb,
+ * subtle accent sheen, Android 12+ cross-window blur-behind, and vertically stacked action buttons.
+ *
+ * Safe inside compact/freeform small windows via internal vertical scrolling.
+ */
+@Composable
+fun LiquidGlassConfirmDialog(
+    title: String,
+    message: String,
+    confirmText: String,
+    cancelText: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    icon: ImageVector? = null,
+    isDestructive: Boolean = false,
+    isLoading: Boolean = false,
+    confirmEnabled: Boolean = true,
+    cancelEnabled: Boolean = true,
+    dialogTestTag: String? = null,
+    confirmButtonTestTag: String? = null,
+    cancelButtonTestTag: String? = null
+) {
+    val isDark = LocalFlightLogColors.current.isDark
+    val accentColor = if (isDestructive) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+    val dialogShape = remember { RoundedCornerShape(30.dp) }
+
+    Dialog(
+        onDismissRequest = {
+            if (!isLoading && cancelEnabled) {
+                onDismiss()
+            }
+        },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        ApplyGlassDialogBlur(isDark = isDark)
+
+        CompositionLocalProvider(LocalLiquidBackdrop provides null) {
+            val glassTint = if (isDark) {
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.66f)
+            } else {
+                Color.White.copy(alpha = 0.72f)
+            }
+            val glassBorder = if (isDark) {
+                accentColor.copy(alpha = if (isDestructive) 0.36f else 0.34f)
+            } else {
+                Color.White.copy(alpha = 0.92f)
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 392.dp)
+                    .padding(horizontal = 24.dp, vertical = 20.dp)
+                    .liquidGlass(
+                        shape = dialogShape,
+                        tier = LiquidGlassTier.BAR,
+                        tint = glassTint,
+                        borderColor = glassBorder
+                    )
+                    .clip(dialogShape)
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to (if (isDark) accentColor.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.36f)),
+                            0.46f to Color.Transparent,
+                            1.0f to accentColor.copy(alpha = if (isDark) 0.06f else 0.05f)
+                        )
+                    )
+                    .then(if (dialogTestTag != null) Modifier.testTag(dialogTestTag) else Modifier)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 22.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (icon != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .liquidGlass(
+                                    shape = CircleShape,
+                                    tier = LiquidGlassTier.CHIP,
+                                    tint = accentColor.copy(alpha = if (isDark) 0.22f else 0.14f),
+                                    borderColor = accentColor.copy(alpha = if (isDark) 0.44f else 0.34f)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(22.dp))
+                    DialogActionColumn {
+                        DialogActionButton(
+                            text = confirmText,
+                            onClick = onConfirm,
+                            style = if (isDestructive) DialogActionStyle.DESTRUCTIVE else DialogActionStyle.PRIMARY,
+                            enabled = confirmEnabled,
+                            isLoading = isLoading,
+                            testTag = confirmButtonTestTag
+                        )
+                        DialogActionButton(
+                            text = cancelText,
+                            onClick = onDismiss,
+                            style = DialogActionStyle.OUTLINED,
+                            enabled = cancelEnabled && !isLoading,
+                            testTag = cancelButtonTestTag
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * Secondary confirmation dialog shown before closing an editor surface.
  *
  * Rendered inside a luminous frosted liquid-glass dialog container with vertically stacked
@@ -286,6 +463,8 @@ fun UnsavedChangesDialog(
     discardButtonTestTag: String? = null
 ) {
     val view = LocalView.current
+    val isDark = LocalFlightLogColors.current.isDark
+    val primary = MaterialTheme.colorScheme.primary
     val showSaveOption = hasUnsavedContent && onSave != null
     val dialogShape = remember { RoundedCornerShape(30.dp) }
     Dialog(
@@ -297,22 +476,44 @@ fun UnsavedChangesDialog(
         },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ApplyGlassDialogBlur(isDark = isDark)
+
         CompositionLocalProvider(LocalLiquidBackdrop provides null) {
+            val glassTint = if (isDark) {
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.66f)
+            } else {
+                Color.White.copy(alpha = 0.72f)
+            }
+            val glassBorder = if (isDark) {
+                primary.copy(alpha = 0.34f)
+            } else {
+                Color.White.copy(alpha = 0.92f)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 392.dp)
-                    .padding(horizontal = 24.dp, vertical = 24.dp)
+                    .padding(horizontal = 24.dp, vertical = 20.dp)
                     .liquidGlass(
                         shape = dialogShape,
-                        tier = LiquidGlassTier.BAR
+                        tier = LiquidGlassTier.BAR,
+                        tint = glassTint,
+                        borderColor = glassBorder
                     )
                     .clip(dialogShape)
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to (if (isDark) primary.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.32f)),
+                            0.45f to Color.Transparent,
+                            1.0f to primary.copy(alpha = if (isDark) 0.05f else 0.04f)
+                        )
+                    )
                     .then(if (dialogTestTag != null) Modifier.testTag(dialogTestTag) else Modifier)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 22.dp, vertical = 22.dp)
                 ) {
                     Text(

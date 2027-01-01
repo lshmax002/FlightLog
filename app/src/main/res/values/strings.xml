@@ -412,7 +412,7 @@
     <string name="onboarding_badge">欢迎登机 · 100% 离线私密</string>
     <string name="onboarding_title">欢迎来到航迹</string>
     <string name="onboarding_subtitle">你的私人离线节律与频率日志。所有记录经硬件级双重加密仅存于本机，绝不联网上传。</string>
-    <string name="onboarding_nickname_label">机长，怎么称呼你？</string>
+    <string name="onboarding_nickname_label">怎么称呼你，机长？</string>
     <string name="onboarding_nickname_hint">输入昵称（例如：星河、Alex）</string>
     <string name="onboarding_nickname_helper">用于每次解锁时的专属问候与计时点评，可随时在设置中修改。</string>
     <string name="onboarding_start_button">开启航程</string>
@@ -502,8 +502,8 @@
     <string name="debrief_shuffle_cd">换一句点评</string>
     <string name="settings_recording_section">记录偏好</string>
     <string name="settings_duration_anchor_title">修改持续时间时</string>
-    <string name="settings_duration_anchor_start">默认开始时间不变</string>
-    <string name="settings_duration_anchor_end">默认结束时间不变</string>
+    <string name="settings_duration_anchor_start">固定开始时间</string>
+    <string name="settings_duration_anchor_end">固定结束时间</string>
     <string name="settings_duration_anchor_desc_start">调整时长时保持开始时间不变，自动调整结束时间</string>
     <string name="settings_duration_anchor_desc_end">调整时长时保持结束时间不变，自动调整开始时间</string>
     <string name="settings_sound_effects_title">飞行与火箭音效</string>
@@ -561,7 +561,7 @@
 
     <!-- In-app APK Share & Export -->
     <string name="settings_share_apk_button">分享安装包</string>
-    <string name="settings_save_apk_button">保存到本地</string>
+    <string name="settings_save_apk_button">保存安装包</string>
     <string name="settings_apk_preparing">正在准备…</string>
     <string name="settings_apk_share_chooser">分享航迹独立安装包 (.apk)</string>
     <string name="settings_apk_share_hint">导出完整独立的单文件安装包（.apk），不含任何个人记录。可直接在 Android 9.0+ 任意设备安装运行，无需依赖 Google Play。如聊天工具拦截安装包，建议使用系统互传、蓝牙或点击「保存到本地」。</string>
@@ -617,7 +617,7 @@
     <string name="onboarding_step_badge_female">步骤 %1$d / 3 · 矿脉探索向导</string>
     <string name="onboarding_title_female">欢迎来到矿脉</string>
     <string name="onboarding_subtitle_female">你的私人离线节律与矿脉日志。所有记录经硬件级双重加密仅存于本机，绝不联网上传。</string>
-    <string name="onboarding_nickname_label_female">矿工，怎么称呼你？</string>
+    <string name="onboarding_nickname_label_female">怎么称呼你，矿工？</string>
     <string name="onboarding_nickname_helper_female">用于每次解锁时的专属问候与矿井调度简评，可随时在设置中修改。</string>
     <string name="onboarding_pin_subtitle_female">首次挖掘必须设置安全密码（不可跳过），保障本地隐私</string>
     <string name="onboarding_greeting_preview_female">你好，矿工 %1$s！准备好下井挖掘了吗</string>
@@ -731,9 +731,9 @@
     <string name="settings_language_desc">即时切换应用、复盘文案与全部桌面小组件语言</string>
     <string name="cd_switch_language">切换中英文语言</string>
     <string name="onboarding_step_badge">步骤 %1$d / 3 · 航迹起航向导</string>
-    <string name="onboarding_next_to_ref">下一步：选择参考人群</string>
+    <string name="onboarding_next_to_ref">下一步 · 参考标准</string>
     <string name="onboarding_back">上一步</string>
-    <string name="onboarding_next_to_pin">下一步：设置应用锁</string>
+    <string name="onboarding_next_to_pin">下一步 · 安全锁</string>
     <string name="onboarding_pin_title">设置 6 位应用锁密码</string>
     <string name="onboarding_pin_subtitle">首次起飞必须设置安全密码（不可跳过），保障本地隐私</string>
     <string name="onboarding_pin_step_label">步骤 3 / 3 · 安全保护</string>

@@ -173,4 +173,8 @@ class SettingsViewModel(
     fun setLanguage(language: AppLanguage) {
         viewModelScope.launch { preferencesRepository.setLanguage(language) }
     }
+
+    suspend fun setLanguageAndAwait(language: AppLanguage) {
+        preferencesRepository.setLanguage(language)
+    }
 }

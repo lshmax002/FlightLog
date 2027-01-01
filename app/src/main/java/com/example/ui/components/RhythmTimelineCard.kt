@@ -188,13 +188,18 @@ fun RhythmTimelineCard(
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var lastNanos = 0L
+            var lastEmitNanos = 0L
             while (true) {
                 withFrameNanos { nowNanos ->
-                    if (lastNanos != 0L) {
+                    if (lastNanos != 0L && (nowNanos - lastEmitNanos) >= 32_000_000L) {
                         val dt = ((nowNanos - lastNanos) * 1e-9).toFloat().coerceIn(0f, 0.08f)
                         ambientSeconds.floatValue += dt
+                        lastNanos = nowNanos
+                        lastEmitNanos = nowNanos
+                    } else if (lastNanos == 0L) {
+                        lastNanos = nowNanos
+                        lastEmitNanos = nowNanos
                     }
-                    lastNanos = nowNanos
                 }
             }
         }

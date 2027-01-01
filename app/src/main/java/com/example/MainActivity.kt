@@ -3,7 +3,6 @@ package com.example
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -121,6 +120,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -129,12 +129,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -168,6 +170,7 @@ import com.example.ui.components.FlightMotion
 import com.example.ui.components.FloatingLiquidBottomBar
 import com.example.ui.components.FloatingLiquidNavigationRail
 import com.example.ui.components.InteractiveTopBarLogo
+import com.example.ui.components.LanguageSwitchOverlay
 import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.LocalBottomGlassBarInset
 import com.example.ui.components.LocalLiquidBackdrop
@@ -201,11 +204,13 @@ import com.example.ui.theme.LocalFlightLogColors
 import com.example.util.AppIconSwitcher
 import com.example.util.AppLocaleHelper
 import com.example.util.FlightSoundEffects
+import com.example.util.LanguageTransitionPhase
 import com.example.util.OemCompat
 import com.example.viewmodel.FlightLogViewModel
 import com.example.viewmodel.FlightUiEvent
 import com.example.viewmodel.SettingsViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.widget.FlightWidgetUpdater
@@ -251,6 +256,7 @@ class MainActivity : ComponentActivity() {
     private var latestGender: UserGender = UserGender.MALE
     private var preferencesLoaded: Boolean = false
     private var attachedLanguage: AppLanguage = AppLanguage.ZH_CN
+    private var languageSwitchJob: Job? = null
 
     override fun attachBaseContext(newBase: Context) {
         val savedLanguage = AppLocaleHelper.readPersistedLanguage(newBase)
@@ -260,9 +266,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
         val initialDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         enableEdgeToEdge(
@@ -342,33 +345,79 @@ class MainActivity : ComponentActivity() {
             val initialLanguage = remember { attachedLanguage }
             var activeLanguageOverride by remember { mutableStateOf<AppLanguage?>(null) }
             val effectiveLanguage = activeLanguageOverride ?: if (preferences.loaded) preferences.language else initialLanguage
-            LaunchedEffect(preferences.loaded, preferences.language) {
+            LaunchedEffect(preferences.loaded, preferences.language, activeLanguageOverride) {
                 if (preferences.loaded) {
-                    activeLanguageOverride = null
-                    AppLocaleHelper.savePersistedLanguage(applicationContext, preferences.language)
+                    val override = activeLanguageOverride
+                    if (override == null) {
+                        AppLocaleHelper.savePersistedLanguage(applicationContext, preferences.language)
+                    } else if (preferences.language == override) {
+                        activeLanguageOverride = null
+                    }
                 }
             }
             SideEffect {
                 AppLocaleHelper.syncRuntimeLanguage(effectiveLanguage)
             }
-            val localizedContext = remember(effectiveLanguage, context) {
-                if (effectiveLanguage == attachedLanguage) context
-                else AppLocaleHelper.wrapContext(context, effectiveLanguage)
+            val currentConfig = LocalConfiguration.current
+            val localizedContext = remember(effectiveLanguage, context, currentConfig) {
+                val configLocale = if (!currentConfig.locales.isEmpty) currentConfig.locales[0] else null
+                if (effectiveLanguage == attachedLanguage && configLocale == effectiveLanguage.locale) {
+                    context
+                } else {
+                    AppLocaleHelper.wrapActivityContext(context, effectiveLanguage, currentConfig)
+                }
+            }
+            val localizedConfig = remember(effectiveLanguage, context, currentConfig) {
+                AppLocaleHelper.localizedConfiguration(context, effectiveLanguage, currentConfig)
             }
 
-            CompositionLocalProvider(LocalContext provides localizedContext) {
+            val transitionState by AppLocaleHelper.transitionFlow.collectAsStateWithLifecycle()
+            val latestLanguage by rememberUpdatedState(effectiveLanguage)
+            val latestDark by rememberUpdatedState(isDark)
+            val latestIsFemale by rememberUpdatedState(effectiveGender == UserGender.FEMALE)
+
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedConfig
+            ) {
                 FlightLogTheme(themeMode = preferences.themeMode, gender = effectiveGender) {
-                    AppRoot(
-                        preferences = preferences,
-                        settingsViewModel = settingsViewModel,
-                        activeLanguage = effectiveLanguage,
-                        onLanguageChange = { newLang ->
-                            activeLanguageOverride = newLang
-                            AppLocaleHelper.savePersistedLanguage(applicationContext, newLang)
-                            settingsViewModel.setLanguage(newLang)
-                        },
-                        onOnboardingGenderPreview = { onboardingPreviewGender = it }
-                    )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AppRoot(
+                            preferences = preferences,
+                            settingsViewModel = settingsViewModel,
+                            activeLanguage = effectiveLanguage,
+                            onLanguageChange = { newLang ->
+                                val fromLang = latestLanguage
+                                if (newLang != fromLang &&
+                                    AppLocaleHelper.beginLanguageTransitionIfIdle(
+                                        from = fromLang,
+                                        to = newLang,
+                                        isDark = latestDark,
+                                        isFemale = latestIsFemale
+                                    )
+                                ) {
+                                    languageSwitchJob?.cancel()
+                                    languageSwitchJob = lifecycleScope.launch {
+                                        delay(380L)
+                                        AppLocaleHelper.markLanguageTransitionHolding()
+                                        activeLanguageOverride = newLang
+                                        attachedLanguage = newLang
+                                        AppLocaleHelper.savePersistedLanguageSync(applicationContext, newLang)
+                                        runCatching { settingsViewModel.setLanguageAndAwait(newLang) }
+                                        delay(220L)
+                                        AppLocaleHelper.beginLanguageTransitionExit()
+                                    }
+                                }
+                            },
+                            onOnboardingGenderPreview = { onboardingPreviewGender = it },
+                            isChangingConfigurationsProvider = { isChangingConfigurations }
+                        )
+
+                        LanguageSwitchOverlay(
+                            state = transitionState,
+                            onExitComplete = { AppLocaleHelper.clearLanguageTransition() }
+                        )
+                    }
                 }
             }
         }
@@ -412,7 +461,8 @@ private fun AppRoot(
     settingsViewModel: SettingsViewModel,
     activeLanguage: AppLanguage = AppLanguage.ZH_CN,
     onLanguageChange: (AppLanguage) -> Unit = {},
-    onOnboardingGenderPreview: (UserGender?) -> Unit = {}
+    onOnboardingGenderPreview: (UserGender?) -> Unit = {},
+    isChangingConfigurationsProvider: () -> Boolean = { false }
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
@@ -435,7 +485,8 @@ private fun AppRoot(
                     is ApkShareHelper.SaveResult.Saved -> R.string.settings_apk_saved
                     ApkShareHelper.SaveResult.Failed -> R.string.settings_apk_save_failed
                 }
-                Toast.makeText(appContext, msgRes, Toast.LENGTH_LONG).show()
+                val locToastCtx = AppLocaleHelper.wrapContext(appContext, AppLocaleHelper.currentLanguage)
+                Toast.makeText(appContext, locToastCtx.getString(msgRes), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -443,24 +494,29 @@ private fun AppRoot(
         if (!isSavingApk) {
             val snapshot = ApkShareHelper.inspectPackage(appContext)
             if (snapshot == null) {
-                Toast.makeText(appContext, R.string.settings_apk_save_failed, Toast.LENGTH_LONG).show()
+                val locToastCtx = AppLocaleHelper.wrapContext(appContext, AppLocaleHelper.currentLanguage)
+                Toast.makeText(appContext, locToastCtx.getString(R.string.settings_apk_save_failed), Toast.LENGTH_LONG).show()
             } else {
                 val launched = runCatching {
                     saveApkLauncher.launch(snapshot)
                     true
                 }.getOrDefault(false)
                 if (!launched) {
-                    Toast.makeText(appContext, R.string.settings_apk_save_failed, Toast.LENGTH_LONG).show()
+                    val locToastCtx = AppLocaleHelper.wrapContext(appContext, AppLocaleHelper.currentLanguage)
+                    Toast.makeText(appContext, locToastCtx.getString(R.string.settings_apk_save_failed), Toast.LENGTH_LONG).show()
                 }
             }
         }
     }
 
-    // Re-lock whenever returning from background if PIN is enabled
+    // Re-lock whenever returning from background if PIN is enabled (ignore recreate/config changes)
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, preferences.pinEnabled) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && preferences.pinEnabled) {
+            if (event == Lifecycle.Event.ON_STOP &&
+                preferences.pinEnabled &&
+                !isChangingConfigurationsProvider()
+            ) {
                 isPinUnlocked = false
             }
         }
@@ -596,6 +652,7 @@ private fun FlightLogShell(
     onNavTransitioningChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val currentContext by rememberUpdatedState(context)
     val view = LocalView.current
     val viewModel: FlightLogViewModel = viewModel(
         factory = viewModelFactory {
@@ -619,7 +676,7 @@ private fun FlightLogShell(
     val pagerState = rememberPagerState(initialPage = 0) { MainTab.entries.size }
     val pagerScope = rememberCoroutineScope()
     val navDestRoute = backStackEntry?.destination?.route
-    val isTopLevel = navDestRoute == null || navDestRoute == ROUTE_MAIN_TABS
+    val isTopLevel = navDestRoute == ROUTE_MAIN_TABS
     val isPagerScrolling by remember { derivedStateOf { pagerState.isScrollInProgress } }
     LaunchedEffect(isPagerScrolling, isTopLevel) {
         onPagerBusyChanged(isTopLevel && isPagerScrolling)
@@ -845,35 +902,35 @@ private fun FlightLogShell(
                 is FlightUiEvent.FavoriteToggled -> Unit
                 is FlightUiEvent.RecentVisibilityUpdated -> {
                     if (!event.hidden) {
-                        showToast(context.getString(R.string.recent_unhidden_toast))
+                        showToast(currentContext.getString(R.string.recent_unhidden_toast))
                     }
                 }
                 is FlightUiEvent.RecentAllRestored -> {
-                    showToast(context.getString(R.string.recent_all_restored_toast, event.count))
+                    showToast(currentContext.getString(R.string.recent_all_restored_toast, event.count))
                 }
                 is FlightUiEvent.RecentEntriesRestored -> {
-                    showToast(context.getString(R.string.recent_selected_restored_toast, event.count))
+                    showToast(currentContext.getString(R.string.recent_selected_restored_toast, event.count))
                 }
                 FlightUiEvent.EntryDeleted,
                 is FlightUiEvent.EntrySwipeDeleted -> {
                     activeDeleteFx = DeleteSuccessEvent(
                         id = System.nanoTime(),
-                        label = context.getString(R.string.detail_deleted_toast)
+                        label = currentContext.getString(R.string.detail_deleted_toast)
                     )
                 }
                 is FlightUiEvent.BatchDeleted -> {
                     activeDeleteFx = DeleteSuccessEvent(
                         id = System.nanoTime(),
-                        label = context.getString(R.string.batch_deleted_toast, event.count)
+                        label = currentContext.getString(R.string.batch_deleted_toast, event.count)
                     )
                 }
                 FlightUiEvent.AllCleared -> {
                     activeDeleteFx = DeleteSuccessEvent(
                         id = System.nanoTime(),
-                        label = context.getString(R.string.all_cleared_toast)
+                        label = currentContext.getString(R.string.all_cleared_toast)
                     )
                 }
-                FlightUiEvent.Error -> showToast(context.getString(R.string.error_write_failed), isError = true)
+                FlightUiEvent.Error -> showToast(currentContext.getString(R.string.error_write_failed), isError = true)
             }
         }
     }
@@ -886,14 +943,16 @@ private fun FlightLogShell(
         }
     }
 
+    var pagerScrollJob by remember { mutableStateOf<Job?>(null) }
     fun navigateToTab(route: String) {
         val targetIndex = tabIndexOf(route).coerceAtLeast(0)
         val currentlyOnMainTabs = navController.currentBackStackEntry?.destination?.route == ROUTE_MAIN_TABS
+        pagerScrollJob?.cancel()
         if (!currentlyOnMainTabs) {
             navController.popBackStack(ROUTE_MAIN_TABS, inclusive = false)
-            pagerScope.launch { pagerState.scrollToPage(targetIndex) }
-        } else if (pagerState.currentPage != targetIndex) {
-            pagerScope.launch {
+            pagerScrollJob = pagerScope.launch { pagerState.scrollToPage(targetIndex) }
+        } else if (pagerState.currentPage != targetIndex || pagerState.currentPageOffsetFraction != 0f) {
+            pagerScrollJob = pagerScope.launch {
                 pagerState.animateScrollToPage(
                     page = targetIndex,
                     animationSpec = spring(
@@ -1120,7 +1179,7 @@ private fun FlightLogShell(
                                                             }
                                                         }
                                                         val customNote = if (latestIsFemale) {
-                                                            context.getString(R.string.geyser_launch_entry_note)
+                                                            currentContext.getString(R.string.geyser_launch_entry_note)
                                                         } else {
                                                             null
                                                         }
@@ -1281,7 +1340,7 @@ private fun FlightLogShell(
                                             true
                                         },
                                         onFailure = {
-                                            showToast(context.getString(R.string.settings_pin_rotate_failed))
+                                            showToast(currentContext.getString(R.string.settings_pin_rotate_failed))
                                             false
                                         }
                                     )
@@ -1641,6 +1700,8 @@ private fun MainTopBar(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = foregroundColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             val clusterShape = remember { RoundedCornerShape(999.dp) }

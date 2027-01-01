@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -325,7 +326,7 @@ fun CounterScreen(
                                         interactionSource = addInteraction,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(50.dp)
+                                            .heightIn(min = 50.dp)
                                             .testTag("detailed_add_button"),
                                         shape = RoundedCornerShape(18.dp),
                                         tier = LiquidGlassTier.BUTTON,
@@ -335,7 +336,7 @@ fun CounterScreen(
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.Center,
-                                            modifier = Modifier.padding(horizontal = 12.dp)
+                                            modifier = Modifier.padding(horizontal = 8.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Add,
@@ -347,7 +348,10 @@ fun CounterScreen(
                                             Text(
                                                 text = stringResource(R.string.counter_detailed_add),
                                                 style = MaterialTheme.typography.labelLarge,
-                                                color = MaterialTheme.colorScheme.onSurface
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -404,7 +408,10 @@ fun CounterScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                                    Row(
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
                                         InlineMetric(
                                             label = stringResource(R.string.counter_stat_longest),
                                             value = "${summary.longestCalmDays}${stringResource(R.string.counter_unit_days)}"
@@ -439,12 +446,17 @@ fun CounterScreen(
                                             else stringResource(R.string.counter_weekly_goal_label),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = if (isOver) MaterialTheme.colorScheme.error
-                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                                         )
                                         Text(
                                             text = "${summary.weekCount} / ${preferences.weeklyGoal}",
                                             style = MonoReadoutStyle,
-                                            color = goalAccent
+                                            color = goalAccent,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(7.dp))
@@ -468,12 +480,17 @@ fun CounterScreen(
                                         Text(
                                             text = stringResource(R.string.settings_quiet_goal_title),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                                         )
                                         Text(
                                             text = "${summary.currentCalmDays} / ${preferences.quietGoalDays}${stringResource(R.string.counter_unit_days)}",
                                             style = MonoReadoutStyle,
-                                            color = MaterialTheme.colorScheme.secondary
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(7.dp))
@@ -682,7 +699,7 @@ private fun RecentAllHiddenCard(
                         onRestoreAll()
                     },
                     modifier = Modifier
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("restore_all_recent_button"),
                     shape = RoundedCornerShape(999.dp),
                     tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
@@ -693,7 +710,9 @@ private fun RecentAllHiddenCard(
                         text = stringResource(R.string.recent_restore_all_button),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 18.dp)
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -896,18 +915,26 @@ private fun StopwatchActionButton(
 @Composable
 private fun PulsingRecordingDot(color: Color) {
     val isPageActive = LocalPageActive.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val pulsePhase = remember { mutableFloatStateOf(0.5f) }
-    LaunchedEffect(isPageActive) {
+    LaunchedEffect(isPageActive, lifecycleOwner) {
         if (!isPageActive) return@LaunchedEffect
-        var elapsed = 0f
-        var lastNanos = 0L
-        while (true) {
-            withFrameNanos { now ->
-                if (lastNanos != 0L) {
-                    elapsed += ((now - lastNanos) * 1e-9).toFloat().coerceIn(0f, 0.05f)
-                    pulsePhase.floatValue = 0.675f - 0.325f * cos(elapsed * (PI.toFloat() / 0.72f))
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var elapsed = 0f
+            var lastNanos = 0L
+            var lastEmitNanos = 0L
+            while (true) {
+                withFrameNanos { now ->
+                    if (lastNanos == 0L) {
+                        lastNanos = now
+                        lastEmitNanos = now
+                    } else if ((now - lastEmitNanos) >= 32_000_000L) {
+                        elapsed += ((now - lastNanos) * 1e-9).toFloat().coerceIn(0f, 0.08f)
+                        pulsePhase.floatValue = 0.675f - 0.325f * cos(elapsed * (PI.toFloat() / 0.72f))
+                        lastNanos = now
+                        lastEmitNanos = now
+                    }
                 }
-                lastNanos = now
             }
         }
     }
@@ -1199,13 +1226,15 @@ private fun TelemetryMiniCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 12.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.Start
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(6.dp))
             Row(
@@ -1221,6 +1250,8 @@ private fun TelemetryMiniCard(
                     text = unit,
                     style = MaterialTheme.typography.bodySmall,
                     color = LocalFlightLogColors.current.mutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(bottom = 3.dp)
                 )
             }
@@ -1238,13 +1269,17 @@ private fun InlineMetric(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = value,
             style = MonoReadoutStyle.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

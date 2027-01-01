@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -49,8 +50,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Check
@@ -110,6 +113,7 @@ import com.example.model.EntryConstraints
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.util.findActivity
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -174,7 +178,7 @@ fun PinLockScreen(
     val scope = rememberCoroutineScope()
 
     BackHandler(enabled = true) {
-        (context as? Activity)?.moveTaskToBack(true)
+        context.findActivity()?.moveTaskToBack(true)
     }
 
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -310,6 +314,7 @@ fun PinLockScreen(
             .testTag("pin_lock_screen")
     ) {
         val isShortScreen = maxHeight < 700.dp
+        val isUltraShort = maxHeight < 580.dp
         val outerBackdrop = LocalLiquidBackdrop.current
         val pinDecorBackdrop = if (outerBackdrop != null) rememberLayerBackdrop() else null
         val combinedPinBackdrop = if (outerBackdrop != null && pinDecorBackdrop != null) {
@@ -436,6 +441,7 @@ fun PinLockScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (isUltraShort) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = if (isShortScreen) 14.dp else 22.dp),
@@ -539,7 +545,11 @@ fun PinLockScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(if (isShortScreen) 0.6f else 1f))
+            if (isUltraShort) {
+                Spacer(modifier = Modifier.height(14.dp))
+            } else {
+                Spacer(modifier = Modifier.weight(if (isShortScreen) 0.6f else 1f))
+            }
 
             PinPadContent(
                 modifier = Modifier.graphicsLayer {
@@ -628,7 +638,11 @@ fun PinLockScreen(
                 }
             )
 
-            Spacer(modifier = Modifier.weight(if (isShortScreen) 0.5f else 0.9f))
+            if (isUltraShort) {
+                Spacer(modifier = Modifier.height(14.dp))
+            } else {
+                Spacer(modifier = Modifier.weight(if (isShortScreen) 0.5f else 0.9f))
+            }
 
             // Subtle reminder: no bypass/reset on lock screen
             Text(
@@ -1095,7 +1109,7 @@ fun PinPadContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = if (errorText != null) errorColor else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.height(20.dp)
+                modifier = Modifier.heightIn(min = 20.dp)
             )
         }
 
