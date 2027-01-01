@@ -94,6 +94,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.domain.DateTimeUtils
 import com.example.domain.FlightDebriefEngine
@@ -104,6 +105,7 @@ import com.example.model.FlightEntry
 import com.example.model.MoodTag
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.util.AppLocaleHelper
 import java.util.Calendar
 import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
@@ -135,6 +137,7 @@ fun EntryEditorSheet(
 ) {
     val isFemale = gender == com.example.model.UserGender.FEMALE
     val view = LocalView.current
+    val activeLanguage by AppLocaleHelper.languageFlow.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val extended = LocalFlightLogColors.current
@@ -1181,7 +1184,7 @@ fun EntryEditorSheet(
     }
 
         if (showDiscardDialog) {
-            val elapsedReadable = remember(stopwatchElapsedSeconds, stopwatchElapsedMillis) {
+            val elapsedReadable = remember(stopwatchElapsedSeconds, stopwatchElapsedMillis, activeLanguage) {
                 if (stopwatchElapsedMillis != null) {
                     DateTimeUtils.formatStopwatchMillis(stopwatchElapsedMillis)
                 } else {

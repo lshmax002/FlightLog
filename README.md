@@ -1,16 +1,16 @@
 <p align="center">
-  <img src="./src/assets/images/hangji_cover_v2_1798117265722.jpg" alt="航迹 V50 横版封面 · 潇洒行书 × FLIGHTLOG 英文双语" width="100%" />
+  <img src="./src/assets/images/hangji_cover_v2_1798117265722.jpg" alt="航迹 V52 横版封面 · 潇洒行书 × FLIGHTLOG 英文双语" width="100%" />
 </p>
 
-<h1 align="center">✈️ 航迹 (FlightLog) · V50</h1>
+<h1 align="center">✈️ 航迹 (FlightLog) · V52</h1>
 
 <p align="center">
   <b>🌌 100% 离线私密的个人节律与频率记录 Android 原生应用 ヾ(≧▽≦*)o</b><br/>
-  不联网 📵 · 零危险权限 🛡️ · 零谷歌服务 🚫 · 硬件级双层加密 🔐 · 中英原生双语 🌐 · 液态玻璃弹窗与胶囊导航 🫧 · 小窗/分屏适配 📱 · 纯程序化 3D 动效 ✈️
+  不联网 📵 · 零危险权限 🛡️ · 零谷歌服务 🚫 · 硬件级双层加密 🔐 · 全量中英原生双语 🌐 · 液态玻璃弹窗与胶囊导航 🫧 · 小窗/分屏适配 📱 · 纯程序化 3D 动效 ✈️
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/版本-V50-5B8DEF?style=flat-square" alt="Version V50" />
+  <img src="https://img.shields.io/badge/版本-V52-5B8DEF?style=flat-square" alt="Version V52" />
   <img src="https://img.shields.io/badge/语言-简体中文_·_English-8B5CF6?style=flat-square" alt="ZH/EN Bilingual" />
   <img src="https://img.shields.io/badge/Android-7.0%2B_(API_24–36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 7.0+" />
   <img src="https://img.shields.io/badge/离线运行-100%25_零网络-FF8A65?style=flat-square" alt="100% Offline" />
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="#-v50-重磅更新亮点">🆕 V50 新特性</a> ·
+  <a href="#-v52-重磅更新亮点">🆕 V52 新特性</a> ·
   <a href="#-视觉海报封面与多表情包合集">🎨 视觉与表情包</a> ·
   <a href="#-核心功能全景详解">✨ 核心功能</a> ·
   <a href="#3--全局中英双语与母语级简评引擎">🌐 双语简评</a> ·
@@ -33,8 +33,8 @@
 
 ## 🧭 目录导航
 
-- [👋 关于「航迹」V50](#-关于航迹v50)
-- [🆕 V50 重磅更新亮点](#-v50-重磅更新亮点)
+- [👋 关于「航迹」V52](#-关于航迹v52)
+- [🆕 V52 重磅更新亮点](#-v52-重磅更新亮点)
 - [🎨 视觉海报、封面与多表情包合集](#-视觉海报封面与多表情包合集)
 - [✨ 核心功能全景详解](#-核心功能全景详解)
   - [1. 极致离线隐私与硬件级双层加密架构](#1--极致离线隐私与硬件级双层加密架构)
@@ -57,9 +57,9 @@
 
 ---
 
-## 👋 关于「航迹」V50
+## 👋 关于「航迹」V52
 
-哈喽，欢迎来到 **航迹 (FlightLog) · V50** 的代码仓库！(｡･ω･｡)ﾉ♡
+哈喽，欢迎来到 **航迹 (FlightLog) · V52** 的代码仓库！(｡･ω･｡)ﾉ♡
 
 **航迹 (FlightLog)** 是一款专为重视 **数据主权、离线安全、双语质感与交互仪式感** 的用户打造的 **100% 离线 Android 原生应用**。项目采用 Kotlin + Jetpack Compose + Material 3 独立构建，融合 `kyant.backdrop` 液态玻璃视觉、纯矢量程序化 3D 动效、8 秒星际跃迁开场动画与硬件级双层 AEAD 加密架构。
 
@@ -70,7 +70,7 @@
 | 📵 **绝对离线** | 在 Manifest 中显式剔除 `INTERNET`、`ACCESS_NETWORK_STATE`、`AD_ID` 等权限，应用在物理层面无法发起任何网络请求。 |
 | 🔐 **零万能密钥** | 全部记录、备注、偏好与小组件快照采用「**用户 6 位 PIN 派生密钥 + 硬件安全芯片二次封装**」双层 AEAD 加密，无任何开发者后门。 |
 | 🚫 **零追踪零依赖** | 不接入 Firebase、Google Play Services、第三方统计或广告 SDK，强制禁用系统自动云备份（`allowBackup=false`）与跨设备迁移。 |
-| 🌐 **原生双语体验** | **简体中文 / English** 全局即时切换（首启严格默认简体中文），连同 4 种桌面小组件与 128 条母语级重写简评文案一并生效。 |
+| 🌐 **原生双语体验** | **简体中文 / English** 全局即时切换（首启严格默认简体中文），覆盖所有二级菜单、弹窗、选择器、4 种桌面小组件与 128 条母语级重写简评文案。 |
 | ✨ **有温度的仪式感** | 拒绝冰冷表格——提供双身份宇宙（机长版 / 矿工版）、四幕星际开场动画、纯代码 3D 纸飞机、动态导航胶囊、秘密视差徽章、定制合成音效与 3 套贴纸表情包。 |
 
 > 🧑‍💻 本项目是一个持续打磨、从想法到动效、双语与加密架构一步步成长起来的独立作品。如果你喜欢它的设计、动效、流畅度或表情包，欢迎点个 **Star ⭐** 鼓励一下～(๑•̀ㅂ•́)و✧  
@@ -78,46 +78,41 @@
 
 ---
 
-## 🆕 V50 重磅更新亮点
+## 🆕 V52 重磅更新亮点
 
-**V50** 聚焦于 **液态玻璃弹窗体系升级 × 运行效率与帧率调优 × 丝滑双语切换 × 手机小窗多窗口适配** ✨
+**V52** 重点完成 **全量二级菜单与弹窗英文适配贯通 × 子界面缓存文本实时响应式刷新 × 设置页开源仓库名片**，让中英热切换真正做到无死角、零残留 ✨
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h4>🫧 液态玻璃删除二次确认弹窗</h4>
-      <p>全新封装 <code>LiquidGlassConfirmDialog</code>，将 <b>详情单条删除、历史批量删除、设置清空全部记录</b> 三处高危确认框全面升级为磨砂液态玻璃模态框：搭载 Android 12+ 原生 <code>FLAG_BLUR_BEHIND</code> 跨窗口背景模糊、圆形玻璃警示徽标、柔和渐变高光与纵向堆叠玻璃按钮，同步为未保存退出确认框补齐背景模糊。</p>
+      <h4>🌐 二级菜单、弹窗与选择器全量英文适配</h4>
+      <p>在根容器 <code>CompositionLocalProvider</code> 补全 <b><code>LocalResources</code> 动态资源绑定</b>，并在 <code>AppLocaleHelper</code> 中统一同步运行时 <code>Locale.setDefault(...)</code>。从中文热切英文后，<b>呼号编辑弹窗、参考人群选择、清空/删除二次确认框、PIN 管理弹窗、小组件指引、系统日期时间选择器（DatePicker / TimePicker）</b> 即时切为纯正英文，不再残留中文文案。</p>
     </td>
     <td width="50%" valign="top">
-      <h4>🌐 单次过场双语切换 & 零跳闪</h4>
-      <p>重构 <code>LanguageSwitchOverlay</code> 切换时序，彻底消除从中文切英文时误播“正在切换至中文”的双重过场问题；深浅双主题全屏星轨/云雾过场平滑遮蔽顶底导航栏重排，切换过程丝滑连贯、一气呵成。</p>
+      <h4>⚡ 全子界面与图表缓存文案响应式刷新</h4>
+      <p>全面排查并补齐所有依赖语言状态的 <code>remember</code> 与 <code>AnimatedContent</code> 缓存键，覆盖 <b>趋势分析表头与图表（<code>TrendsScreen</code> / <code>TrendCharts</code>）、历史月历与分日列表（<code>HistoryScreen</code>）、记录详情与节律分布曲线（<code>EntryDetailScreen</code> / <code>RhythmTimelineCard</code>）、首页最近恢复多选框（<code>RestoreRecentSelectionDialog</code>）、PIN 锁定倒计时、彩蛋徽章与补录抽屉</b>。</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h4>📱 手机小窗 / 自由窗口 & 双语排版精修</h4>
-      <p>开启自由缩放与多窗口支持（<code>resizeableActivity="true"</code>），全面适配手机悬浮小窗与分屏场景；精修中英双语排版——优化引导页昵称 <code>0/16</code> 计数徽章、设置页性别双卡片布局，并为液态玻璃确认框增加小窗内部滚动防截断。</p>
+      <h4>🫧 设置页 GitHub 开源仓库液态玻璃名片</h4>
+      <p>新增 <code>GitHubPromoCard</code> 开源展示卡片，采用通透液态玻璃材质与双主题自适应光影；保持零网络权限克制原则，支持一键调起系统浏览器直达仓库或一键复制完整 GitHub 链接。</p>
     </td>
     <td width="50%" valign="top">
-      <h4>🧭 底部导航图标动效去跳帧修复</h4>
-      <p>深度修复 <code>FloatingNavDock</code> 与 <code>AnimatedNavIcons</code> 在跨页直跳（如从最左直切最右）时历史图标误触发或动画卡帧问题，确保动效结束帧与静态图标像素级无缝衔接。</p>
+      <h4>🧪 自动化热切换回归验证加固</h4>
+      <p>在 <code>EnglishAndNavDockTest</code> 中补充端到端应用内 <code>ZH_CN → EN</code> 原地热切换 UI 测试，直接断言次级弹窗、恢复对话框、趋势图与详情曲线的瞬时英文渲染与 320dp 手机小窗排版。</p>
     </td>
   </tr>
 </table>
 
-#### ⚡ V50 应用运行效率与绘制链路专项优化
-
-在 **零视觉降级、零安全/功能妥协** 的前提下，针对高频帧时钟、绘制分配与对象复用完成新一轮实效优化：
-
-| 优化维度 | 核心改动 | 实际收益 |
-| :--- | :--- | :--- |
-| 🎛️ **轨道表盘自适应帧率** | `TakeoffDial` 空闲待机时将背景雷达/星光时钟切换为 ~30Hz 节拍，按压/起飞/蓄力瞬间无缝拉回满血 60–120Hz，并预缓存表盘 `dp→px` 常量 | 大幅降低待机 CPU/GPU 重绘次数（高刷屏可达 50%–75%），互动手感零折损 |
-| ⏱️ **呼吸点与时间轴节流门控** | `CounterScreen` 的 `PulsingRecordingDot` 补齐 `repeatOnLifecycle(RESUMED)` 门控；`PulsingRecordingDot` 与 `RhythmTimelineCard` 采用 ~30Hz 平滑微动节拍 | 应用退居后台或分屏失焦时彻底停帧省电，消除无意义 GPU 唤醒 |
-| 🫧 **液态玻璃闭包与颜色缓存** | `LiquidGlass` 将恒定 `Highlight` / `Shadow` 提供者提升为文件级单例，并对玻璃边框与光晕颜色做 `remember` 缓存 | 显著降低长列表高频重组时的临时闭包与颜色对象分配 |
-| 📦 **APK 导出正则预编译** | `ApkShareHelper` 将导出文件名清洗正则提升为复用常量 `SAFE_VERSION_REGEX` | 避免每次导出或分享安装包时重复编译正则对象 |
-
 <details>
-<summary><b>📜 查看历史版本更新（V48 / V47 / V46）</b></summary>
+<summary><b>📜 查看历史版本更新（V50 / V48 / V47 / V46）</b></summary>
+
+#### V50
+- **液态玻璃删除二次确认弹窗**：全新封装 `LiquidGlassConfirmDialog`，将详情单条删除、历史批量删除、设置清空全部记录升级为磨砂液态玻璃模态框，搭载 Android 12+ `FLAG_BLUR_BEHIND` 跨窗口背景模糊，并补齐未保存退出确认框背景模糊。
+- **单次过场双语切换 & 零跳闪**：重构 `LanguageSwitchOverlay` 切换时序，消除切英文时误播中文过场的现象，深浅双主题全屏过场平滑遮蔽顶底栏重排。
+- **手机小窗 / 自由窗口 & 排版精修**：开启 `resizeableActivity="true"` 适配小窗/分屏；精修引导页 `0/16` 计数器与设置页性别卡片排版。
+- **底部导航与性能工程**：修复 `FloatingNavDock` / `AnimatedNavIcons` 跨页直跳误触与跳帧；`TakeoffDial`、`PulsingRecordingDot` 与 `RhythmTimelineCard` 实现待机 ~30Hz 自适应帧率与生命周期停帧、`LiquidGlass` 单例缓存及导出正则预编译。
 
 #### V48
 - **8 秒四幕星际跃迁开场动画**：`GalaxyWelcomeOverlay` 升级为 96 颗背景星、84 道星轨流光、180 粒螺旋星云漩涡与金色星芒爆发，支持轻点跳过。
@@ -146,11 +141,11 @@
 <table>
   <tr>
     <td align="center" width="42%">
-      <img src="./src/assets/images/hangji_poster_v3_1798015810065.jpg" alt="航迹 V50 竖版主海报" width="100%" />
+      <img src="./src/assets/images/hangji_poster_v3_1798015810065.jpg" alt="航迹 V52 竖版主海报" width="100%" />
       <br/><sub><b>竖版主海报（3:4）</b> · 潇洒行书 × 英文双语 · 流光星轨云海 ✨</sub>
     </td>
     <td align="center" width="58%">
-      <img src="./src/assets/images/hangji_cover_v2_1798117265722.jpg" alt="航迹 V50 横版主封面 · 潇洒行书 × FLIGHTLOG 英文双语" width="100%" />
+      <img src="./src/assets/images/hangji_cover_v2_1798117265722.jpg" alt="航迹 V52 横版主封面 · 潇洒行书 × FLIGHTLOG 英文双语" width="100%" />
       <br/><sub><b>横版主封面（16:9）</b> · 潇洒行书 × 英文双语 · 冰蓝星轨云海 🌌</sub>
       <br/><br/>
       <table>
@@ -337,7 +332,7 @@
 
 ### 9. 💎 液态玻璃美学、原子图标切换与性能工程
 
-- **液态玻璃设计系统** 🫧：基于 `Kyant0/AndroidLiquidGlass`（`io.github.kyant0:backdrop` `1.0.6`）打造，覆盖液态玻璃开关（`LiquidGlassSwitch`）、深浅双模式精调滑动分段选择条（`LiquidGlassSegmentedSlider`）、磨砂胶囊底部导航栏、多选底栏操作按钮、恢复弹窗、**删除/清空/未保存确认弹窗（V50 新增 `LiquidGlassConfirmDialog` 与跨窗口背景模糊）** 以及本地保存 APK 图标按钮。
+- **液态玻璃设计系统** 🫧：基于 `Kyant0/AndroidLiquidGlass`（`io.github.kyant0:backdrop` `1.0.6`）打造，覆盖液态玻璃开关（`LiquidGlassSwitch`）、深浅双模式精调滑动分段选择条（`LiquidGlassSegmentedSlider`）、磨砂胶囊底部导航栏、多选底栏操作按钮、恢复弹窗、**删除/清空/未保存确认弹窗（`LiquidGlassConfirmDialog` 搭配跨窗口背景模糊）**、设置页 GitHub 开源名片（`GitHubPromoCard`）以及本地保存 APK 图标按钮。
 - **原子级动态桌面图标切换（`AppIconSwitcher`）** 🎨：支持 4 套 `<activity-alias>` 桌面图标自由切换；在 Android 13+ 上优先调用官方原子批量 API `PackageManager.setComponentEnabledSettings`，彻底避免逐个开关组件导致的桌面图标重新排列。
 - **绘制期缓存与高帧率优化** ⚡：
   - `PaperPlane3D`：预分配 `PaperPlane3DScratch` 复写数组、按量化半径缓存 4 组 `Stroke`、移除冗余顶点投影、以连乘代替 `.pow(16f)`、加强渐变非有限值/零向量安全防护；
@@ -420,17 +415,18 @@ app/src/main/java/com/example/
 │   │   ├── GalaxyWelcomeOverlay.kt / LanguageSwitchOverlay.kt  # 8 秒星际跃迁开场 & 单次双语切换过场（V50）
 │   │   ├── PaperPlane3D.kt / TakeoffDial.kt / FlyingPaperPlane.kt  # 纯程序化 3D 纸飞机与自适应帧率表盘
 │   │   ├── LiquidGlass.kt / LiquidGlassSwitch.kt / LiquidGlassSegmentedSlider.kt  # 液态玻璃控件族
-│   │   ├── AppDialogs.kt / RestoreRecentSelectionDialog.kt # 液态玻璃确认弹窗族（FLAG_BLUR_BEHIND 跨窗口模糊，V50）
+│   │   ├── AppDialogs.kt / RestoreRecentSelectionDialog.kt # 液态玻璃确认弹窗族（FLAG_BLUR_BEHIND 跨窗口模糊，V52 实时资源同步）
 │   │   ├── AtmosphericBackground.kt / ProgressiveBlurTopBar.kt     # 昼夜天空与渐进模糊顶栏
 │   │   ├── OreTruckJourneyAnimation.kt / RocketLaunchOverlay.kt / CrystalGeyserOverlay.kt
 │   │   ├── ParticleDissolveEffect.kt / DiscardDissolveEffect.kt    # 保存粒子消散与放弃特效
 │   │   ├── EncryptionOverlay.kt / PinLockComponents.kt / PrivacyShieldOverlay.kt  # 加密与防窥锁屏
 │   │   ├── AppLogoEasterEgg.kt / RhythmTimelineCard.kt / TrendCharts.kt  # 秘密徽章、节律曲线与图表
+│   │   ├── GitHubPromoCard.kt                                    # 设置页 GitHub 开源名片
 │   │   └── EntryEditorSheet.kt / EditorPickers.kt / BatchEditSheet.kt
 │   ├── screens/     # Counter / History / EntryDetail / Trends / Settings / WelcomeOnboarding
 │   └── theme/       # Color / Type / Theme（男性夜航与晨雾、女性梦幻紫与柔雾淡粉）
 ├── util/
-│   ├── AppLocaleHelper.kt       # 全局中英双语切换与本地化上下文
+│   ├── AppLocaleHelper.kt       # 全局中英双语切换、运行时 Locale 与 LocalResources 同步（V52）
 │   ├── AppIconSwitcher.kt       # 原子批量桌面图标切换
 │   ├── FlightSoundEffects.kt / RocketHaptics.kt  # 合成音效与触感震动编排
 │   └── OemCompat.kt             # 国产 ROM / HarmonyOS / Android 版本图形与兼容性探测

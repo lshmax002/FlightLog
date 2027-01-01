@@ -62,12 +62,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.domain.DateTimeUtils
 import com.example.model.FlightEntry
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.util.AppLocaleHelper
 import com.example.util.OemCompat
 import kotlinx.coroutines.delay
 
@@ -390,8 +392,9 @@ private fun RestoreRecentEntryOptionRow(
         label = "restore_option_check_ring"
     )
 
-    val timeText = remember(entry.occurredAtMillis) { DateTimeUtils.formatTime(entry.occurredAtMillis) }
-    val monthDayText = remember(entry.occurredAtMillis) { DateTimeUtils.formatMonthDay(entry.occurredAtMillis) }
+    val activeLanguage by AppLocaleHelper.languageFlow.collectAsStateWithLifecycle()
+    val timeText = remember(entry.occurredAtMillis, activeLanguage) { DateTimeUtils.formatTime(entry.occurredAtMillis) }
+    val monthDayText = remember(entry.occurredAtMillis, activeLanguage) { DateTimeUtils.formatMonthDay(entry.occurredAtMillis) }
     val intervalText = intervalMillis?.let {
         stringResource(R.string.counter_interval_prefix, DateTimeUtils.formatIntervalCompact(it))
     } ?: stringResource(R.string.counter_first_record)

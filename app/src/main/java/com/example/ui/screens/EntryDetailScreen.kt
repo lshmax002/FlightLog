@@ -68,10 +68,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.domain.DateTimeUtils
 import com.example.model.DurationReferenceGroup
 import com.example.model.FlightEntry
+import com.example.util.AppLocaleHelper
 import com.example.ui.components.AnimatedFavoriteStarButton
 import com.example.ui.components.AppIcons
 import com.example.ui.components.AvionicsCard
@@ -120,6 +122,7 @@ fun EntryDetailScreen(
 ) {
     BackHandler(onBack = onBack)
     val view = LocalView.current
+    val activeLanguage by AppLocaleHelper.languageFlow.collectAsStateWithLifecycle()
     var showDeleteDialog by remember { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
     var lastEntry by remember { mutableStateOf(entry) }
@@ -189,7 +192,7 @@ fun EntryDetailScreen(
             ) {
             // Hero timestamp card & duration accurate to milliseconds at top
             val effectiveDurMs = activeEntry.effectiveDurationMillis ?: 0L
-            val durationMillisFormatted = remember(effectiveDurMs) {
+            val durationMillisFormatted = remember(effectiveDurMs, activeLanguage) {
                 DateTimeUtils.formatDurationMillisFull(effectiveDurMs)
             }
             
@@ -291,7 +294,7 @@ fun EntryDetailScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             val startMillis = activeEntry.occurredAtMillis
                             val endMillis = startMillis + effectiveDurMs
-                            val timeRangeText = remember(startMillis, endMillis) {
+                            val timeRangeText = remember(startMillis, endMillis, activeLanguage) {
                                 "${DateTimeUtils.formatTimeWithMillis(startMillis)} ~ ${DateTimeUtils.formatTimeWithMillis(endMillis)}"
                             }
                             Text(
@@ -340,7 +343,7 @@ fun EntryDetailScreen(
                 }
             }
             val firstRecordLabel = stringResource(R.string.counter_first_record)
-            val compareText = remember(previousEntry, activeEntry.effectiveDurationMillis, firstRecordLabel) {
+            val compareText = remember(previousEntry, activeEntry.effectiveDurationMillis, firstRecordLabel, activeLanguage) {
                 val prevMs = previousEntry?.effectiveDurationMillis
                 val curMs = activeEntry.effectiveDurationMillis
                 if (prevMs != null && curMs != null) {
@@ -365,7 +368,7 @@ fun EntryDetailScreen(
                     modifier = Modifier.weight(1f)
                 )
                 val sinceLastValue = if (intervalMillis != null) {
-                    remember(intervalMillis) { DateTimeUtils.formatIntervalCompact(intervalMillis) }
+                    remember(intervalMillis, activeLanguage) { DateTimeUtils.formatIntervalCompact(intervalMillis) }
                 } else {
                     stringResource(R.string.counter_first_record)
                 }

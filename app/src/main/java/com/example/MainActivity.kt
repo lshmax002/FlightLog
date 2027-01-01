@@ -124,6 +124,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -361,7 +362,9 @@ class MainActivity : ComponentActivity() {
             val currentConfig = LocalConfiguration.current
             val localizedContext = remember(effectiveLanguage, context, currentConfig) {
                 val configLocale = if (!currentConfig.locales.isEmpty) currentConfig.locales[0] else null
-                if (effectiveLanguage == attachedLanguage && configLocale == effectiveLanguage.locale) {
+                if (effectiveLanguage == attachedLanguage &&
+                    configLocale?.language == effectiveLanguage.locale.language
+                ) {
                     context
                 } else {
                     AppLocaleHelper.wrapActivityContext(context, effectiveLanguage, currentConfig)
@@ -378,7 +381,8 @@ class MainActivity : ComponentActivity() {
 
             CompositionLocalProvider(
                 LocalContext provides localizedContext,
-                LocalConfiguration provides localizedConfig
+                LocalConfiguration provides localizedConfig,
+                LocalResources provides localizedContext.resources
             ) {
                 FlightLogTheme(themeMode = preferences.themeMode, gender = effectiveGender) {
                     Box(modifier = Modifier.fillMaxSize()) {

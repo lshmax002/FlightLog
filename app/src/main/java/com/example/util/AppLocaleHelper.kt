@@ -145,16 +145,12 @@ object AppLocaleHelper {
                 .getString(KEY_LANGUAGE, null)
         }.getOrNull()
         return AppLanguage.fromRaw(raw).also {
-            currentLanguage = it
-            _languageFlow.value = it
-            DateTimeUtils.setLanguage(it)
+            applyRuntimeLocale(it)
         }
     }
 
     fun savePersistedLanguage(context: Context, language: AppLanguage) {
-        currentLanguage = language
-        _languageFlow.value = language
-        DateTimeUtils.setLanguage(language)
+        applyRuntimeLocale(language)
         runCatching {
             safePrefsContext(context)
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -169,9 +165,7 @@ object AppLocaleHelper {
      * so `attachBaseContext` immediately observes the new locale on real devices.
      */
     fun savePersistedLanguageSync(context: Context, language: AppLanguage) {
-        currentLanguage = language
-        _languageFlow.value = language
-        DateTimeUtils.setLanguage(language)
+        applyRuntimeLocale(language)
         runCatching {
             safePrefsContext(context)
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -182,9 +176,18 @@ object AppLocaleHelper {
     }
 
     fun syncRuntimeLanguage(language: AppLanguage) {
+        applyRuntimeLocale(language)
+    }
+
+    private fun applyRuntimeLocale(language: AppLanguage) {
         currentLanguage = language
         _languageFlow.value = language
         DateTimeUtils.setLanguage(language)
+        runCatching {
+            if (Locale.getDefault().language != language.locale.language) {
+                Locale.setDefault(language.locale)
+            }
+        }
     }
 
     fun localizedConfiguration(

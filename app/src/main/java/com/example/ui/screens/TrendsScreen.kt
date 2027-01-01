@@ -54,6 +54,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.domain.DateTimeUtils
 import com.example.domain.FlightStatsCalculator
@@ -75,6 +76,7 @@ import com.example.ui.components.performTickHaptic
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.util.AppLocaleHelper
 import com.example.viewmodel.TrendComputedData
 import java.util.Locale
 
@@ -105,11 +107,12 @@ fun TrendsScreen(
         is UiState.Success -> {
             val context = LocalContext.current
             val view = LocalView.current
+            val activeLanguage by AppLocaleHelper.languageFlow.collectAsStateWithLifecycle()
             val entries = entriesState.data
             val precomputedReport = precomputed?.takeIf { it.entriesState is UiState.Success }?.report
             val report = precomputedReport ?: run {
                 val nowMillis = remember(entries, mode, periodOffset) { System.currentTimeMillis() }
-                val todLabels = remember(context) {
+                val todLabels = remember(context, activeLanguage) {
                     listOf(
                         context.getString(R.string.trends_tod_midnight),
                         context.getString(R.string.trends_tod_late_night),
@@ -118,7 +121,7 @@ fun TrendsScreen(
                         context.getString(R.string.trends_tod_evening)
                     )
                 }
-                remember(entries, mode, periodOffset, nowMillis) {
+                remember(entries, mode, periodOffset, nowMillis, activeLanguage) {
                     FlightStatsCalculator.computeTrendReport(
                         entriesDesc = entries,
                         mode = mode,
@@ -233,7 +236,7 @@ fun TrendsScreen(
                                         contentDescription = stringResource(R.string.trends_prev_period)
                                     )
                                 }
-                                val headerState = remember(mode, periodOffset, report.periodTitle, report.dateRangeLabel) {
+                                val headerState = remember(mode, periodOffset, report.periodTitle, report.dateRangeLabel, activeLanguage) {
                                     PeriodHeaderState(mode, periodOffset, report.periodTitle, report.dateRangeLabel)
                                 }
                                 AnimatedContent(
@@ -249,7 +252,7 @@ fun TrendsScreen(
                                             fadeIn(tween(220)) togetherWith fadeOut(tween(150))
                                         } using SizeTransform(clip = false)
                                     },
-                                    contentKey = { "${it.mode}_${it.offset}" },
+                                    contentKey = { "${it.mode}_${it.offset}_${it.title}" },
                                     label = "trends_period_header",
                                     modifier = Modifier.weight(1f)
                                 ) { current ->

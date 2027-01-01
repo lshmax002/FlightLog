@@ -94,6 +94,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.domain.DateTimeUtils
 import com.example.domain.DayGroup
@@ -131,6 +132,7 @@ import com.example.ui.components.performTapHaptic
 import com.example.ui.components.performTickHaptic
 import com.example.ui.components.pressScale
 import com.example.ui.theme.LocalFlightLogColors
+import com.example.util.AppLocaleHelper
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -180,6 +182,7 @@ fun HistoryScreen(
             val allEntries = entriesState.data
             val haptic = LocalHapticFeedback.current
             val view = LocalView.current
+            val activeLanguage by AppLocaleHelper.languageFlow.collectAsStateWithLifecycle()
             val syncedComputed = precomputed?.takeIf { it.entriesState is UiState.Success }
             val nowMillis = syncedComputed?.nowMillis ?: remember(allEntries, rangeFilter, calendarMonthOffset) {
                 System.currentTimeMillis()
@@ -733,13 +736,16 @@ fun HistoryScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text(
-                                            text = DateTimeUtils.formatDayHeader(
+                                        val dayHeaderText = remember(group.dayStartMillis, nowMillis, todayLabel, yesterdayLabel, activeLanguage) {
+                                            DateTimeUtils.formatDayHeader(
                                                 group.dayStartMillis,
                                                 nowMillis,
                                                 todayLabel,
                                                 yesterdayLabel
-                                            ),
+                                            )
+                                        }
+                                        Text(
+                                            text = dayHeaderText,
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1309,6 +1315,7 @@ private fun CompactMonthCalendarCard(
     onDayClick: (HeatmapCell) -> Unit
 ) {
     val extended = LocalFlightLogColors.current
+    val activeLanguage by AppLocaleHelper.languageFlow.collectAsStateWithLifecycle()
     AvionicsCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(
@@ -1323,16 +1330,17 @@ private fun CompactMonthCalendarCard(
                     )
                 }
                 AnimatedContent(
-                    targetState = monthStartMillis,
+                    targetState = monthStartMillis to activeLanguage,
                     transitionSpec = {
-                        val dir = if (targetState >= initialState) 1 else -1
+                        val dir = if (targetState.first >= initialState.first) 1 else -1
                         (slideInHorizontally(tween(240, easing = FlightMotion.EmphasizedDecelerate)) { dir * it / 3 } +
                             fadeIn(tween(200))) togetherWith
                             (slideOutHorizontally(tween(180)) { -dir * it / 3 } + fadeOut(tween(140))) using
                             SizeTransform(clip = false)
                     },
+                    contentKey = { it.first },
                     label = "calendar_month_title"
-                ) { targetMonth ->
+                ) { (targetMonth, _) ->
                     Text(
                         text = DateTimeUtils.formatYearMonth(targetMonth),
                         style = MaterialTheme.typography.titleSmall,
@@ -1349,8 +1357,9 @@ private fun CompactMonthCalendarCard(
 
             Row(modifier = Modifier.fillMaxWidth()) {
                 for (d in 1..7) {
+                    val weekdayLabel = remember(d, activeLanguage) { DateTimeUtils.weekdayTinyLabel(d) }
                     Text(
-                        text = DateTimeUtils.weekdayTinyLabel(d),
+                        text = weekdayLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = extended.mutedText,
                         textAlign = TextAlign.Center,

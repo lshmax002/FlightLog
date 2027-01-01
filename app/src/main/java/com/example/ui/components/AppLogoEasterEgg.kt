@@ -98,7 +98,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.util.AppLocaleHelper
 import com.example.util.RocketHaptics
 import com.example.domain.DateTimeUtils
 import com.example.model.FlightEntry
@@ -778,7 +780,8 @@ fun FlightBadgeEasterEggDialog(
     val displayCaptain = nickname.trim().ifBlank {
         stringResource(if (isFemale) R.string.star_badge_default_captain_female else R.string.star_badge_default_captain)
     }
-    val firstFlightText = remember(summary.firstFlightMillis) {
+    val activeLanguage by AppLocaleHelper.languageFlow.collectAsStateWithLifecycle()
+    val firstFlightText = remember(summary.firstFlightMillis, activeLanguage) {
         summary.firstFlightMillis?.let { DateTimeUtils.formatFullDate(it) }
     } ?: stringResource(if (isFemale) R.string.star_badge_first_empty_female else R.string.star_badge_first_empty)
 

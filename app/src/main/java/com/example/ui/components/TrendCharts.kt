@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.domain.ChartBucket
 import com.example.domain.DateTimeUtils
@@ -81,6 +82,7 @@ import com.example.domain.HeatmapCell
 import com.example.model.TrendPeriodMode
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.util.AppLocaleHelper
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -98,6 +100,7 @@ fun FrequencyTrendChartCard(
     modifier: Modifier = Modifier
 ) {
     val extended = LocalFlightLogColors.current
+    val activeLanguage by AppLocaleHelper.languageFlow.collectAsStateWithLifecycle()
     val primary = MaterialTheme.colorScheme.primary
     val primaryBright = MaterialTheme.colorScheme.onPrimaryContainer
     val tertiary = MaterialTheme.colorScheme.tertiary
@@ -480,8 +483,11 @@ fun FrequencyTrendChartCard(
                 if (mode == TrendPeriodMode.WEEK) {
                     buckets.forEachIndexed { idx, bucket ->
                         val isHighlighted = idx == selectedIndex || bucket.isToday
+                        val dayLabel = remember(bucket.dayStartMillis, activeLanguage) {
+                            DateTimeUtils.weekdayTinyLabel(DateTimeUtils.dayOfWeekMon1Sun7(bucket.dayStartMillis))
+                        }
                         Text(
-                            text = DateTimeUtils.weekdayTinyLabel(DateTimeUtils.dayOfWeekMon1Sun7(bucket.dayStartMillis)),
+                            text = dayLabel,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Normal,
                             color = if (isHighlighted) primary else extended.mutedText,
@@ -538,6 +544,7 @@ fun MonthHeatmapCard(
     modifier: Modifier = Modifier
 ) {
     val extended = LocalFlightLogColors.current
+    val activeLanguage by AppLocaleHelper.languageFlow.collectAsStateWithLifecycle()
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
 
@@ -587,8 +594,9 @@ fun MonthHeatmapCard(
 
             Row(modifier = Modifier.fillMaxWidth()) {
                 for (d in 1..7) {
+                    val dayLabel = remember(d, activeLanguage) { DateTimeUtils.weekdayTinyLabel(d) }
                     Text(
-                        text = DateTimeUtils.weekdayTinyLabel(d),
+                        text = dayLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = extended.mutedText,
                         textAlign = TextAlign.Center,

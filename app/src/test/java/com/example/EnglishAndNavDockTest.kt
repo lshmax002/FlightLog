@@ -20,16 +20,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -48,6 +51,8 @@ import com.example.ui.components.EntryEditorSheet
 import com.example.ui.components.FloatingLiquidBottomBar
 import com.example.ui.components.NavDockItem
 import com.example.ui.components.PinLockScreen
+import com.example.ui.components.RestoreRecentSelectionDialog
+import com.example.ui.components.RhythmTimelineCard
 import com.example.ui.screens.CounterScreen
 import com.example.ui.screens.EntryDetailScreen
 import com.example.ui.screens.HistoryScreen
@@ -119,7 +124,11 @@ class EnglishAndNavDockTest {
             val cfg = if (lang == AppLanguage.ZH_CN) base.resources.configuration
             else AppLocaleHelper.localizedConfiguration(base, lang)
             AppLocaleHelper.syncRuntimeLanguage(lang)
-            CompositionLocalProvider(LocalContext provides ctx, LocalConfiguration provides cfg) {
+            CompositionLocalProvider(
+                LocalContext provides ctx,
+                LocalConfiguration provides cfg,
+                LocalResources provides ctx.resources
+            ) {
                 FlightLogTheme(themeMode = ThemeMode.DARK) {
                     SettingsScreen(
                         preferences = UserPreferences(loaded = true, hasCompletedOnboarding = true, language = lang),
@@ -164,7 +173,11 @@ class EnglishAndNavDockTest {
             val cfg = if (lang == AppLanguage.ZH_CN) base.resources.configuration
             else AppLocaleHelper.localizedConfiguration(base, lang)
             AppLocaleHelper.syncRuntimeLanguage(lang)
-            CompositionLocalProvider(LocalContext provides ctx, LocalConfiguration provides cfg) {
+            CompositionLocalProvider(
+                LocalContext provides ctx,
+                LocalConfiguration provides cfg,
+                LocalResources provides ctx.resources
+            ) {
                 FlightLogTheme(themeMode = ThemeMode.DARK) {
                     WelcomeOnboardingScreen(
                         currentLanguage = lang,
@@ -200,7 +213,11 @@ class EnglishAndNavDockTest {
         var screenIdx by mutableStateOf(0)
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
-            CompositionLocalProvider(LocalContext provides enCtx, LocalConfiguration provides enCfg) {
+            CompositionLocalProvider(
+                LocalContext provides enCtx,
+                LocalConfiguration provides enCfg,
+                LocalResources provides enCtx.resources
+            ) {
                 FlightLogTheme(themeMode = ThemeMode.DARK, gender = UserGender.FEMALE) {
                     when (screenIdx) {
                         0 -> CounterScreen(
@@ -586,7 +603,11 @@ class EnglishAndNavDockTest {
             val cfg = if (currentLang == AppLanguage.ZH_CN) base.resources.configuration
             else AppLocaleHelper.localizedConfiguration(base, currentLang)
             AppLocaleHelper.syncRuntimeLanguage(currentLang)
-            CompositionLocalProvider(LocalContext provides ctx, LocalConfiguration provides cfg) {
+            CompositionLocalProvider(
+                LocalContext provides ctx,
+                LocalConfiguration provides cfg,
+                LocalResources provides ctx.resources
+            ) {
                 FlightLogTheme(themeMode = ThemeMode.DARK, gender = UserGender.MALE) {
                     when (screenIdx) {
                         0 -> WelcomeOnboardingScreen(
@@ -759,5 +780,176 @@ class EnglishAndNavDockTest {
         pumpFrames(120L)
         composeRule.onNodeWithTag("confirm_delete_button").assertIsNotEnabled()
         composeRule.onNodeWithTag("cancel_delete_button").assertIsNotEnabled()
+    }
+
+    @Test
+    fun inPlaceLanguageSwitch_updatesSecondaryMenusDialogsAndSubScreensToEnglish() {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val now = System.currentTimeMillis()
+        val older = FlightEntry(
+            id = "e0",
+            occurredAtMillis = now - 7_200_000L,
+            durationMinutes = 8,
+            mood = MoodTag.CALM.name,
+            intensity = 3,
+            note = "steady"
+        )
+        val entry = FlightEntry(
+            id = "e1",
+            occurredAtMillis = now - 120_000L,
+            durationMinutes = 12,
+            mood = MoodTag.RELAXED.name,
+            intensity = 4,
+            note = "smooth"
+        )
+        var currentLang by mutableStateOf(AppLanguage.ZH_CN)
+        var surfaceIdx by mutableStateOf(0)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            val ctx = if (currentLang == AppLanguage.ZH_CN) base else AppLocaleHelper.wrapContext(base, currentLang)
+            val cfg = if (currentLang == AppLanguage.ZH_CN) base.resources.configuration
+            else AppLocaleHelper.localizedConfiguration(base, currentLang)
+            AppLocaleHelper.syncRuntimeLanguage(currentLang)
+            CompositionLocalProvider(
+                LocalContext provides ctx,
+                LocalConfiguration provides cfg,
+                LocalResources provides ctx.resources
+            ) {
+                FlightLogTheme(themeMode = ThemeMode.DARK, gender = UserGender.MALE) {
+                    when (surfaceIdx) {
+                        0 -> SettingsScreen(
+                            preferences = UserPreferences(
+                                loaded = true,
+                                hasCompletedOnboarding = true,
+                                language = currentLang
+                            ),
+                            isMutating = false,
+                            onBack = {},
+                            onNicknameChange = {},
+                            onReferenceGroupChange = {},
+                            onThemeChange = {},
+                            currentLanguage = currentLang,
+                            onLanguageChange = { currentLang = it },
+                            onWeeklyGoalChange = {},
+                            onQuietGoalChange = {},
+                            onScreenSecureChange = {},
+                            onWidgetHideNumbersChange = {},
+                            onKeepStartFixedChange = {},
+                            onVerifyPin = { false },
+                            onSavePin = { true },
+                            onDisablePin = {},
+                            onLockNow = {},
+                            onEnableShieldNow = {},
+                            onClearAllEntries = {},
+                            onShowMessage = {}
+                        )
+                        1 -> RestoreRecentSelectionDialog(
+                            entries = listOf(entry),
+                            intervalMap = mapOf("e1" to (entry.occurredAtMillis - older.occurredAtMillis)),
+                            maxSelection = 3,
+                            onConfirm = {},
+                            onDismiss = {}
+                        )
+                        2 -> TrendsScreen(
+                            entriesState = UiState.Success(listOf(entry, older)),
+                            mode = TrendPeriodMode.WEEK,
+                            periodOffset = 0,
+                            onModeChange = {},
+                            onStepPeriod = {},
+                            onResetPeriod = {},
+                            onJumpToDayHistory = { _, _ -> },
+                            onRetry = {}
+                        )
+                        3 -> EntryDetailScreen(
+                            entry = entry,
+                            allEntries = listOf(entry, older),
+                            referenceGroup = DurationReferenceGroup.GLOBAL,
+                            intervalMillis = entry.occurredAtMillis - older.occurredAtMillis,
+                            isMutating = false,
+                            onBack = {},
+                            onToggleFavorite = {},
+                            onEditClick = {},
+                            onDeleteConfirm = {},
+                            nickname = "Ace",
+                            gender = UserGender.MALE
+                        )
+                        else -> RhythmTimelineCard(
+                            durationMinutes = 12,
+                            referenceGroup = DurationReferenceGroup.GLOBAL,
+                            gender = UserGender.MALE
+                        )
+                    }
+                }
+            }
+        }
+
+        // Start in Chinese on SettingsScreen, scroll to Language, switch in-place to English
+        pumpFrames(250L)
+        composeRule.onNodeWithTag("settings_list").performScrollToIndex(6)
+        pumpFrames(200L)
+        composeRule.onNodeWithTag("settings_lang_en").performClick()
+        pumpFrames(300L)
+        assertEquals(AppLanguage.EN, currentLang)
+
+        // Secondary dialog 1: NicknameEditDialog must show English stringResource values
+        composeRule.onNodeWithTag("settings_list").performScrollToIndex(2)
+        pumpFrames(200L)
+        composeRule.onNodeWithTag("settings_nickname_row").performClick()
+        pumpFrames(250L)
+        composeRule.onNodeWithTag("nickname_edit_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("Edit Callsign").assertIsDisplayed()
+        composeRule.onNodeWithTag("nickname_dialog_cancel").performClick()
+        pumpFrames(200L)
+
+        // Secondary dialog 2: ReferenceGroupDialog must show English stringResource values
+        composeRule.onNodeWithTag("settings_ref_group_row").performClick()
+        pumpFrames(250L)
+        composeRule.onNodeWithText("Choose Reference Group").assertIsDisplayed()
+        composeRule.onNodeWithTag("ref_group_dialog_close").performClick()
+        pumpFrames(200L)
+
+        // Secondary dialog 3: Clear All confirmation dialog must show English
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(
+            androidx.compose.ui.test.hasTestTag("clear_all_entries_button")
+        )
+        pumpFrames(200L)
+        composeRule.onNodeWithTag("clear_all_entries_button").performClick()
+        pumpFrames(250L)
+        composeRule.onNodeWithText("Erase all entries?").assertIsDisplayed()
+
+        // Secondary dialog 4: RestoreRecentSelectionDialog switches live ZH -> EN
+        currentLang = AppLanguage.ZH_CN
+        surfaceIdx = 1
+        pumpFrames(250L)
+        currentLang = AppLanguage.EN
+        pumpFrames(250L)
+        composeRule.onNodeWithText("Restore Recent Entries").assertIsDisplayed()
+
+        // Sub-screen 5: TrendsScreen switches live ZH -> EN (cached headers & chart labels)
+        currentLang = AppLanguage.ZH_CN
+        surfaceIdx = 2
+        pumpFrames(250L)
+        currentLang = AppLanguage.EN
+        pumpFrames(250L)
+        composeRule.onNodeWithText("Trends & Insights").assertIsDisplayed()
+        composeRule.onNodeWithText("Daily Cadence").assertIsDisplayed()
+
+        // Sub-screen 6: EntryDetailScreen switches live ZH -> EN (cached interval/time labels)
+        currentLang = AppLanguage.ZH_CN
+        surfaceIdx = 3
+        pumpFrames(250L)
+        currentLang = AppLanguage.EN
+        pumpFrames(250L)
+        composeRule.onNodeWithText("Entry Details").assertIsDisplayed()
+        composeRule.onNodeWithText("Since Previous").assertIsDisplayed()
+
+        // Component 7: RhythmTimelineCard switches live ZH -> EN
+        currentLang = AppLanguage.ZH_CN
+        surfaceIdx = 4
+        pumpFrames(250L)
+        currentLang = AppLanguage.EN
+        pumpFrames(250L)
+        composeRule.onNodeWithTag("detail_rhythm_timeline").assertIsDisplayed()
+        composeRule.onNodeWithText("Global (Default)", substring = true).assertIsDisplayed()
     }
 }

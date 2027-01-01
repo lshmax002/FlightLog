@@ -107,12 +107,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.PinVerifyResult
 import com.example.model.EntryConstraints
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.util.AppLocaleHelper
 import com.example.util.findActivity
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -231,7 +233,8 @@ fun PinLockScreen(
     }
     val wrongLabel = stringResource(R.string.pin_unlock_wrong)
     val lockedBadgeLabel = stringResource(R.string.pin_unlock_locked_badge)
-    val formattedLockoutTime = remember(lockoutRemainingMs) {
+    val activeLanguage by AppLocaleHelper.languageFlow.collectAsStateWithLifecycle()
+    val formattedLockoutTime = remember(lockoutRemainingMs, activeLanguage) {
         val totalSec = ((lockoutRemainingMs + 999L) / 1_000L).coerceAtLeast(0L)
         if (totalSec >= 60L) {
             context.getString(R.string.pin_lockout_time_min_sec, (totalSec / 60L).toInt(), (totalSec % 60L).toInt())

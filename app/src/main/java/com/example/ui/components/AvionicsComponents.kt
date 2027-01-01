@@ -99,6 +99,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.domain.DateTimeUtils
 import com.example.model.FlightEntry
@@ -106,6 +107,7 @@ import com.example.model.MoodTag
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoMetricStyle
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.util.AppLocaleHelper
 
 /**
  * Per-digit rolling odometer animated counter so only changed digits scroll with crisp spring physics.
@@ -459,11 +461,12 @@ fun EntryListItemCard(
     selected: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null
 ) {
-    val timeText = remember(entry.occurredAtMillis) {
+    val activeLanguage by AppLocaleHelper.languageFlow.collectAsStateWithLifecycle()
+    val timeText = remember(entry.occurredAtMillis, activeLanguage) {
         DateTimeUtils.formatTimeWithMillis(entry.occurredAtMillis)
     }
     val intervalText = if (intervalMillis != null) {
-        val compact = remember(intervalMillis) { DateTimeUtils.formatIntervalCompact(intervalMillis) }
+        val compact = remember(intervalMillis, activeLanguage) { DateTimeUtils.formatIntervalCompact(intervalMillis) }
         stringResource(R.string.counter_interval_prefix, compact)
     } else {
         stringResource(R.string.counter_first_record)
@@ -631,7 +634,7 @@ fun EntryListItemCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    val fullDateText = remember(entry.occurredAtMillis) {
+                    val fullDateText = remember(entry.occurredAtMillis, activeLanguage) {
                         DateTimeUtils.formatFullDate(entry.occurredAtMillis)
                     }
                     Column {
@@ -667,7 +670,7 @@ fun EntryListItemCard(
                         )
                     }
                     if (showDatePrefix) {
-                        val monthDayText = remember(entry.occurredAtMillis) {
+                        val monthDayText = remember(entry.occurredAtMillis, activeLanguage) {
                             DateTimeUtils.formatMonthDay(entry.occurredAtMillis)
                         }
                         Text(

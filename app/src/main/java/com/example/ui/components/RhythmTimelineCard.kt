@@ -42,6 +42,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -76,6 +77,7 @@ import com.example.domain.FlightDebriefEngine
 import com.example.model.DurationReferenceGroup
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.ui.theme.MonoReadoutStyle
+import com.example.util.AppLocaleHelper
 import kotlin.math.abs
 import kotlin.math.exp
 
@@ -178,7 +180,8 @@ fun RhythmTimelineCard(
     val scale = remember(durationMinutes, range) {
         computeTimelineScale(durationMinutes, range.typicalMaxMinutes)
     }
-    val insightText = remember(durationMinutes, referenceGroup, gender) {
+    val activeLanguage by AppLocaleHelper.languageFlow.collectAsStateWithLifecycle()
+    val insightText = remember(durationMinutes, referenceGroup, gender, activeLanguage) {
         if (durationMinutes == null) ""
         else FlightDebriefEngine.evaluateEntry(durationMinutes, referenceGroup, "", 0, gender).groupInsight
     }
