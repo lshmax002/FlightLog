@@ -1,6 +1,6 @@
-> 🌐 **Language**：[**← 切换至简体中文**](./README.md) ｜ **English (Current)**
-
-[![简体中文版](https://img.shields.io/badge/%E5%88%87%E6%8D%A2%E8%87%B3-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-1E293B?style=for-the-badge)](./README.md) ![English](https://img.shields.io/badge/Language-English-5B8DEF?style=for-the-badge)
+<p align="right">
+  <a href="./README.md">简体中文</a> | <b>English</b>
+</p>
 
 <p align="center">
   <a href="https://github.com/lshmax002/FlightLog">
@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md"><b>🌐 简体中文版</b></a> ·
+  <a href="./README.md"><b>🌐 简体中文 (README.md)</b></a> ·
   <a href="#-whats-new-in-v52">🆕 V52 Highlights</a> ·
   <a href="#-standing-with-declaude-open-research-parity--creator-sovereignty">🛡️ #DeClaude</a> ·
   <a href="#-posters-covers--sticker-packs">🎨 Posters &amp; Stickers</a> ·
