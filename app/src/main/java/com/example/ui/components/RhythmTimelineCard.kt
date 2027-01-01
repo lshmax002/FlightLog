@@ -34,10 +34,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -178,25 +183,38 @@ fun RhythmTimelineCard(
         else FlightDebriefEngine.evaluateEntry(durationMinutes, referenceGroup, "", 0, gender).groupInsight
     }
 
-    val infinite = rememberInfiniteTransition(label = "rhythm_timeline_ambient")
-    val ripplePhase = infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2_600, easing = LinearEasing), RepeatMode.Restart),
-        label = "rhythm_marker_ripple"
-    )
-    val sheenPhase = infinite.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(tween(3_800, easing = FastOutSlowInEasing), RepeatMode.Restart),
-        label = "rhythm_median_sheen"
-    )
-    val dotPulse = infinite.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1_800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "rhythm_status_dot"
-    )
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val ambientSeconds = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastNanos = 0L
+            while (true) {
+                withFrameNanos { nowNanos ->
+                    if (lastNanos != 0L) {
+                        val dt = ((nowNanos - lastNanos) * 1e-9).toFloat().coerceIn(0f, 0.08f)
+                        ambientSeconds.floatValue += dt
+                    }
+                    lastNanos = nowNanos
+                }
+            }
+        }
+    }
+    val ripplePhaseProvider = remember {
+        { (ambientSeconds.floatValue / 2.6f) % 1f }
+    }
+    val sheenPhaseProvider = remember {
+        {
+            val t = (ambientSeconds.floatValue / 3.8f) % 1f
+            -0.35f + 1.70f * FastOutSlowInEasing.transform(t)
+        }
+    }
+    val dotPulseProvider = remember {
+        {
+            val raw = (ambientSeconds.floatValue / 1.8f) % 2f
+            val pingPong = if (raw <= 1f) raw else 2f - raw
+            0.45f + 0.55f * FastOutSlowInEasing.transform(pingPong)
+        }
+    }
 
     val reveal = remember(referenceGroup, gender) { Animatable(0f) }
     LaunchedEffect(referenceGroup, gender) {
@@ -309,7 +327,7 @@ fun RhythmTimelineCard(
                                     .drawBehind {
                                         drawCircle(
                                             color = accent,
-                                            alpha = if (tier == TimelineTier.UNSET) 0.65f else dotPulse.value
+                                            alpha = if (tier == TimelineTier.UNSET) 0.65f else dotPulseProvider()
                                         )
                                     }
                             )
@@ -398,8 +416,8 @@ fun RhythmTimelineCard(
                         revealProvider = { reveal.value },
                         animatedRatioProvider = { animatedRatio.value },
                         targetRatio = targetRatio,
-                        ripplePhaseProvider = { ripplePhase.value },
-                        sheenPhaseProvider = { sheenPhase.value }
+                        ripplePhaseProvider = ripplePhaseProvider,
+                        sheenPhaseProvider = sheenPhaseProvider
                     )
 
                     Spacer(modifier = Modifier.height(2.dp))

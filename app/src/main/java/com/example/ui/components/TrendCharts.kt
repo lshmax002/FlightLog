@@ -122,6 +122,9 @@ fun FrequencyTrendChartCard(
     val areaFillBrush = remember(tertiary) {
         Brush.verticalGradient(listOf(tertiary.copy(alpha = 0.16f), Color.Transparent))
     }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val trendGlowStroke = remember(density) { Stroke(width = with(density) { 6.dp.toPx() }, cap = StrokeCap.Round) }
+    val trendLineStroke = remember(density) { Stroke(width = with(density) { 2.dp.toPx() }, cap = StrokeCap.Round) }
     val haptic = LocalHapticFeedback.current
     val linePath = remember { Path() }
     val fillPath = remember { Path() }
@@ -176,8 +179,8 @@ fun FrequencyTrendChartCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    LegendDot(color = primary, label = "次数")
-                    LegendDot(color = tertiary, label = "趋势")
+                    LegendDot(color = primary, label = stringResource(R.string.trends_legend_count))
+                    LegendDot(color = tertiary, label = stringResource(R.string.trends_legend_trend))
                 }
             }
 
@@ -436,12 +439,12 @@ fun FrequencyTrendChartCard(
                             drawPath(
                                 path = linePath,
                                 color = tertiary.copy(alpha = 0.22f),
-                                style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                                style = trendGlowStroke
                             )
                             drawPath(
                                 path = linePath,
                                 color = tertiary,
-                                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                                style = trendLineStroke
                             )
                             if (mode == TrendPeriodMode.WEEK) {
                                 points.forEachIndexed { idx, pt ->
@@ -477,7 +480,7 @@ fun FrequencyTrendChartCard(
                     buckets.forEachIndexed { idx, bucket ->
                         val isHighlighted = idx == selectedIndex || bucket.isToday
                         Text(
-                            text = bucket.shortLabel.removePrefix("周"),
+                            text = DateTimeUtils.weekdayTinyLabel(DateTimeUtils.dayOfWeekMon1Sun7(bucket.dayStartMillis)),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Normal,
                             color = if (isHighlighted) primary else extended.mutedText,
@@ -494,7 +497,7 @@ fun FrequencyTrendChartCard(
                     ) {
                         ticks.forEach { day ->
                             Text(
-                                text = "${day}日",
+                                text = stringResource(R.string.trends_day_label_fmt, day),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = extended.mutedText
                             )
@@ -584,7 +587,7 @@ fun MonthHeatmapCard(
             Row(modifier = Modifier.fillMaxWidth()) {
                 for (d in 1..7) {
                     Text(
-                        text = DateTimeUtils.weekdayShortLabel(d).removePrefix("周"),
+                        text = DateTimeUtils.weekdayTinyLabel(d),
                         style = MaterialTheme.typography.labelSmall,
                         color = extended.mutedText,
                         textAlign = TextAlign.Center,
@@ -746,9 +749,9 @@ fun DistributionBreakdownCard(
                             }
                             val valueLabel = if (showPercentage) {
                                 val pct = (slot.fraction * 100f).roundToInt()
-                                "${slot.count} 次 · ${pct}%"
+                                stringResource(R.string.trends_tod_count_pct_fmt, slot.count, pct)
                             } else {
-                                "${slot.count} 次"
+                                stringResource(R.string.trends_tod_count_fmt, slot.count)
                             }
                             Text(
                                 text = valueLabel,

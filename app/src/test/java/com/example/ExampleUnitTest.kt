@@ -2,8 +2,12 @@ package com.example
 
 import android.content.pm.PackageManager
 import com.example.data.ApkShareHelper
+import com.example.domain.DateTimeUtils
 import com.example.domain.FemaleFlightDebriefCatalog
+import com.example.domain.FemaleFlightDebriefCatalogEn
+import com.example.domain.FlightDebriefCatalogEn
 import com.example.domain.FlightDebriefEngine
+import com.example.model.AppLanguage
 import com.example.model.DurationReferenceGroup
 import com.example.model.FlightEntry
 import com.example.model.MoodTag
@@ -395,6 +399,54 @@ class ExampleUnitTest {
   }
 
   @Test
+  fun flightDebriefEngine_generatesAllEnglishNativeTemplatesCleanlyAndDefaultsToZhCn() {
+    assertEquals(AppLanguage.ZH_CN, AppLanguage.fromRaw(null))
+    assertEquals(AppLanguage.ZH_CN, AppLanguage.fromRaw("fr"))
+    assertEquals(AppLanguage.EN, AppLanguage.fromRaw("en"))
+
+    val hanRegex = Regex("[\\p{IsHan}]")
+    // Covers UNSET (null), SPRINT, SHORT, MEDIAN, RELAXED, LONG, MARATHON, ULTRA
+    val durationsMinutes = listOf<Int?>(null, 0, 2, 6, 12, 22, 42, 75)
+    try {
+      DateTimeUtils.setLanguage(AppLanguage.EN)
+      for (gender in listOf(UserGender.MALE, UserGender.FEMALE)) {
+        val allowedStyles = if (gender == UserGender.FEMALE) {
+          FemaleFlightDebriefCatalogEn.styleLabels.values.toSet()
+        } else {
+          FlightDebriefCatalogEn.styleLabels.values.toSet()
+        }
+        assertEquals(8, allowedStyles.size)
+        for (mins in durationsMinutes) {
+          val seenStyles = mutableSetOf<String>()
+          val seenHeadlines = mutableSetOf<String>()
+          for (seed in 0 until 8) {
+            val result = if (mins == 0) {
+              FlightDebriefEngine.evaluate(35, DurationReferenceGroup.GLOBAL, "Alex", seed, gender)
+            } else {
+              FlightDebriefEngine.evaluateEntry(mins, DurationReferenceGroup.GLOBAL, "Alex", seed, gender)
+            }
+            assertFalse("Placeholder in headline: ${result.headline}", result.headline.contains("{"))
+            assertFalse("Placeholder in encouragement: ${result.encouragement}", result.encouragement.contains("{"))
+            assertFalse("Placeholder in tip: ${result.healthTip}", result.healthTip.contains("{"))
+            assertFalse("Placeholder in insight: ${result.groupInsight}", result.groupInsight.contains("{"))
+            assertFalse("Chinese text leaked into English debrief: ${result.headline}", hanRegex.containsMatchIn(result.headline))
+            assertFalse("Chinese text leaked into English encouragement: ${result.encouragement}", hanRegex.containsMatchIn(result.encouragement))
+            assertFalse("Chinese text leaked into English tip: ${result.healthTip}", hanRegex.containsMatchIn(result.healthTip))
+            assertFalse("Chinese text leaked into English insight: ${result.groupInsight}", hanRegex.containsMatchIn(result.groupInsight))
+            assertTrue("Unexpected style label '${result.styleLabel}' for $gender", result.styleLabel in allowedStyles)
+            seenStyles.add(result.styleLabel)
+            seenHeadlines.add(result.headline)
+          }
+          assertEquals("All 8 styles should appear for $gender mins=$mins", 8, seenStyles.size)
+          assertEquals("All 8 headlines should be unique for $gender mins=$mins", 8, seenHeadlines.size)
+        }
+      }
+    } finally {
+      DateTimeUtils.setLanguage(AppLanguage.ZH_CN)
+    }
+  }
+
+  @Test
   fun appIconSwitcher_resolvesAllFourThemeGenderAliases() {
     val maleDark = AppIconSwitcher.resolveAliasName(isDark = true, gender = UserGender.MALE)
     val maleLight = AppIconSwitcher.resolveAliasName(isDark = false, gender = UserGender.MALE)
@@ -566,7 +618,7 @@ class ExampleUnitTest {
     val e5 = FlightEntry(id = "e5", occurredAtMillis = now - 240_000L, hiddenFromRecent = false)
     val all = listOf(e1, e2, e3, e4, e5)
 
-    val recent = com.example.domain.FlightStatsCalculator.recentEntries(all, 3)
+    val recent = com.example.domain.FlightStatsCalculator.recentEntries(all, 3, nowMillis = now)
     assertEquals(listOf("e2", "e4", "e5"), recent.map { it.id })
 
     val dashboard = com.example.domain.FlightStatsCalculator.computeDashboard(all, now)

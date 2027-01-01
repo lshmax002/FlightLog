@@ -11,11 +11,13 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AppLanguage
 import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
 import com.example.model.ThemeMode
 import com.example.model.UserGender
 import com.example.model.UserPreferences
+import com.example.util.AppLocaleHelper
 import com.example.widget.FlightWidgetUpdater
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -210,10 +212,11 @@ class PreferencesRepository(context: Context) {
         val referenceGroup: DurationReferenceGroup = DurationReferenceGroup.GLOBAL,
         val keepStartFixed: Boolean = true,
         val soundEffectsEnabled: Boolean = true,
-        val gender: UserGender = UserGender.MALE
+        val gender: UserGender = UserGender.MALE,
+        val language: AppLanguage = AppLanguage.ZH_CN
     )
 
-    val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
+    private fun mapPreferences(prefs: Preferences): UserPreferences {
         val rawEnabled = prefs[Keys.PIN_ENABLED] ?: false
         val version = prefs[Keys.PIN_VERSION] ?: 0
         val validSixDigitPin = rawEnabled &&
@@ -221,7 +224,7 @@ class PreferencesRepository(context: Context) {
             !prefs[Keys.PIN_HASH].isNullOrBlank() && !prefs[Keys.PIN_SALT].isNullOrBlank()
 
         val payload = decodeProfile(prefs)
-        UserPreferences(
+        return UserPreferences(
             loaded = true,
             themeMode = payload.themeMode,
             weeklyGoal = payload.weeklyGoal,
@@ -237,9 +240,12 @@ class PreferencesRepository(context: Context) {
             referenceGroup = payload.referenceGroup,
             keepStartFixed = payload.keepStartFixed,
             soundEffectsEnabled = payload.soundEffectsEnabled,
-            gender = payload.gender
+            gender = payload.gender,
+            language = payload.language
         )
     }
+
+    val preferencesFlow: Flow<UserPreferences> = dataStore.data.map(::mapPreferences)
 
     suspend fun getOnce(): UserPreferences = preferencesFlow.first()
 
@@ -311,6 +317,12 @@ class PreferencesRepository(context: Context) {
 
     suspend fun setSoundEffectsEnabled(enabled: Boolean) {
         updateProfile { it.copy(soundEffectsEnabled = enabled) }
+    }
+
+    suspend fun setLanguage(language: AppLanguage) {
+        AppLocaleHelper.savePersistedLanguage(appContext, language)
+        updateProfile { it.copy(language = language) }
+        FlightWidgetUpdater.refreshAll(appContext)
     }
 
     /**
@@ -385,7 +397,7 @@ class PreferencesRepository(context: Context) {
             return PinVerifyResult.LockedOut(remaining)
         }
 
-        val current = getOnce()
+        val current = mapPreferences(prefsSnapshot)
         if (!current.pinEnabled || current.pinHash.isBlank() || current.pinSalt.isBlank()) {
             return PinVerifyResult.Wrong(failedAttempts = 0, remainingAttemptsBeforeLockout = LOCKOUT_THRESHOLD_1)
         }
@@ -557,6 +569,7 @@ class PreferencesRepository(context: Context) {
         put("keepStartFixed", p.keepStartFixed)
         put("soundEffectsEnabled", p.soundEffectsEnabled)
         put("gender", p.gender.name)
+        put("language", p.language.code)
     }.toString()
 
     private fun parsePayloadJson(raw: String): ProfilePayload = runCatching {
@@ -572,7 +585,8 @@ class PreferencesRepository(context: Context) {
             referenceGroup = DurationReferenceGroup.fromRaw(json.optString("referenceGroup", null)),
             keepStartFixed = json.optBoolean("keepStartFixed", true),
             soundEffectsEnabled = json.optBoolean("soundEffectsEnabled", true),
-            gender = UserGender.fromRaw(json.optString("gender", null))
+            gender = UserGender.fromRaw(json.optString("gender", null)),
+            language = AppLanguage.fromRaw(json.optString("language", null))
         )
     }.getOrDefault(ProfilePayload())
 

@@ -725,4 +725,42 @@
     <string name="settings_github_copy_cd">复制 GitHub 仓库链接</string>
     <string name="settings_github_copied_toast">已复制仓库链接，可在浏览器中粘贴访问</string>
     <string name="settings_github_open_failed_toast">无法打开浏览器，已尝试复制仓库链接</string>
+
+    <!-- Language & Extracted Strings -->
+    <string name="settings_language_title">界面语言</string>
+    <string name="settings_language_desc">即时切换应用、复盘文案与全部桌面小组件语言</string>
+    <string name="cd_switch_language">切换中英文语言</string>
+    <string name="onboarding_step_badge">步骤 %1$d / 3 · 航迹起航向导</string>
+    <string name="onboarding_next_to_ref">下一步：选择参考人群</string>
+    <string name="onboarding_back">上一步</string>
+    <string name="onboarding_next_to_pin">下一步：设置应用锁</string>
+    <string name="onboarding_pin_title">设置 6 位应用锁密码</string>
+    <string name="onboarding_pin_subtitle">首次起飞必须设置安全密码（不可跳过），保障本地隐私</string>
+    <string name="onboarding_pin_step_label">步骤 3 / 3 · 安全保护</string>
+    <string name="onboarding_back_to_ref">返回上一步</string>
+    <string name="settings_ref_median_badge_fmt">中位 %1$d–%2$d 分钟</string>
+    <string name="editor_auto_calc_duration">自动计算持续时间</string>
+    <string name="editor_preset_min_fmt">%1$d分</string>
+    <string name="trends_legend_count">次数</string>
+    <string name="trends_legend_trend">趋势</string>
+    <string name="trends_day_label_fmt">%1$d日</string>
+    <string name="trends_tod_count_pct_fmt">%1$d 次 · %2$d%%</string>
+    <string name="trends_tod_count_fmt">%1$d 次</string>
+    <string name="trends_period_this_week">本周</string>
+    <string name="trends_period_last_week">上周</string>
+    <string name="trends_period_week_of_fmt">%1$s 所在周</string>
+    <string name="trends_period_month_range_fmt">1日 – %1$d日</string>
+    <string name="error_load_encrypted_records">无法读取本地加密记录</string>
+    <string name="widget_week_badge_masked">周 ••</string>
+    <string name="widget_week_zero">周 0</string>
+    <string name="widget_quiet_placeholder">静默 —</string>
+    <string name="widget_today_char">今</string>
+    <string name="widget_wd_mon">一</string>
+    <string name="widget_wd_tue">二</string>
+    <string name="widget_wd_wed">三</string>
+    <string name="widget_wd_thu">四</string>
+    <string name="widget_wd_fri">五</string>
+    <string name="widget_wd_sat">六</string>
+    <string name="widget_wd_sun">日</string>
 </resources>
+

@@ -97,7 +97,16 @@ object FlightDebriefEngine {
         val safeSeconds = elapsedSeconds.coerceAtLeast(0)
         val range = group.rangeFor(gender)
         val isFemale = gender == UserGender.FEMALE
-        val flavor = if (isFemale) {
+        val isEnglish = DateTimeUtils.isEnglish
+        val flavor = if (isEnglish) {
+            if (isFemale) {
+                FemaleFlightDebriefCatalogEn.groupFlavors[group]
+                    ?: FemaleFlightDebriefCatalogEn.groupFlavors.getValue(DurationReferenceGroup.GLOBAL)
+            } else {
+                FlightDebriefCatalogEn.groupFlavors[group]
+                    ?: FlightDebriefCatalogEn.groupFlavors.getValue(DurationReferenceGroup.GLOBAL)
+            }
+        } else if (isFemale) {
             FemaleFlightDebriefCatalog.groupFlavors[group]
                 ?: FemaleFlightDebriefCatalog.groupFlavors.getValue(DurationReferenceGroup.GLOBAL)
         } else {
@@ -119,16 +128,32 @@ object FlightDebriefEngine {
             else -> DebriefBucket.ULTRA to DebriefTone.EXTENDED
         }
 
-        val pool = if (isFemale) {
+        val pool = if (isEnglish) {
+            if (isFemale) {
+                FemaleFlightDebriefCatalogEn.templatesByBucket[bucket].orEmpty()
+            } else {
+                FlightDebriefCatalogEn.templatesByBucket[bucket].orEmpty()
+            }
+        } else if (isFemale) {
             FemaleFlightDebriefCatalog.templatesByBucket[bucket].orEmpty()
         } else {
             FlightDebriefCatalog.templatesByBucket[bucket].orEmpty()
         }
-        val tipPool = when (bucket) {
-            DebriefBucket.UNSET -> if (isFemale) FemaleFlightDebriefCatalog.unsetHealthTips else FlightDebriefCatalog.unsetHealthTips
-            DebriefBucket.SPRINT, DebriefBucket.SHORT -> if (isFemale) FemaleFlightDebriefCatalog.quickHealthTips else FlightDebriefCatalog.quickHealthTips
-            DebriefBucket.MEDIAN, DebriefBucket.RELAXED -> if (isFemale) FemaleFlightDebriefCatalog.balancedHealthTips else FlightDebriefCatalog.balancedHealthTips
-            DebriefBucket.LONG, DebriefBucket.MARATHON, DebriefBucket.ULTRA -> if (isFemale) FemaleFlightDebriefCatalog.extendedHealthTips else FlightDebriefCatalog.extendedHealthTips
+        val tipPool = if (isEnglish) {
+            when (bucket) {
+                DebriefBucket.UNSET -> if (isFemale) FemaleFlightDebriefCatalogEn.unsetTips else FlightDebriefCatalogEn.unsetTips
+                DebriefBucket.SPRINT, DebriefBucket.SHORT -> if (isFemale) FemaleFlightDebriefCatalogEn.quickTips else FlightDebriefCatalogEn.quickTips
+                DebriefBucket.MEDIAN, DebriefBucket.RELAXED -> if (isFemale) FemaleFlightDebriefCatalogEn.balancedTips else FlightDebriefCatalogEn.balancedTips
+                DebriefBucket.LONG, DebriefBucket.MARATHON -> if (isFemale) FemaleFlightDebriefCatalogEn.extendedTips else FlightDebriefCatalogEn.extendedTips
+                DebriefBucket.ULTRA -> if (isFemale) FemaleFlightDebriefCatalogEn.ultraTips else FlightDebriefCatalogEn.ultraTips
+            }
+        } else {
+            when (bucket) {
+                DebriefBucket.UNSET -> if (isFemale) FemaleFlightDebriefCatalog.unsetHealthTips else FlightDebriefCatalog.unsetHealthTips
+                DebriefBucket.SPRINT, DebriefBucket.SHORT -> if (isFemale) FemaleFlightDebriefCatalog.quickHealthTips else FlightDebriefCatalog.quickHealthTips
+                DebriefBucket.MEDIAN, DebriefBucket.RELAXED -> if (isFemale) FemaleFlightDebriefCatalog.balancedHealthTips else FlightDebriefCatalog.balancedHealthTips
+                DebriefBucket.LONG, DebriefBucket.MARATHON, DebriefBucket.ULTRA -> if (isFemale) FemaleFlightDebriefCatalog.extendedHealthTips else FlightDebriefCatalog.extendedHealthTips
+            }
         }
 
         val normalizedSeed = abs(seed.toLong())
@@ -137,16 +162,22 @@ object FlightDebriefEngine {
                 group.ordinal.toLong() * 17L +
                 bucket.ordinal.toLong() * 13L
         )
-        // Step by 1 on normalizedSeed so consecutive shuffle clicks visit every style before repeating
         val templateIdx = if (pool.isEmpty()) 0 else ((baseOffset + normalizedSeed) % pool.size).toInt()
-        // Use a coprime-ish stride for health tips so headline + tip pairs vary even longer
         val tipIdx = if (tipPool.isEmpty()) 0 else ((baseOffset * 3L + normalizedSeed * 5L) % tipPool.size).toInt()
 
         val chosen = pool[templateIdx]
-        val formatted = if (isUnset) "未记录" else formatElapsedReadable(safeSeconds)
-        val prefix = nickname.trim().takeIf { it.isNotEmpty() }?.let { "${it}，" } ?: ""
-        val medianText = "${range.medianMinMinutes}–${range.medianMaxMinutes} 分钟"
-        val typicalText = "${range.typicalMinMinutes}–${range.typicalMaxMinutes} 分钟"
+        val formatted = if (isUnset) {
+            if (isEnglish) "Not recorded" else "未记录"
+        } else {
+            formatElapsedReadable(safeSeconds)
+        }
+        val prefix = nickname.trim().takeIf { it.isNotEmpty() }?.let {
+            if (isEnglish) "$it — " else "${it}，"
+        } ?: ""
+        val medianText = if (isEnglish) "${range.medianMinMinutes}–${range.medianMaxMinutes} min"
+        else "${range.medianMinMinutes}–${range.medianMaxMinutes} 分钟"
+        val typicalText = if (isEnglish) "${range.typicalMinMinutes}–${range.typicalMaxMinutes} min"
+        else "${range.typicalMinMinutes}–${range.typicalMaxMinutes} 分钟"
 
         fun render(raw: String): String = raw
             .replace("{nick}", prefix)
@@ -158,6 +189,7 @@ object FlightDebriefEngine {
             .replace("{typical}", typicalText)
 
         val insight = buildGroupInsight(
+            isEnglish = isEnglish,
             bucket = bucket,
             safeSeconds = safeSeconds,
             range = range,
@@ -167,7 +199,10 @@ object FlightDebriefEngine {
             render = ::render
         )
 
-        val resolvedStyleLabel = if (isFemale) {
+        val resolvedStyleLabel = if (isEnglish) {
+            if (isFemale) FemaleFlightDebriefCatalogEn.styleLabels[chosen.style] ?: chosen.style.name
+            else FlightDebriefCatalogEn.styleLabels[chosen.style] ?: chosen.style.name
+        } else if (isFemale) {
             FemaleFlightDebriefCatalog.styleLabels[chosen.style] ?: chosen.style.label
         } else {
             chosen.style.label
@@ -187,6 +222,7 @@ object FlightDebriefEngine {
     }
 
     private fun buildGroupInsight(
+        isEnglish: Boolean,
         bucket: DebriefBucket,
         safeSeconds: Int,
         range: com.example.model.ReferenceRange,
@@ -196,23 +232,48 @@ object FlightDebriefEngine {
         render: (String) -> String
     ): String {
         val approxMins = (safeSeconds + 30) / 60
-        return when (bucket) {
-            DebriefBucket.UNSET ->
-                "${flavor.shortName} · ${flavor.corridor}（中位 $medianText）"
-            DebriefBucket.SPRINT ->
-                "${flavor.shortName}中位参考为 $medianText，本次属于 1 分钟内超短距解压"
-            DebriefBucket.SHORT -> {
-                val diff = (range.medianMinMinutes - approxMins).coerceAtLeast(1)
-                "${flavor.shortName}中位下限为 ${range.medianMinMinutes} 分钟，本次略快约 $diff 分钟"
+        return if (isEnglish) {
+            when (bucket) {
+                DebriefBucket.UNSET ->
+                    "${flavor.shortName} · ${flavor.corridor} (median $medianText)"
+                DebriefBucket.SPRINT ->
+                    "${flavor.shortName} median is $medianText — quick sub-minute reset"
+                DebriefBucket.SHORT -> {
+                    val diff = (range.medianMinMinutes - approxMins).coerceAtLeast(1)
+                    "${flavor.shortName} median starts at ${range.medianMinMinutes} min — ~${diff} min quicker"
+                }
+                DebriefBucket.MEDIAN ->
+                    "${flavor.shortName} · ${render(flavor.medianPraise)}"
+                DebriefBucket.RELAXED -> {
+                    val diff = (approxMins - range.medianMaxMinutes).coerceAtLeast(1)
+                    "${flavor.shortName} · ~${diff} min past median, inside typical $typicalText"
+                }
+                DebriefBucket.LONG ->
+                    "${flavor.shortName} · ${render(flavor.extendedNote)}"
+                DebriefBucket.MARATHON ->
+                    "${flavor.shortName} · Deep-range run past the $typicalText window — hydrate & pace well"
+                DebriefBucket.ULTRA ->
+                    "${flavor.shortName} · Ultra-extended session far beyond $typicalText — recovery comes first"
             }
-            DebriefBucket.MEDIAN ->
-                "${flavor.shortName} · ${render(flavor.medianPraise)}"
-            DebriefBucket.RELAXED -> {
-                val diff = (approxMins - range.medianMaxMinutes).coerceAtLeast(1)
-                "${flavor.shortName} · 超出中位上限约 $diff 分钟，仍在常见 $typicalText 内"
+        } else {
+            when (bucket) {
+                DebriefBucket.UNSET ->
+                    "${flavor.shortName} · ${flavor.corridor}（中位 $medianText）"
+                DebriefBucket.SPRINT ->
+                    "${flavor.shortName}中位参考为 $medianText，本次属于 1 分钟内超短距解压"
+                DebriefBucket.SHORT -> {
+                    val diff = (range.medianMinMinutes - approxMins).coerceAtLeast(1)
+                    "${flavor.shortName}中位下限为 ${range.medianMinMinutes} 分钟，本次略快约 $diff 分钟"
+                }
+                DebriefBucket.MEDIAN ->
+                    "${flavor.shortName} · ${render(flavor.medianPraise)}"
+                DebriefBucket.RELAXED -> {
+                    val diff = (approxMins - range.medianMaxMinutes).coerceAtLeast(1)
+                    "${flavor.shortName} · 超出中位上限约 $diff 分钟，仍在常见 $typicalText 内"
+                }
+                DebriefBucket.LONG, DebriefBucket.MARATHON, DebriefBucket.ULTRA ->
+                    "${flavor.shortName} · ${render(flavor.extendedNote)}"
             }
-            DebriefBucket.LONG, DebriefBucket.MARATHON, DebriefBucket.ULTRA ->
-                "${flavor.shortName} · ${render(flavor.extendedNote)}"
         }
     }
 
@@ -221,11 +282,22 @@ object FlightDebriefEngine {
         val hours = safe / 3600
         val mins = (safe % 3600) / 60
         val secs = safe % 60
-        return when {
-            hours > 0 -> "${hours}小时${mins}分${secs}秒"
-            mins > 0 && secs > 0 -> "${mins}分${secs}秒"
-            mins > 0 -> "${mins}分钟"
-            else -> "${secs}秒"
+        return if (DateTimeUtils.isEnglish) {
+            when {
+                hours > 0 && secs > 0 -> "${hours}h ${mins}m ${secs}s"
+                hours > 0 && mins > 0 -> "${hours}h ${mins}m"
+                hours > 0 -> "${hours}h"
+                mins > 0 && secs > 0 -> "${mins} min ${secs} sec"
+                mins > 0 -> "${mins} min"
+                else -> "$secs sec"
+            }
+        } else {
+            when {
+                hours > 0 -> "${hours}小时${mins}分${secs}秒"
+                mins > 0 && secs > 0 -> "${mins}分${secs}秒"
+                mins > 0 -> "${mins}分钟"
+                else -> "${secs}秒"
+            }
         }
     }
 }

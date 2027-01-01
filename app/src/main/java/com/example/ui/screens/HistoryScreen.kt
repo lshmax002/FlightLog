@@ -407,7 +407,7 @@ fun HistoryScreen(
                     ) {
                         // Top range + favorites + calendar + batch toggle
                         if (!selectionMode) {
-                            item(key = "range_row") {
+                            item(key = "range_row", contentType = "filter_row") {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -418,7 +418,7 @@ fun HistoryScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        items(HistoryRangeFilter.entries, key = { it.name }) { filter ->
+                                        items(HistoryRangeFilter.entries, key = { it.name }, contentType = { "filter_chip" }) { filter ->
                                             val selected = rangeFilter == filter && selectedDayKey == null
                                             FilterChip(
                                                 selected = selected,
@@ -435,7 +435,7 @@ fun HistoryScreen(
                                                 modifier = Modifier.testTag("history_range_${filter.name.lowercase()}")
                                             )
                                         }
-                                        item(key = "filter_favorites") {
+                                        item(key = "filter_favorites", contentType = "filter_chip") {
                                             val favLabel = if (favoriteCount > 0) {
                                                 stringResource(R.string.history_filter_favorites_count, favoriteCount)
                                             } else {
@@ -464,7 +464,7 @@ fun HistoryScreen(
                                                 modifier = Modifier.testTag("history_filter_favorites")
                                             )
                                         }
-                                        item(key = "filter_calendar") {
+                                        item(key = "filter_calendar", contentType = "filter_chip") {
                                             FilterChip(
                                                 selected = calendarExpanded,
                                                 onClick = {
@@ -506,7 +506,7 @@ fun HistoryScreen(
                         }
 
                         // Expandable month calendar selector
-                        item(key = "calendar_card") {
+                        item(key = "calendar_card", contentType = "calendar_card") {
                             AnimatedVisibility(
                                 visible = calendarExpanded && !selectionMode,
                                 enter = expandVertically(tween(300, easing = FlightMotion.EmphasizedDecelerate)) + fadeIn(tween(220)),
@@ -540,7 +540,7 @@ fun HistoryScreen(
 
                         // Mood filter row (multi-select) with "状态筛选" header
                         if (!selectionMode) {
-                            item(key = "mood_row") {
+                            item(key = "mood_row", contentType = "filter_row") {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -568,7 +568,7 @@ fun HistoryScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        items(MoodTag.entries, key = { it.name }) { mood ->
+                                        items(MoodTag.entries, key = { it.name }, contentType = { "mood_chip" }) { mood ->
                                             val selected = mood in moodFilter
                                             FilterChip(
                                                 selected = selected,
@@ -599,7 +599,7 @@ fun HistoryScreen(
                                             )
                                         }
                                         if (moodFilter.isNotEmpty()) {
-                                            item(key = "mood_clear") {
+                                            item(key = "mood_clear", contentType = "mood_chip") {
                                                 FilterChip(
                                                     selected = false,
                                                     onClick = {
@@ -632,7 +632,7 @@ fun HistoryScreen(
 
                         // Selected day / active filter banner
                         if (selectedDayKey != null && selectedDayMillis != null && !selectionMode) {
-                            item(key = "selected_day_banner") {
+                            item(key = "selected_day_banner", contentType = "banner") {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
@@ -674,7 +674,7 @@ fun HistoryScreen(
 
                         // Content groups or empty state
                         if (allEntries.isEmpty()) {
-                            item(key = "history_empty_all") {
+                            item(key = "history_empty_all", contentType = "empty_card") {
                                 Spacer(modifier = Modifier.height(16.dp))
                                 EmptyStateCard(
                                     title = stringResource(R.string.history_empty_title),
@@ -694,7 +694,7 @@ fun HistoryScreen(
                                 )
                             }
                         } else if (groups.isEmpty()) {
-                            item(key = "history_empty_filtered") {
+                            item(key = "history_empty_filtered", contentType = "empty_card") {
                                 Spacer(modifier = Modifier.height(16.dp))
                                 EmptyStateCard(
                                     title = stringResource(R.string.history_filter_empty_title),
@@ -705,7 +705,7 @@ fun HistoryScreen(
                             }
                         } else {
                             if (!selectionMode) {
-                                item(key = "history_gesture_hint") {
+                                item(key = "history_gesture_hint", contentType = "hint") {
                                     Text(
                                         text = stringResource(R.string.history_batch_hint),
                                         style = MaterialTheme.typography.labelSmall,
@@ -716,7 +716,7 @@ fun HistoryScreen(
                             }
 
                             groups.forEach { group ->
-                                item(key = "hdr_${group.dayKey}") {
+                                item(key = "hdr_${group.dayKey}", contentType = "day_header") {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -750,7 +750,7 @@ fun HistoryScreen(
                                         }
                                     }
                                 }
-                                items(group.entries, key = { it.id }) { entry ->
+                                items(group.entries, key = { it.id }, contentType = { "history_entry" }) { entry ->
                                     if (selectionMode) {
                                         val isSelected = entry.id in selectedIds
                                         EntryListItemCard(
@@ -795,7 +795,7 @@ fun HistoryScreen(
                             }
 
                             if (hasActiveFilters && !selectionMode) {
-                                item(key = "footer_clear") {
+                                item(key = "footer_clear", contentType = "footer") {
                                     Box(
                                         modifier = Modifier.fillMaxWidth(),
                                         contentAlignment = Alignment.Center
@@ -1354,7 +1354,7 @@ private fun CompactMonthCalendarCard(
             Row(modifier = Modifier.fillMaxWidth()) {
                 for (d in 1..7) {
                     Text(
-                        text = DateTimeUtils.weekdayShortLabel(d).removePrefix("周"),
+                        text = DateTimeUtils.weekdayTinyLabel(d),
                         style = MaterialTheme.typography.labelSmall,
                         color = extended.mutedText,
                         textAlign = TextAlign.Center,

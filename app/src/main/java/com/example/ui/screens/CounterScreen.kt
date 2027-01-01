@@ -208,11 +208,15 @@ fun CounterScreen(
                     )
                 }
             }
-            val hiddenRecentEntries = remember(entries, minuteBucket, showRestoreSelectionDialog) {
-                FlightStatsCalculator.hiddenRecentEntries(
-                    entriesDesc = entries,
-                    nowMillis = System.currentTimeMillis()
-                )
+            val hiddenRecentEntries = remember(entries, minuteBucket, showRestoreSelectionDialog, hiddenRecentCount) {
+                if (showRestoreSelectionDialog || hiddenRecentCount > 0) {
+                    FlightStatsCalculator.hiddenRecentEntries(
+                        entriesDesc = entries,
+                        nowMillis = System.currentTimeMillis()
+                    )
+                } else {
+                    emptyList()
+                }
             }
             LaunchedEffect(entries, pendingCommitHiddenIds) {
                 if (pendingCommitHiddenIds.isNotEmpty()) {
@@ -255,7 +259,7 @@ fun CounterScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     // Live elapsed readout + zero-recomposition Orbital Takeoff Dial
-                    item(key = "hero_dial") {
+                    item(key = "hero_dial", contentType = "hero_dial") {
                         CounterHeroSection(
                             summary = summary,
                             weeklyGoal = preferences.weeklyGoal,
@@ -278,7 +282,7 @@ fun CounterScreen(
                     }
 
                     // Quick secondary actions (Detailed / Note + Animated Stopwatch)
-                    item(key = "quick_actions") {
+                    item(key = "quick_actions", contentType = "quick_actions") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -362,7 +366,7 @@ fun CounterScreen(
                     }
 
                     // 3-column bento KPI strip with rolling odometer digits & increment pulse
-                    item(key = "kpi_strip") {
+                    item(key = "kpi_strip", contentType = "kpi_strip") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -392,7 +396,7 @@ fun CounterScreen(
                     }
 
                     // Secondary compact summary bar (longest streak + total + optional weekly/quiet goals)
-                    item(key = "secondary_summary") {
+                    item(key = "secondary_summary", contentType = "secondary_summary") {
                         AvionicsCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(
@@ -486,7 +490,7 @@ fun CounterScreen(
                     }
 
                     // Recent entries
-                    item(key = "recent_header") {
+                    item(key = "recent_header", contentType = "section_header") {
                         SectionHeader(
                             title = stringResource(R.string.counter_recent_title),
                             actionLabel = if (entries.isNotEmpty()) stringResource(R.string.counter_view_all) else null,
@@ -495,7 +499,7 @@ fun CounterScreen(
                     }
 
                     if (activeRecent.isEmpty()) {
-                        item(key = "recent_empty") {
+                        item(key = "recent_empty", contentType = "empty_card") {
                             when {
                                 hiddenRecentCount > 0 -> {
                                     RecentAllHiddenCard(
@@ -542,7 +546,7 @@ fun CounterScreen(
                             }
                         }
                     } else {
-                        items(activeRecent, key = { it.id }) { entry ->
+                        items(activeRecent, key = { it.id }, contentType = { "recent_entry" }) { entry ->
                             val isDissolving = entry.id in dissolvingIds
                             DissolvingRecordContainer(
                                 seedKey = entry.id,
@@ -956,12 +960,15 @@ private fun ElapsedSinceLastReadout(
     )
 }
 
-private fun readStopwatchElapsedMs(context: android.content.Context, startMillis: Long): Long =
-    if (FlightWidgetUpdater.isTimerRunning(context)) {
-        FlightWidgetUpdater.getTimerAccumulatedElapsed(context)
+private fun anchorStopwatchState(context: android.content.Context, startMillis: Long): Pair<Long, Long> {
+    val snapshot = FlightWidgetUpdater.readTimerState(context)
+    val baseMs = if (snapshot.running) {
+        snapshot.accumulatedMs
     } else {
         (SystemClock.elapsedRealtime() - startMillis).coerceAtLeast(0L)
     }
+    return baseMs to SystemClock.elapsedRealtime()
+}
 
 @Composable
 private fun StopwatchButtonLabel(
@@ -983,15 +990,17 @@ private fun StopwatchButtonLabel(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var elapsedMs by remember(startMillis, isPaused) {
-        mutableLongStateOf(readStopwatchElapsedMs(context, startMillis))
+        mutableLongStateOf(anchorStopwatchState(context, startMillis).first)
     }
     LaunchedEffect(startMillis, isPaused, lifecycleOwner) {
-        elapsedMs = readStopwatchElapsedMs(context, startMillis)
+        val (initialBase, _) = anchorStopwatchState(context, startMillis)
+        elapsedMs = initialBase
         if (isPaused) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val (baseMs, anchorMs) = anchorStopwatchState(context, startMillis)
             while (true) {
-                elapsedMs = readStopwatchElapsedMs(context, startMillis)
-                delay(40L)
+                elapsedMs = baseMs + (SystemClock.elapsedRealtime() - anchorMs).coerceAtLeast(0L)
+                delay(50L)
             }
         }
     }
@@ -1014,15 +1023,17 @@ private fun ActiveStopwatchHeroReadout(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var elapsedMs by remember(startMillis, isPaused) {
-        mutableLongStateOf(readStopwatchElapsedMs(context, startMillis))
+        mutableLongStateOf(anchorStopwatchState(context, startMillis).first)
     }
     LaunchedEffect(startMillis, isPaused, lifecycleOwner) {
-        elapsedMs = readStopwatchElapsedMs(context, startMillis)
+        val (initialBase, _) = anchorStopwatchState(context, startMillis)
+        elapsedMs = initialBase
         if (isPaused) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val (baseMs, anchorMs) = anchorStopwatchState(context, startMillis)
             while (true) {
-                elapsedMs = readStopwatchElapsedMs(context, startMillis)
-                delay(40L)
+                elapsedMs = baseMs + (SystemClock.elapsedRealtime() - anchorMs).coerceAtLeast(0L)
+                delay(50L)
             }
         }
     }

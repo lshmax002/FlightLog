@@ -43,7 +43,7 @@
                 android:paddingTop="3dp"
                 android:paddingEnd="8dp"
                 android:paddingBottom="3dp"
-                android:text="周 0"
+                android:text="@string/widget_week_zero"
                 android:textColor="@color/widget_text_primary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -183,19 +183,19 @@
                         <LinearLayout
                             android:id="@+id/widget_btn_pause"
                             android:layout_width="wrap_content"
-                            android:layout_height="26dp"
-                            android:layout_marginTop="3dp"
+                            android:layout_height="30dp"
+                            android:layout_marginTop="4dp"
                             android:background="@drawable/widget_btn_circle_pause"
                             android:contentDescription="@string/widget_timer_pause"
                             android:gravity="center"
                             android:orientation="horizontal"
-                            android:paddingStart="8dp"
-                            android:paddingEnd="8dp">
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp">
 
                             <ImageView
                                 android:id="@+id/widget_btn_pause_icon"
-                                android:layout_width="12dp"
-                                android:layout_height="12dp"
+                                android:layout_width="13dp"
+                                android:layout_height="13dp"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_widget_pause" />
 
@@ -208,7 +208,7 @@
                                 android:paddingStart="3dp"
                                 android:text="@string/widget_timer_pause"
                                 android:textColor="@color/widget_btn_pause_text"
-                                android:textSize="10sp"
+                                android:textSize="10.5sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
                     </LinearLayout>
@@ -226,7 +226,7 @@
             android:fontFeatureSettings="tnum"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="静默 —"
+            android:text="@string/widget_quiet_placeholder"
             android:textColor="@color/widget_text_streak"
             android:textSize="12sp"
             android:textStyle="bold" />

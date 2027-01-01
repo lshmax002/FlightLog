@@ -1,5 +1,6 @@
 package com.example.domain
 
+import com.example.model.AppLanguage
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -9,6 +10,19 @@ import kotlin.math.abs
 
 object DateTimeUtils {
     private val chinaLocale = Locale.SIMPLIFIED_CHINESE
+    private val englishLocale = Locale.ENGLISH
+
+    @Volatile
+    private var activeLanguage: AppLanguage = AppLanguage.ZH_CN
+
+    fun setLanguage(language: AppLanguage) {
+        activeLanguage = language
+    }
+
+    val isEnglish: Boolean
+        get() = activeLanguage == AppLanguage.EN
+
+    private fun activeLocale(): Locale = if (isEnglish) englishLocale else chinaLocale
 
     private class CachedCalendar {
         var tzId: String = TimeZone.getDefault().id
@@ -27,7 +41,7 @@ object DateTimeUtils {
         }
     }
 
-    private class CachedFormat(private val pattern: String, private val locale: Locale) {
+    private class CachedFormat(val pattern: String, val locale: Locale) {
         private var tzId: String = TimeZone.getDefault().id
         private val sdf: SimpleDateFormat = SimpleDateFormat(pattern, locale)
         private val date = Date()
@@ -57,7 +71,12 @@ object DateTimeUtils {
         locale: Locale,
         millis: Long
     ): String {
-        val cached = holder.get() ?: CachedFormat(pattern, locale).also { holder.set(it) }
+        val existing = holder.get()
+        val cached = if (existing != null && existing.pattern == pattern && existing.locale == locale) {
+            existing
+        } else {
+            CachedFormat(pattern, locale).also { holder.set(it) }
+        }
         return cached.format(millis)
     }
 
@@ -189,14 +208,40 @@ object DateTimeUtils {
         return cal.get(Calendar.HOUR_OF_DAY)
     }
 
-    fun weekdayShortLabel(mon1Sun7: Int): String = when (mon1Sun7) {
-        1 -> "周一"
-        2 -> "周二"
-        3 -> "周三"
-        4 -> "周四"
-        5 -> "周五"
-        6 -> "周六"
-        else -> "周日"
+    fun weekdayShortLabel(mon1Sun7: Int): String = if (isEnglish) {
+        when (mon1Sun7) {
+            1 -> "Mon"
+            2 -> "Tue"
+            3 -> "Wed"
+            4 -> "Thu"
+            5 -> "Fri"
+            6 -> "Sat"
+            else -> "Sun"
+        }
+    } else {
+        when (mon1Sun7) {
+            1 -> "周一"
+            2 -> "周二"
+            3 -> "周三"
+            4 -> "周四"
+            5 -> "周五"
+            6 -> "周六"
+            else -> "周日"
+        }
+    }
+
+    fun weekdayTinyLabel(mon1Sun7: Int): String = if (isEnglish) {
+        when (mon1Sun7) {
+            1 -> "M"
+            2 -> "T"
+            3 -> "W"
+            4 -> "T"
+            5 -> "F"
+            6 -> "S"
+            else -> "S"
+        }
+    } else {
+        weekdayShortLabel(mon1Sun7).removePrefix("周")
     }
 
     fun formatTime(millis: Long): String =
@@ -214,13 +259,16 @@ object DateTimeUtils {
         formatWith(fmtDateShort, "M/d", Locale.US, millis)
 
     fun formatMonthDay(millis: Long): String =
-        formatWith(fmtMonthDay, "M月d日", chinaLocale, millis)
+        if (isEnglish) formatWith(fmtMonthDay, "MMM d", englishLocale, millis)
+        else formatWith(fmtMonthDay, "M月d日", chinaLocale, millis)
 
     fun formatYearMonth(millis: Long): String =
-        formatWith(fmtYearMonth, "yyyy年M月", chinaLocale, millis)
+        if (isEnglish) formatWith(fmtYearMonth, "MMM yyyy", englishLocale, millis)
+        else formatWith(fmtYearMonth, "yyyy年M月", chinaLocale, millis)
 
     fun formatFullDate(millis: Long): String =
-        formatWith(fmtFullDate, "yyyy年M月d日", chinaLocale, millis)
+        if (isEnglish) formatWith(fmtFullDate, "MMM d, yyyy", englishLocale, millis)
+        else formatWith(fmtFullDate, "yyyy年M月d日", chinaLocale, millis)
 
     fun formatFullDateWithWeekday(millis: Long): String {
         val wd = weekdayShortLabel(dayOfWeekMon1Sun7(millis))
@@ -254,7 +302,7 @@ object DateTimeUtils {
         val minutes = (totalSeconds % 3600L) / 60L
         val seconds = totalSeconds % 60L
         return StringBuilder(14).apply {
-            if (days > 0L) append(days).append("天 ")
+            if (days > 0L) append(days).append(if (isEnglish) "d " else "天 ")
             if (hours < 10L) append('0')
             append(hours).append(':')
             if (minutes < 10L) append('0')
@@ -270,11 +318,20 @@ object DateTimeUtils {
         val days = totalMinutes / (60 * 24)
         val hours = (totalMinutes % (60 * 24)) / 60
         val minutes = totalMinutes % 60
-        return when {
-            days > 0L -> if (hours > 0L) "${days}天${hours}小时" else "${days}天"
-            hours > 0L -> if (minutes > 0L) "${hours}小时${minutes}分" else "${hours}小时"
-            totalMinutes > 0L -> "${totalMinutes}分钟"
-            else -> "不到1分钟"
+        return if (isEnglish) {
+            when {
+                days > 0L -> if (hours > 0L) "${days}d ${hours}h" else "${days}d"
+                hours > 0L -> if (minutes > 0L) "${hours}h ${minutes}m" else "${hours}h"
+                totalMinutes > 0L -> "${totalMinutes}m"
+                else -> "<1m"
+            }
+        } else {
+            when {
+                days > 0L -> if (hours > 0L) "${days}天${hours}小时" else "${days}天"
+                hours > 0L -> if (minutes > 0L) "${hours}小时${minutes}分" else "${hours}小时"
+                totalMinutes > 0L -> "${totalMinutes}分钟"
+                else -> "不到1分钟"
+            }
         }
     }
 
@@ -334,7 +391,7 @@ object DateTimeUtils {
     }
 
     fun formatDurationDeltaMillis(diffMillis: Long): String {
-        if (diffMillis == 0L) return "与上次持平"
+        if (diffMillis == 0L) return if (isEnglish) "Same as last" else "与上次持平"
         val sign = if (diffMillis > 0L) "+" else "-"
         val absMs = abs(diffMillis)
         val totalSeconds = absMs / 1_000L
@@ -343,7 +400,7 @@ object DateTimeUtils {
         val minutes = (totalSeconds % 3_600L) / 60L
         val seconds = totalSeconds % 60L
         return if (ms == 0L && seconds == 0L && hours == 0L && minutes > 0L) {
-            "$sign$minutes 分钟"
+            if (isEnglish) "$sign${minutes}m" else "$sign$minutes 分钟"
         } else {
             StringBuilder(16).apply {
                 append(sign)
@@ -353,7 +410,7 @@ object DateTimeUtils {
                 }
                 appendTwoDigits(seconds).append('.')
                 appendThreeDigits(ms)
-                if (hours == 0L && minutes == 0L) append('秒')
+                if (hours == 0L && minutes == 0L) append(if (isEnglish) 's' else '秒')
             }.toString()
         }
     }

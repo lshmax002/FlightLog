@@ -576,9 +576,10 @@ object FlightStatsCalculator {
             val prevStart = DateTimeUtils.startOfWeekMonday(nowMillis, safeOffset - 1)
             val periodEndInclusive = DateTimeUtils.addDays(periodStart, 6)
             val periodTitle = when (safeOffset) {
-                0 -> "本周"
-                -1 -> "上周"
-                else -> "${DateTimeUtils.formatMonthDay(periodStart)} 所在周"
+                0 -> if (DateTimeUtils.isEnglish) "This Week" else "本周"
+                -1 -> if (DateTimeUtils.isEnglish) "Last Week" else "上周"
+                else -> if (DateTimeUtils.isEnglish) "Week of ${DateTimeUtils.formatMonthDay(periodStart)}"
+                else "${DateTimeUtils.formatMonthDay(periodStart)} 所在周"
             }
             val dateRangeLabel = "${DateTimeUtils.formatDateShort(periodStart)} – ${DateTimeUtils.formatDateShort(periodEndInclusive)}"
             val elapsedDaysInPeriod = if (safeOffset == 0) {
@@ -602,7 +603,8 @@ object FlightStatsCalculator {
             val periodEndExclusive = DateTimeUtils.addDays(periodStart, totalDaysInPeriod)
             val prevStart = DateTimeUtils.startOfMonth(nowMillis, safeOffset - 1)
             val periodTitle = DateTimeUtils.formatYearMonth(periodStart)
-            val dateRangeLabel = "1日 – ${totalDaysInPeriod}日"
+            val dateRangeLabel = if (DateTimeUtils.isEnglish) "Day 1 – $totalDaysInPeriod"
+            else "1日 – ${totalDaysInPeriod}日"
             val elapsedDaysInPeriod = if (safeOffset == 0) {
                 DateTimeUtils.dayOfMonth(nowMillis).coerceIn(1, totalDaysInPeriod)
             } else {

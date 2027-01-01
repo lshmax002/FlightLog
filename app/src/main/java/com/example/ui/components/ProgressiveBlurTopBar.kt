@@ -156,13 +156,13 @@ fun ProgressiveBlurTopBar(
             if (canUseLiveBackdrop && backdrop != null) {
                 ProgressiveBlurBand(
                     backdrop = backdrop,
-                    blurRadius = 8.dp,
+                    blurRadius = 6.dp,
                     useVibrancy = false,
                     alphaMask = softMask
                 )
                 ProgressiveBlurBand(
                     backdrop = backdrop,
-                    blurRadius = 24.dp,
+                    blurRadius = 18.dp,
                     useVibrancy = true,
                     alphaMask = deepMask
                 )

@@ -148,6 +148,7 @@ import com.example.data.ApkShareHelper
 import com.example.data.FlightEntryRepository
 import com.example.data.PreferencesRepository
 import com.example.domain.FlightStatsCalculator
+import com.example.model.AppLanguage
 import com.example.model.FlightEntry
 import com.example.model.ThemeMode
 import com.example.model.UiState
@@ -164,12 +165,15 @@ import com.example.ui.components.DialogActionStyle
 import com.example.ui.components.EntryEditorSheet
 import com.example.ui.components.FlightBadgeEasterEggDialog
 import com.example.ui.components.FlightMotion
+import com.example.ui.components.FloatingLiquidBottomBar
+import com.example.ui.components.FloatingLiquidNavigationRail
 import com.example.ui.components.InteractiveTopBarLogo
 import com.example.ui.components.LiquidGlassTier
 import com.example.ui.components.LocalBottomGlassBarInset
 import com.example.ui.components.LocalLiquidBackdrop
 import com.example.ui.components.LocalPageActive
 import com.example.ui.components.LocalTopGlassBarInset
+import com.example.ui.components.NavDockItem
 import com.example.ui.components.PinLockScreen
 import com.example.ui.components.PrivacyShieldOverlay
 import com.example.ui.components.ProgressiveBlurTopBar
@@ -195,6 +199,7 @@ import com.example.ui.screens.WelcomeOnboardingScreen
 import com.example.ui.theme.FlightLogTheme
 import com.example.ui.theme.LocalFlightLogColors
 import com.example.util.AppIconSwitcher
+import com.example.util.AppLocaleHelper
 import com.example.util.FlightSoundEffects
 import com.example.util.OemCompat
 import com.example.viewmodel.FlightLogViewModel
@@ -245,6 +250,13 @@ class MainActivity : ComponentActivity() {
     private var latestThemeMode: ThemeMode = ThemeMode.SYSTEM
     private var latestGender: UserGender = UserGender.MALE
     private var preferencesLoaded: Boolean = false
+    private var attachedLanguage: AppLanguage = AppLanguage.ZH_CN
+
+    override fun attachBaseContext(newBase: Context) {
+        val savedLanguage = AppLocaleHelper.readPersistedLanguage(newBase)
+        attachedLanguage = savedLanguage
+        super.attachBaseContext(AppLocaleHelper.wrapContext(newBase, savedLanguage))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -288,13 +300,17 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.SYSTEM -> systemDark
             }
 
+            var appliedSystemBarDark by remember { mutableStateOf(initialDark) }
             LaunchedEffect(isDark) {
-                enableEdgeToEdge(
-                    statusBarStyle = if (isDark) SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                    else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
-                    navigationBarStyle = if (isDark) SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                    else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-                )
+                if (isDark != appliedSystemBarDark) {
+                    appliedSystemBarDark = isDark
+                    enableEdgeToEdge(
+                        statusBarStyle = if (isDark) SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                        else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+                        navigationBarStyle = if (isDark) SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                        else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    )
+                }
             }
 
             LaunchedEffect(preferences.loaded, preferences.screenSecure) {
@@ -305,9 +321,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            var lastSyncedWidgetGender by remember { mutableStateOf<UserGender?>(null) }
             LaunchedEffect(preferences.loaded, preferences.gender) {
                 if (preferences.loaded) {
-                    FlightWidgetUpdater.refreshAll(applicationContext)
+                    val prev = lastSyncedWidgetGender
+                    lastSyncedWidgetGender = preferences.gender
+                    if (prev != null && prev != preferences.gender) {
+                        FlightWidgetUpdater.refreshAll(applicationContext)
+                    }
                 }
             }
 
@@ -318,12 +339,37 @@ class MainActivity : ComponentActivity() {
                 preferences.gender
             }
 
-            FlightLogTheme(themeMode = preferences.themeMode, gender = effectiveGender) {
-                AppRoot(
-                    preferences = preferences,
-                    settingsViewModel = settingsViewModel,
-                    onOnboardingGenderPreview = { onboardingPreviewGender = it }
-                )
+            val initialLanguage = remember { attachedLanguage }
+            var activeLanguageOverride by remember { mutableStateOf<AppLanguage?>(null) }
+            val effectiveLanguage = activeLanguageOverride ?: if (preferences.loaded) preferences.language else initialLanguage
+            LaunchedEffect(preferences.loaded, preferences.language) {
+                if (preferences.loaded) {
+                    activeLanguageOverride = null
+                    AppLocaleHelper.savePersistedLanguage(applicationContext, preferences.language)
+                }
+            }
+            SideEffect {
+                AppLocaleHelper.syncRuntimeLanguage(effectiveLanguage)
+            }
+            val localizedContext = remember(effectiveLanguage, context) {
+                if (effectiveLanguage == attachedLanguage) context
+                else AppLocaleHelper.wrapContext(context, effectiveLanguage)
+            }
+
+            CompositionLocalProvider(LocalContext provides localizedContext) {
+                FlightLogTheme(themeMode = preferences.themeMode, gender = effectiveGender) {
+                    AppRoot(
+                        preferences = preferences,
+                        settingsViewModel = settingsViewModel,
+                        activeLanguage = effectiveLanguage,
+                        onLanguageChange = { newLang ->
+                            activeLanguageOverride = newLang
+                            AppLocaleHelper.savePersistedLanguage(applicationContext, newLang)
+                            settingsViewModel.setLanguage(newLang)
+                        },
+                        onOnboardingGenderPreview = { onboardingPreviewGender = it }
+                    )
+                }
             }
         }
     }
@@ -364,6 +410,8 @@ private class CreateApkDocumentContract : ActivityResultContract<ApkShareHelper.
 private fun AppRoot(
     preferences: UserPreferences,
     settingsViewModel: SettingsViewModel,
+    activeLanguage: AppLanguage = AppLanguage.ZH_CN,
+    onLanguageChange: (AppLanguage) -> Unit = {},
     onOnboardingGenderPreview: (UserGender?) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -465,6 +513,8 @@ private fun AppRoot(
                         FlightLogShell(
                             preferences = preferences,
                             settingsViewModel = settingsViewModel,
+                            activeLanguage = activeLanguage,
+                            onLanguageChange = onLanguageChange,
                             onShowShield = { shieldVisible = true },
                             onPinConfigured = {
                                 isPinUnlocked = true
@@ -484,6 +534,8 @@ private fun AppRoot(
                         )
                     } else {
                         WelcomeOnboardingScreen(
+                            currentLanguage = activeLanguage,
+                            onLanguageChange = onLanguageChange,
                             onComplete = { nickname, refGroup, pin, gender ->
                                 onOnboardingGenderPreview(null)
                                 settingsViewModel.completeOnboarding(nickname, refGroup, pin, gender)
@@ -532,6 +584,8 @@ private fun AppRoot(
 private fun FlightLogShell(
     preferences: UserPreferences,
     settingsViewModel: SettingsViewModel,
+    activeLanguage: AppLanguage = AppLanguage.ZH_CN,
+    onLanguageChange: (AppLanguage) -> Unit = {},
     onShowShield: () -> Unit,
     onPinConfigured: () -> Unit,
     onLockNow: () -> Unit,
@@ -851,11 +905,17 @@ private fun FlightLogShell(
         }
     }
 
-    val shellComputed by viewModel.shellComputedState.collectAsStateWithLifecycle()
-    val historyComputed by viewModel.historyComputedState.collectAsStateWithLifecycle()
-    val trendComputed by viewModel.trendComputedState.collectAsStateWithLifecycle()
     val allEntries = (entriesState as? UiState.Success)?.data.orEmpty()
-    val intervalMap = shellComputed.intervalMap
+    val counterLabel = stringResource(R.string.nav_counter)
+    val historyLabel = stringResource(R.string.nav_history)
+    val trendsLabel = stringResource(R.string.nav_trends)
+    val navDockItems = remember(counterLabel, historyLabel, trendsLabel) {
+        listOf(
+            NavDockItem(MainTab.COUNTER.route, counterLabel, MainTab.COUNTER.selectedIcon, MainTab.COUNTER.unselectedIcon),
+            NavDockItem(MainTab.HISTORY.route, historyLabel, MainTab.HISTORY.selectedIcon, MainTab.HISTORY.unselectedIcon),
+            NavDockItem(MainTab.TRENDS.route, trendsLabel, MainTab.TRENDS.selectedIcon, MainTab.TRENDS.unselectedIcon)
+        )
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -870,7 +930,7 @@ private fun FlightLogShell(
         val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val floatingTopInset = if (isTopLevel) 62.dp + statusBarTop else 0.dp
-        val floatingBottomInset = if (showFloatingBottomBar) 92.dp + navBarBottom else 0.dp
+        val floatingBottomInset = if (showFloatingBottomBar) 88.dp + navBarBottom else 0.dp
         val isDark = LocalFlightLogColors.current.isDark
         val skyBackdrop = LocalLiquidBackdrop.current
         val contentBackdrop = if (skyBackdrop != null) rememberLayerBackdrop() else null
@@ -909,6 +969,7 @@ private fun FlightLogShell(
                 ) {
                     if (isTopLevel && useRail) {
                         FloatingLiquidNavigationRail(
+                            items = navDockItems,
                             currentRoute = currentRoute,
                             onSelectTab = { route ->
                                 if (currentRoute != route) view.performTickHaptic()
@@ -965,7 +1026,7 @@ private fun FlightLogShell(
 
                             HorizontalPager(
                                 state = pagerState,
-                                beyondViewportPageCount = 2,
+                                beyondViewportPageCount = 1,
                                 key = { page -> MainTab.entries[page].route },
                                 modifier = Modifier.fillMaxSize()
                             ) { pageIndex ->
@@ -980,9 +1041,12 @@ private fun FlightLogShell(
                                 }
                                 CompositionLocalProvider(LocalPageActive provides tabIsActive) {
                                     when (pageIndex) {
-                                        0 -> CounterScreen(
+                                        0 -> {
+                                            val shellComputed by viewModel.shellComputedState.collectAsStateWithLifecycle()
+                                            val counterIntervalMap = shellComputed.intervalMap
+                                            CounterScreen(
                                             entriesState = entriesState,
-                                            intervalMap = intervalMap,
+                                            intervalMap = counterIntervalMap,
                                             preferences = preferences,
                                             isMutating = isMutating,
                                             stopwatchStartMillis = stopwatchStartMillis,
@@ -1077,8 +1141,12 @@ private fun FlightLogShell(
                                             onUnhideAllRecent = { viewModel.unhideAllFromRecent() },
                                             onUnhideSelectedRecent = { ids -> viewModel.unhideSelectedFromRecent(ids) }
                                         )
+                                        }
 
                                         1 -> {
+                                            val historyComputed by viewModel.historyComputedState.collectAsStateWithLifecycle()
+                                            val shellComputed by viewModel.shellComputedState.collectAsStateWithLifecycle()
+                                            val historyIntervalMap = shellComputed.intervalMap
                                             val historyRange by viewModel.historyRange.collectAsStateWithLifecycle()
                                             val historyMood by viewModel.historyMood.collectAsStateWithLifecycle()
                                             val historyFavoritesOnly by viewModel.historyFavoritesOnly.collectAsStateWithLifecycle()
@@ -1088,7 +1156,7 @@ private fun FlightLogShell(
                                             val historyCalendarMonthOffset by viewModel.historyCalendarMonthOffset.collectAsStateWithLifecycle()
                                             HistoryScreen(
                                                 entriesState = entriesState,
-                                                intervalMap = intervalMap,
+                                                intervalMap = historyIntervalMap,
                                                 rangeFilter = historyRange,
                                                 moodFilter = historyMood,
                                                 favoritesOnly = historyFavoritesOnly,
@@ -1125,6 +1193,7 @@ private fun FlightLogShell(
                                         }
 
                                         else -> {
+                                            val trendComputed by viewModel.trendComputedState.collectAsStateWithLifecycle()
                                             val trendMode by viewModel.trendMode.collectAsStateWithLifecycle()
                                             val trendPeriodOffset by viewModel.trendPeriodOffset.collectAsStateWithLifecycle()
                                             TrendsScreen(
@@ -1152,6 +1221,7 @@ private fun FlightLogShell(
                             arguments = listOf(navArgument("entryId") { type = NavType.StringType })
                         ) { entryBackStack ->
                             val entryId = entryBackStack.arguments?.getString("entryId").orEmpty()
+                            val shellComputed by viewModel.shellComputedState.collectAsStateWithLifecycle()
                             val entry = remember(allEntries, entryId) {
                                 allEntries.firstOrNull { it.id == entryId }
                             }
@@ -1159,7 +1229,7 @@ private fun FlightLogShell(
                                 entry = entry,
                                 allEntries = allEntries,
                                 referenceGroup = preferences.referenceGroup,
-                                intervalMillis = intervalMap[entryId],
+                                intervalMillis = shellComputed.intervalMap[entryId],
                                 isMutating = isMutating,
                                 nickname = preferences.nickname,
                                 gender = preferences.gender,
@@ -1195,6 +1265,8 @@ private fun FlightLogShell(
                                 onKeepStartFixedChange = { settingsViewModel.setKeepStartFixed(it) },
                                 onSoundEffectsChange = { settingsViewModel.setSoundEffectsEnabled(it) },
                                 onThemeChange = { settingsViewModel.setThemeMode(it) },
+                                currentLanguage = activeLanguage,
+                                onLanguageChange = onLanguageChange,
                                 onWeeklyGoalChange = { settingsViewModel.setWeeklyGoal(it) },
                                 onQuietGoalChange = { settingsViewModel.setQuietGoalDays(it) },
                                 onScreenSecureChange = { settingsViewModel.setScreenSecure(it) },
@@ -1283,6 +1355,7 @@ private fun FlightLogShell(
                     .padding(horizontal = 24.dp, vertical = 12.dp)
             ) {
                 FloatingLiquidBottomBar(
+                    items = navDockItems,
                     currentRoute = currentRoute,
                     backdrop = overlayBackdrop,
                     isPagerScrolling = isTopLevel && pagerState.isScrollInProgress,
@@ -1305,7 +1378,7 @@ private fun FlightLogShell(
                     .padding(
                         start = 16.dp,
                         end = 16.dp,
-                        bottom = if (showFloatingBottomBar) 92.dp else 20.dp
+                        bottom = if (showFloatingBottomBar) 88.dp else 20.dp
                     )
             ) {
                 AnimatedVisibility(
@@ -1525,386 +1598,6 @@ private fun FlightLogShell(
             }
         )
     }
-}
-
-@Composable
-private fun FloatingLiquidBottomBar(
-    currentRoute: String?,
-    backdrop: Backdrop?,
-    isPagerScrolling: Boolean,
-    pagerFractionProvider: () -> Float,
-    onSelectTab: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val isDark = LocalFlightLogColors.current.isDark
-    val primary = MaterialTheme.colorScheme.primary
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val view = LocalView.current
-    val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
-    val tabs = MainTab.entries
-    val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
-    val latestSelectedIndex by rememberUpdatedState(selectedIndex)
-    val latestOnSelectTab by rememberUpdatedState(onSelectTab)
-    val latestPagerFractionProvider by rememberUpdatedState(pagerFractionProvider)
-    val dockShape = remember { RoundedCornerShape(33.dp) }
-    val pillShape = remember { RoundedCornerShape(28.dp) }
-
-    val indicatorFraction = remember { Animatable(selectedIndex.toFloat()) }
-    var isDragging by remember { mutableStateOf(false) }
-    var suppressPagerSyncUntilSettled by remember { mutableStateOf(false) }
-    var dragHoveredIndex by remember { mutableStateOf<Int?>(null) }
-    val activeHighlightIndex = dragHoveredIndex ?: selectedIndex
-
-    LaunchedEffect(isPagerScrolling) {
-        if (!isPagerScrolling) {
-            suppressPagerSyncUntilSettled = false
-        }
-    }
-
-    LaunchedEffect(isDragging, isPagerScrolling, suppressPagerSyncUntilSettled) {
-        if (!isDragging && isPagerScrolling && !suppressPagerSyncUntilSettled) {
-            val maxIdx = (tabs.size - 1).coerceAtLeast(0).toFloat()
-            snapshotFlow { latestPagerFractionProvider() }
-                .collect { frac ->
-                    indicatorFraction.snapTo(frac.coerceIn(0f, maxIdx))
-                }
-        }
-    }
-
-    LaunchedEffect(selectedIndex, isDragging, isPagerScrolling, suppressPagerSyncUntilSettled) {
-        if (!isDragging && (!isPagerScrolling || suppressPagerSyncUntilSettled)) {
-            indicatorFraction.animateTo(
-                targetValue = selectedIndex.toFloat(),
-                animationSpec = spring(
-                    dampingRatio = 0.72f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-        }
-    }
-
-    val dragLift by animateFloatAsState(
-        targetValue = if (isDragging) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.68f,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "glass_nav_pill_lift"
-    )
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .widthIn(max = 368.dp)
-            .height(66.dp)
-            .liquidGlass(
-                shape = dockShape,
-                tier = LiquidGlassTier.BAR,
-                backdropOverride = backdrop
-            )
-            .padding(5.dp)
-    ) {
-        val tabWidth = maxWidth / tabs.size
-        val tabWidthPx = with(density) { tabWidth.toPx() }.coerceAtLeast(1f)
-        val maxIndexFloat = (tabs.size - 1).coerceAtLeast(0).toFloat()
-
-        val indicatorFill = if (isDark) {
-            primary.copy(alpha = 0.24f + dragLift * 0.08f)
-        } else {
-            Color.White.copy(alpha = 0.78f + dragLift * 0.14f)
-        }
-        val indicatorBorder = remember(isDark, primary) {
-            Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (isDark) 0.44f else 0.96f),
-                    primary.copy(alpha = if (isDark) 0.38f else 0.26f)
-                )
-            )
-        }
-
-        // Gliding inner liquid glass active pill driven directly by finger drag or tap spring
-        Box(
-            modifier = Modifier
-                .width(tabWidth)
-                .fillMaxHeight()
-                .graphicsLayer {
-                    translationX = indicatorFraction.value * tabWidthPx
-                    val liftX = 1f + dragLift * 0.055f
-                    val liftY = 1f + dragLift * 0.08f
-                    scaleX = liftX
-                    scaleY = liftY
-                }
-                .clip(pillShape)
-                .background(indicatorFill)
-                .border(1.dp, indicatorBorder, pillShape)
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(tabs.size, tabWidthPx) {
-                    val touchSlop = viewConfiguration.touchSlop
-                    awaitEachGesture {
-                        val down = awaitFirstDown(
-                            requireUnconsumed = false,
-                            pass = PointerEventPass.Initial
-                        )
-                        val pointerId = down.id
-                        var startedDrag = false
-                        var totalDx = 0f
-                        var totalDy = 0f
-                        var lastX = down.position.x
-                        var lastY = down.position.y
-
-                        while (true) {
-                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-
-                            if (!change.pressed) {
-                                if (startedDrag) {
-                                    change.consume()
-                                    val targetIdx = (dragHoveredIndex ?: latestSelectedIndex).coerceIn(0, tabs.lastIndex)
-                                    isDragging = false
-                                    dragHoveredIndex = null
-                                    scope.launch {
-                                        indicatorFraction.animateTo(
-                                            targetValue = targetIdx.toFloat(),
-                                            animationSpec = spring(
-                                                dampingRatio = 0.72f,
-                                                stiffness = Spring.StiffnessMediumLow
-                                            )
-                                        )
-                                    }
-                                    if (targetIdx != latestSelectedIndex) {
-                                        suppressPagerSyncUntilSettled = true
-                                        latestOnSelectTab(tabs[targetIdx].route)
-                                    }
-                                }
-                                break
-                            }
-
-                            val dx = change.position.x - lastX
-                            val dy = change.position.y - lastY
-                            lastX = change.position.x
-                            lastY = change.position.y
-
-                            if (!startedDrag) {
-                                totalDx += dx
-                                totalDy += dy
-                                if (abs(totalDy) > touchSlop && abs(totalDy) > abs(totalDx)) {
-                                    // Vertical gesture: release control so nothing interferes
-                                    break
-                                }
-                                if (abs(totalDx) > touchSlop && abs(totalDx) >= abs(totalDy)) {
-                                    startedDrag = true
-                                    isDragging = true
-                                    change.consume()
-                                    val targetFrac = ((change.position.x / tabWidthPx) - 0.5f).coerceIn(0f, maxIndexFloat)
-                                    val hovered = targetFrac.roundToInt().coerceIn(0, tabs.lastIndex)
-                                    dragHoveredIndex = hovered
-                                    if (hovered != latestSelectedIndex) {
-                                        view.performTickHaptic()
-                                    }
-                                    scope.launch { indicatorFraction.snapTo(targetFrac) }
-                                }
-                            } else {
-                                change.consume()
-                                val targetFrac = ((change.position.x / tabWidthPx) - 0.5f).coerceIn(0f, maxIndexFloat)
-                                val hovered = targetFrac.roundToInt().coerceIn(0, tabs.lastIndex)
-                                if (hovered != dragHoveredIndex) {
-                                    dragHoveredIndex = hovered
-                                    view.performTickHaptic()
-                                }
-                                scope.launch { indicatorFraction.snapTo(targetFrac) }
-                            }
-                        }
-
-                        if (startedDrag && isDragging) {
-                            isDragging = false
-                            dragHoveredIndex = null
-                            scope.launch {
-                                indicatorFraction.animateTo(
-                                    targetValue = latestSelectedIndex.toFloat(),
-                                    animationSpec = spring(
-                                        dampingRatio = 0.72f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    )
-                                )
-                            }
-                        }
-                    }
-                },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            tabs.forEachIndexed { index, tab ->
-                val selected = index == activeHighlightIndex
-                val tint by animateColorAsState(
-                    targetValue = if (selected) primary else onSurfaceVariant,
-                    animationSpec = tween(160),
-                    label = "nav_tab_tint_${tab.route}"
-                )
-                val interactionSource = remember { MutableInteractionSource() }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(pillShape)
-                        .selectable(
-                            selected = index == selectedIndex,
-                            role = Role.Tab,
-                            interactionSource = interactionSource,
-                            indication = ripple(bounded = true, color = primary),
-                            onClick = { onSelectTab(tab.route) }
-                        )
-                        .testTag("nav_tab_${tab.route}"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    TabNavIcon(
-                        selected = selected,
-                        selectedIcon = tab.selectedIcon,
-                        unselectedIcon = tab.unselectedIcon,
-                        contentDescription = stringResource(tab.labelRes),
-                        tint = tint
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(tab.labelRes),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                        ),
-                        color = tint,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FloatingLiquidNavigationRail(
-    currentRoute: String?,
-    onSelectTab: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val isDark = LocalFlightLogColors.current.isDark
-    val primary = MaterialTheme.colorScheme.primary
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val railShape = remember { RoundedCornerShape(32.dp) }
-    val pillShape = remember { RoundedCornerShape(22.dp) }
-
-    Box(
-        modifier = modifier.width(76.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .liquidGlass(shape = railShape, tier = LiquidGlassTier.BAR)
-                .padding(horizontal = 6.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            MainTab.entries.forEach { tab ->
-                val selected = currentRoute == tab.route
-                val tint by animateColorAsState(
-                    targetValue = if (selected) primary else onSurfaceVariant,
-                    animationSpec = tween(180),
-                    label = "rail_tab_tint_${tab.route}"
-                )
-                val pillBg by animateColorAsState(
-                    targetValue = if (selected) {
-                        if (isDark) primary.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.78f)
-                    } else {
-                        Color.Transparent
-                    },
-                    animationSpec = tween(180),
-                    label = "rail_tab_bg_${tab.route}"
-                )
-                val interactionSource = remember { MutableInteractionSource() }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(60.dp)
-                        .clip(pillShape)
-                        .background(pillBg)
-                        .then(
-                            if (selected) {
-                                Modifier.border(
-                                    1.dp,
-                                    Color.White.copy(alpha = if (isDark) 0.36f else 0.90f),
-                                    pillShape
-                                )
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .selectable(
-                            selected = selected,
-                            role = Role.Tab,
-                            interactionSource = interactionSource,
-                            indication = ripple(bounded = true, color = primary),
-                            onClick = { onSelectTab(tab.route) }
-                        )
-                        .testTag("nav_tab_${tab.route}"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    TabNavIcon(
-                        selected = selected,
-                        selectedIcon = tab.selectedIcon,
-                        unselectedIcon = tab.unselectedIcon,
-                        contentDescription = stringResource(tab.labelRes),
-                        tint = tint
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = stringResource(tab.labelRes),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                        ),
-                        color = tint,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TabNavIcon(
-    selected: Boolean,
-    selectedIcon: ImageVector,
-    unselectedIcon: ImageVector,
-    contentDescription: String,
-    tint: Color = androidx.compose.material3.LocalContentColor.current
-) {
-    var wasSelected by remember { mutableStateOf(selected) }
-    val scaleAnim = remember { Animatable(1f) }
-    LaunchedEffect(selected) {
-        if (selected && !wasSelected) {
-            scaleAnim.snapTo(0.80f)
-            scaleAnim.animateTo(1f, FlightMotion.bouncySpring())
-        }
-        wasSelected = selected
-    }
-    Icon(
-        imageVector = if (selected) selectedIcon else unselectedIcon,
-        contentDescription = contentDescription,
-        tint = tint,
-        modifier = Modifier.graphicsLayer {
-            val s = scaleAnim.value
-            scaleX = s
-            scaleY = s
-        }
-    )
 }
 
 @Composable

@@ -143,6 +143,7 @@ import com.example.data.ApkShareHelper
 import com.example.data.CryptoManager
 import com.example.data.CryptoSecurityProfile
 import com.example.data.PreferencesRepository
+import com.example.model.AppLanguage
 import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
 import com.example.model.ThemeMode
@@ -246,6 +247,8 @@ fun SettingsScreen(
     onReferenceGroupChange: (DurationReferenceGroup) -> Unit,
     onGenderChange: (UserGender) -> Unit = {},
     onThemeChange: (ThemeMode) -> Unit,
+    currentLanguage: AppLanguage = AppLanguage.ZH_CN,
+    onLanguageChange: (AppLanguage) -> Unit = {},
     onWeeklyGoalChange: (Int) -> Unit,
     onQuietGoalChange: (Int) -> Unit,
     onScreenSecureChange: (Boolean) -> Unit,
@@ -628,7 +631,11 @@ fun SettingsScreen(
                     HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
                     val groupLabel = stringResource(preferences.referenceGroup.labelRes)
                     val range = preferences.referenceGroup.rangeFor(preferences.gender)
-                    val rangeBadge = "中位 ${range.medianMinMinutes}–${range.medianMaxMinutes} 分钟"
+                    val rangeBadge = stringResource(
+                        R.string.settings_ref_median_badge_fmt,
+                        range.medianMinMinutes,
+                        range.medianMaxMinutes
+                    )
                     ClickableSettingRow(
                         icon = AppIcons.Public,
                         title = stringResource(R.string.settings_ref_group_title),
@@ -967,6 +974,57 @@ fun SettingsScreen(
                     label = "widget_theme_header_alpha"
                 )
                 AvionicsCard(modifier = Modifier.fillMaxWidth()) {
+                    // 0. App & Widget Language
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Public,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_language_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.settings_language_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val langOptions = remember { listOf(AppLanguage.ZH_CN, AppLanguage.EN) }
+                        val langLabels = remember { langOptions.map { it.nativeLabel } }
+                        val langTags = remember { langOptions.map { "settings_lang_${it.code.lowercase()}" } }
+                        val selectedLangIdx = langOptions.indexOf(currentLanguage).coerceAtLeast(0)
+                        LiquidGlassMultiSegmentedSlider(
+                            options = langLabels,
+                            selectedIndex = selectedLangIdx,
+                            onSelectIndex = { idx ->
+                                val picked = langOptions[idx]
+                                if (picked != currentLanguage) {
+                                    view.performTickHaptic()
+                                    onLanguageChange(picked)
+                                }
+                            },
+                            testTags = langTags,
+                            singleLineLabels = true
+                        )
+                    }
+
+                    HorizontalDivider(color = LocalFlightLogColors.current.hairlineBorder)
+
                     // 1. APP Theme
                     Column(
                         modifier = Modifier

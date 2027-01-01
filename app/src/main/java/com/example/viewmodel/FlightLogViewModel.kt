@@ -23,6 +23,7 @@ import com.example.model.StopwatchResult
 import com.example.model.TrendPeriodMode
 import com.example.model.UiState
 import com.example.util.AppDispatchers
+import com.example.util.AppLocaleHelper
 import com.example.widget.FlightWidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -112,17 +113,8 @@ class FlightLogViewModel(
 
     private val appContext: Context = appContext.applicationContext
 
-    private val todLabels: List<String> = listOf(
-        this.appContext.getString(R.string.trends_tod_midnight),
-        this.appContext.getString(R.string.trends_tod_late_night),
-        this.appContext.getString(R.string.trends_tod_morning),
-        this.appContext.getString(R.string.trends_tod_afternoon),
-        this.appContext.getString(R.string.trends_tod_evening)
-    )
-
-    private val moodLabels: Map<MoodTag, String> = MoodTag.entries.associateWith { tag ->
-        this.appContext.getString(tag.labelRes)
-    }
+    private fun localizedContext(): Context =
+        AppLocaleHelper.wrapContext(appContext, AppLocaleHelper.currentLanguage)
 
     private val retryTrigger = MutableStateFlow(0)
 
@@ -132,7 +124,12 @@ class FlightLogViewModel(
                 .map<List<FlightEntry>, UiState<List<FlightEntry>>> { UiState.Success(it) }
                 .catch { error ->
                     if (error is CancellationException) throw error
-                    emit(UiState.Error(error.localizedMessage ?: "无法读取本地加密记录"))
+                    emit(
+                        UiState.Error(
+                            error.localizedMessage
+                                ?: localizedContext().getString(R.string.error_load_encrypted_records)
+                        )
+                    )
                 }
         }
         .stateIn(
@@ -352,18 +349,31 @@ class FlightLogViewModel(
         entriesState,
         _trendMode,
         _trendPeriodOffset,
-        minuteBucketFlow
-    ) { state, mode, offset, _ ->
+        minuteBucketFlow,
+        AppLocaleHelper.languageFlow
+    ) { state, mode, offset, _, lang ->
         when (state) {
             is UiState.Success -> {
+                DateTimeUtils.setLanguage(lang)
+                val locCtx = AppLocaleHelper.wrapContext(appContext, lang)
+                val localizedTodLabels = listOf(
+                    locCtx.getString(R.string.trends_tod_midnight),
+                    locCtx.getString(R.string.trends_tod_late_night),
+                    locCtx.getString(R.string.trends_tod_morning),
+                    locCtx.getString(R.string.trends_tod_afternoon),
+                    locCtx.getString(R.string.trends_tod_evening)
+                )
+                val localizedMoodLabels = MoodTag.entries.associateWith { tag ->
+                    locCtx.getString(tag.labelRes)
+                }
                 val now = System.currentTimeMillis()
                 val report = FlightStatsCalculator.computeTrendReportParallel(
                     entriesDesc = state.data,
                     mode = mode,
                     periodOffset = offset,
                     nowMillis = now,
-                    todLabels = todLabels,
-                    moodLabelProvider = { tag -> moodLabels[tag] ?: this.appContext.getString(tag.labelRes) }
+                    todLabels = localizedTodLabels,
+                    moodLabelProvider = { tag -> localizedMoodLabels[tag] ?: locCtx.getString(tag.labelRes) }
                 )
                 TrendComputedData(
                     entriesState = state,
@@ -437,7 +447,7 @@ class FlightLogViewModel(
                 occurredAtMillis = System.currentTimeMillis(),
                 useServerTimestamp = true,
                 intensity = EntryConstraints.MAX_INTENSITY,
-                note = customNote ?: appContext.getString(R.string.rocket_launch_entry_note),
+                note = customNote ?: localizedContext().getString(R.string.rocket_launch_entry_note),
                 isFavorite = true
             )
             val result = try {

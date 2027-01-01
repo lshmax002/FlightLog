@@ -411,9 +411,9 @@ fun AtmosphericSkyBackground(
                         lastCommitNanos = nowNanos
                     }
                 } else {
-                    // Stars twinkle over 11–35s cycles and daylight mist clouds drift slowly, so 20Hz
-                    // looks identical while drastically cutting idle VSync & backdrop re-blur work.
-                    delay(50L)
+                    // Stars twinkle over 11–35s cycles and daylight mist clouds drift slowly, so ~12Hz
+                    // looks indistinguishable while cutting idle VSync & backdrop re-blur load by ~40%.
+                    delay(83L)
                     val nowNanos = SystemClock.elapsedRealtimeNanos()
                     val dt = ((nowNanos - lastCommitNanos) * 1e-9).toFloat().coerceIn(0f, 0.08f)
                     elapsedSeconds += dt

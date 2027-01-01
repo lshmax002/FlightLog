@@ -702,7 +702,7 @@ fun EntryEditorSheet(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "自动计算持续时间",
+                            text = stringResource(R.string.editor_auto_calc_duration),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -828,7 +828,7 @@ fun EntryEditorSheet(
                                         .testTag("editor_duration_preset_$preset")
                                 ) {
                                     Text(
-                                        text = "${preset}分",
+                                        text = stringResource(R.string.editor_preset_min_fmt, preset),
                                         style = MonoReadoutStyle.copy(
                                             fontSize = 14.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium

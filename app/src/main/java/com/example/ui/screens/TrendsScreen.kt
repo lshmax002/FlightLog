@@ -175,7 +175,7 @@ fun TrendsScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     // Week / Month Segmented Switch
-                    item(key = "mode_switch") {
+                    item(key = "mode_switch", contentType = "mode_switch") {
                         SingleChoiceSegmentedButtonRow(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -213,7 +213,7 @@ fun TrendsScreen(
                     }
 
                     // Period stepper bar
-                    item(key = "period_stepper") {
+                    item(key = "period_stepper", contentType = "period_stepper") {
                         AvionicsCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
                             Row(
                                 modifier = Modifier
@@ -305,7 +305,7 @@ fun TrendsScreen(
                     }
 
                     // 2x2 KPI Grid
-                    item(key = "kpi_grid") {
+                    item(key = "kpi_grid", contentType = "kpi_grid") {
                         Column(
                             modifier = Modifier.animateItem(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -354,7 +354,7 @@ fun TrendsScreen(
                     }
 
                     // Interactive Main Trend Chart
-                    item(key = "main_chart") {
+                    item(key = "main_chart", contentType = "main_chart") {
                         FrequencyTrendChartCard(
                             title = stringResource(
                                 if (mode == TrendPeriodMode.WEEK) R.string.trends_chart_weekly_title
@@ -374,7 +374,7 @@ fun TrendsScreen(
 
                     // Month Heatmap
                     if (mode == TrendPeriodMode.MONTH) {
-                        item(key = "month_heatmap") {
+                        item(key = "month_heatmap", contentType = "heatmap") {
                             MonthHeatmapCard(
                                 cells = report.heatmapCells,
                                 selectedDayKey = selectedDayKey,
@@ -390,7 +390,7 @@ fun TrendsScreen(
                     }
 
                     if (report.totalCount == 0) {
-                        item(key = "period_empty") {
+                        item(key = "period_empty", contentType = "empty_card") {
                             val isFemaleTrends = LocalFlightLogColors.current.isFemale
                             EmptyStateCard(
                                 title = stringResource(R.string.trends_empty_title),
@@ -403,7 +403,7 @@ fun TrendsScreen(
                         }
                     } else {
                         // Time-of-day distribution
-                        item(key = "tod_dist") {
+                        item(key = "tod_dist", contentType = "distribution") {
                             val todChips = buildList {
                                 report.busiestTimeOfDayLabel?.takeIf { it.isNotEmpty() }?.let {
                                     add(stringResource(R.string.trends_busiest_tod, it) to MaterialTheme.colorScheme.tertiary)
@@ -423,7 +423,7 @@ fun TrendsScreen(
                         }
 
                         // Weekday distribution
-                        item(key = "weekday_dist") {
+                        item(key = "weekday_dist", contentType = "distribution") {
                             val chips = buildList {
                                 report.busiestWeekdayLabel?.let {
                                     add(stringResource(R.string.trends_busiest_day, it) to MaterialTheme.colorScheme.tertiary)
@@ -444,7 +444,7 @@ fun TrendsScreen(
 
                         // Mood distribution
                         if (report.moodSlots.isNotEmpty()) {
-                            item(key = "mood_dist") {
+                            item(key = "mood_dist", contentType = "distribution") {
                                 DistributionBreakdownCard(
                                     title = stringResource(R.string.trends_mood_title),
                                     slots = report.moodSlots,

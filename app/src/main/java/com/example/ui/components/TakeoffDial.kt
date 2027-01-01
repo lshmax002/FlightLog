@@ -77,6 +77,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.R
 import com.example.model.UserGender
 import com.example.ui.theme.ExcavatorYellow
@@ -254,17 +257,20 @@ fun OrbitalTakeoffDial(
     }
 
     val isPageActive = LocalPageActive.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val dialAmbientTimeSec = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isPageActive) {
+    LaunchedEffect(isPageActive, lifecycleOwner) {
         if (!isPageActive) return@LaunchedEffect
-        var lastNanos = 0L
-        while (true) {
-            withFrameNanos { now ->
-                if (lastNanos != 0L) {
-                    val dt = ((now - lastNanos) * 1e-9).toFloat().coerceIn(0f, 0.05f)
-                    dialAmbientTimeSec.floatValue += dt
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastNanos = 0L
+            while (true) {
+                withFrameNanos { now ->
+                    if (lastNanos != 0L) {
+                        val dt = ((now - lastNanos) * 1e-9).toFloat().coerceIn(0f, 0.05f)
+                        dialAmbientTimeSec.floatValue += dt
+                    }
+                    lastNanos = now
                 }
-                lastNanos = now
             }
         }
     }

@@ -134,6 +134,37 @@ enum class UserGender(
     }
 }
 
+enum class AppLanguage(
+    val code: String,
+    val nativeLabel: String,
+    val shortBadge: String,
+    val locale: java.util.Locale
+) {
+    ZH_CN(
+        code = "zh-CN",
+        nativeLabel = "简体中文",
+        shortBadge = "中",
+        locale = java.util.Locale.SIMPLIFIED_CHINESE
+    ),
+    EN(
+        code = "en",
+        nativeLabel = "English",
+        shortBadge = "EN",
+        locale = java.util.Locale.ENGLISH
+    );
+
+    companion object {
+        fun fromRaw(raw: String?): AppLanguage {
+            if (raw.isNullOrBlank()) return ZH_CN
+            val normalized = raw.trim().lowercase(java.util.Locale.ROOT)
+            return when (normalized) {
+                "en", "en-us", "en_us", "english" -> EN
+                else -> ZH_CN
+            }
+        }
+    }
+}
+
 @Immutable
 data class ReferenceRange(
     val typicalMinMinutes: Int,
@@ -278,7 +309,8 @@ data class UserPreferences(
     val referenceGroup: DurationReferenceGroup = DurationReferenceGroup.GLOBAL,
     val keepStartFixed: Boolean = true,
     val soundEffectsEnabled: Boolean = true,
-    val gender: UserGender = UserGender.MALE
+    val gender: UserGender = UserGender.MALE,
+    val language: AppLanguage = AppLanguage.ZH_CN
 )
 
 sealed interface UiState<out T> {

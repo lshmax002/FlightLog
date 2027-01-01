@@ -338,13 +338,14 @@ fun EntryDetailScreen(
                     best
                 }
             }
-            val compareText = remember(previousEntry, activeEntry.effectiveDurationMillis) {
+            val firstRecordLabel = stringResource(R.string.counter_first_record)
+            val compareText = remember(previousEntry, activeEntry.effectiveDurationMillis, firstRecordLabel) {
                 val prevMs = previousEntry?.effectiveDurationMillis
                 val curMs = activeEntry.effectiveDurationMillis
                 if (prevMs != null && curMs != null) {
                     DateTimeUtils.formatDurationDeltaMillis(curMs - prevMs)
                 } else if (previousEntry == null) {
-                    "首次记录"
+                    firstRecordLabel
                 } else {
                     "—"
                 }

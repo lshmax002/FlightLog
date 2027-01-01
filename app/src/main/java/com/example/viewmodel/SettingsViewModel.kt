@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.FlightEntryRepository
 import com.example.data.PinVerifyResult
 import com.example.data.PreferencesRepository
+import com.example.model.AppLanguage
 import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
 import com.example.model.ThemeMode
@@ -167,5 +168,9 @@ class SettingsViewModel(
 
     fun setSoundEffectsEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setSoundEffectsEnabled(enabled) }
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        viewModelScope.launch { preferencesRepository.setLanguage(language) }
     }
 }

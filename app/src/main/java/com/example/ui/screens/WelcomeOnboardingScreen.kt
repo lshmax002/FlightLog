@@ -103,6 +103,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.AppLanguage
 import com.example.model.DurationReferenceGroup
 import com.example.model.EntryConstraints
 import com.example.model.UserGender
@@ -148,6 +149,8 @@ private val WELCOME_BURST_TRIG = FloatArray(24).also { arr ->
  */
 @Composable
 fun WelcomeOnboardingScreen(
+    currentLanguage: AppLanguage = AppLanguage.ZH_CN,
+    onLanguageChange: (AppLanguage) -> Unit = {},
     onComplete: (nickname: String, refGroup: DurationReferenceGroup, pin: String, gender: UserGender) -> Unit,
     onEncryptPin: (suspend (pin: String) -> Boolean)? = null,
     onFinalizeOnboarding: (suspend (nickname: String, refGroup: DurationReferenceGroup, gender: UserGender) -> Unit)? = null,
@@ -364,7 +367,7 @@ fun WelcomeOnboardingScreen(
                         text = if (female) {
                             stringResource(R.string.onboarding_step_badge_female, currentStep + 1)
                         } else {
-                            "步骤 ${currentStep + 1} / 3 · 航迹起航向导"
+                            stringResource(R.string.onboarding_step_badge, currentStep + 1)
                         },
                         style = MonoReadoutStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -827,7 +830,7 @@ fun WelcomeOnboardingScreen(
                                 borderColor = primary.copy(alpha = 0.72f)
                             ) {
                                 Text(
-                                    text = "下一步：选择参考人群",
+                                    text = stringResource(R.string.onboarding_next_to_ref),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -913,7 +916,7 @@ fun WelcomeOnboardingScreen(
                                     shape = RoundedCornerShape(14.dp),
                                     contentColor = MaterialTheme.colorScheme.onSurface
                                 ) {
-                                    Text("上一步", style = MaterialTheme.typography.labelLarge)
+                                    Text(stringResource(R.string.onboarding_back), style = MaterialTheme.typography.labelLarge)
                                 }
                                 LiquidGlassButton(
                                     onClick = {
@@ -930,7 +933,7 @@ fun WelcomeOnboardingScreen(
                                     borderColor = primary.copy(alpha = 0.72f)
                                 ) {
                                     Text(
-                                        text = "下一步：设置应用锁",
+                                        text = stringResource(R.string.onboarding_next_to_pin),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -964,16 +967,16 @@ fun WelcomeOnboardingScreen(
                                 } else {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         PinPadContent(
-                                            title = "设置 6 位应用锁密码",
+                                            title = stringResource(R.string.onboarding_pin_title),
                                             subtitle = if (isFemale) {
                                                 stringResource(R.string.onboarding_pin_subtitle_female)
                                             } else {
-                                                "首次起飞必须设置安全密码（不可跳过），保障本地隐私"
+                                                stringResource(R.string.onboarding_pin_subtitle)
                                             },
                                             errorText = null,
                                             pinLength = EntryConstraints.PIN_LENGTH,
                                             compact = true,
-                                            stepLabel = "步骤 3 / 3 · 安全保护",
+                                            stepLabel = stringResource(R.string.onboarding_pin_step_label),
                                             onPinComplete = { entered ->
                                                 if (!isLaunching) {
                                                     isLaunching = true
@@ -1024,7 +1027,7 @@ fun WelcomeOnboardingScreen(
                                                 .testTag("onboarding_back_to_ref")
                                         ) {
                                             Text(
-                                                text = "返回上一步",
+                                                text = stringResource(R.string.onboarding_back_to_ref),
                                                 style = MaterialTheme.typography.labelLarge
                                             )
                                         }
@@ -1084,6 +1087,62 @@ fun WelcomeOnboardingScreen(
             }
 
             Spacer(modifier = Modifier.height(24.dp))
+        }
+
+        // Bottom-right circular frosted-glass language switcher on Step 0 (gender selection page)
+        AnimatedVisibility(
+            visible = !showGalaxyIntro && step == 0,
+            enter = fadeIn(tween(260, delayMillis = 240)) + scaleIn(
+                tween(280, delayMillis = 240, easing = FlightMotion.EmphasizedDecelerate),
+                initialScale = 0.72f
+            ),
+            exit = fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.78f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 20.dp)
+        ) {
+            val nextLang = if (currentLanguage == AppLanguage.ZH_CN) AppLanguage.EN else AppLanguage.ZH_CN
+            LiquidGlassButton(
+                onClick = {
+                    view.performTickHaptic()
+                    onLanguageChange(nextLang)
+                },
+                shape = CircleShape,
+                tier = LiquidGlassTier.KEY,
+                tint = if (extended.isDark) {
+                    Color.White.copy(alpha = 0.14f)
+                } else {
+                    Color.White.copy(alpha = 0.76f)
+                },
+                borderColor = if (extended.isDark) {
+                    primary.copy(alpha = 0.52f)
+                } else {
+                    primary.copy(alpha = 0.36f)
+                },
+                contentColor = if (extended.isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .size(52.dp)
+                    .testTag("onboarding_language_toggle")
+            ) {
+                AnimatedContent(
+                    targetState = nextLang,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.75f)) togetherWith
+                            (fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.75f))
+                    },
+                    label = "onboarding_lang_badge"
+                ) { target ->
+                    Text(
+                        text = target.shortBadge,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
         }
 
         if (showGalaxyIntro) {

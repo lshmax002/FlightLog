@@ -110,7 +110,16 @@ class FlightEntryRepository(context: Context) {
             if (decryptCache.size > activeIds.size) {
                 decryptCache.keys.retainAll(activeIds)
             }
-            result.sortByDescending { it.occurredAtMillis }
+            var isSortedDesc = true
+            for (i in 1 until result.size) {
+                if (result[i].occurredAtMillis > result[i - 1].occurredAtMillis) {
+                    isSortedDesc = false
+                    break
+                }
+            }
+            if (!isSortedDesc) {
+                result.sortByDescending { it.occurredAtMillis }
+            }
             result
         }
 
