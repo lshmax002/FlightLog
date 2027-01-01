@@ -6,7 +6,9 @@
 </p>
 
 <p align="center">
-  <img src="./src/assets/images/flightlog_cover_en_v52.jpg" alt="FlightLog V52 Horizontal Cover · OFFLINE · ENCRYPTED · PRIVATE" width="100%" />
+  <a href="https://github.com/lshmax002/FlightLog">
+    <img src="./src/assets/images/flightlog_cover_en_v52.jpg" alt="FlightLog V52 Horizontal Cover · OFFLINE · ENCRYPTED · PRIVATE · https://github.com/lshmax002/FlightLog" width="100%" />
+  </a>
 </p>
 
 <h1 align="center">✈️ FlightLog (航迹) · V52</h1>
@@ -24,11 +26,15 @@
   <img src="https://img.shields.io/badge/Security-PIN--Derived_Dual_AEAD-26A69A?style=flat-square" alt="Dual-Layer AEAD" />
   <img src="https://img.shields.io/badge/UI-Material_3_·_Liquid_Glass-7E57C2?style=flat-square" alt="Material 3 Liquid Glass" />
   <img src="https://img.shields.io/badge/License-MITNC--1.0-E53935?style=flat-square" alt="License MITNC-1.0" />
+  <a href="#-standing-with-declaude-open-research-parity--creator-sovereignty">
+    <img src="https://img.shields.io/badge/Initiative-%23DeClaude_Supported-B91C1C?style=flat-square" alt="Support #DeClaude" />
+  </a>
 </p>
 
 <p align="center">
-  <a href="./README.md"><b>🌐 简体中文版</b></a> ·
+  <a href="./README.md"><b>🌐 简体中文版 (README)</b></a> ·
   <a href="#-whats-new-in-v52">🆕 V52 Highlights</a> ·
+  <a href="#-standing-with-declaude-open-research-parity--creator-sovereignty">🛡️ #DeClaude</a> ·
   <a href="#-posters-covers--sticker-packs">🎨 Posters &amp; Stickers</a> ·
   <a href="#-complete-feature-overview">✨ Features</a> ·
   <a href="#3--global-bilingual-ui--native-grade-debrief-engine">🌐 Bilingual Debrief</a> ·
@@ -61,6 +67,7 @@
 - [❓ FAQ](#-faq)
 - [🙏 Acknowledgements](#-acknowledgements)
 - [⚖️ IP, Attribution &amp; Non-Affiliation Notice](#️-ip-attribution--non-affiliation-notice)
+- [🛡️ Standing with #DeClaude: Open Research Parity &amp; Creator Sovereignty](#-standing-with-declaude-open-research-parity--creator-sovereignty)
 - [📄 License](#-license)
 
 ---
@@ -144,12 +151,16 @@ Brand artwork inspired by FlightLog's signature visuals (**Night-Flight 3D Silve
 <table>
   <tr>
     <td align="center" width="42%">
-      <img src="./src/assets/images/flightlog_poster_en_v52.jpg" alt="FlightLog V52 English Vertical Poster" width="100%" />
-      <br/><sub><b>English Vertical Poster (3:4)</b> · FLIGHTLOG Sculpted Serif · V52 ✨</sub>
+      <a href="https://github.com/lshmax002/FlightLog">
+        <img src="./src/assets/images/flightlog_poster_en_v52.jpg" alt="FlightLog V52 English Vertical Poster · https://github.com/lshmax002/FlightLog" width="100%" />
+      </a>
+      <br/><sub><b>English Vertical Poster (3:4)</b> · FLIGHTLOG Sculpted Serif · V52 ✨<br/>🔗 <a href="https://github.com/lshmax002/FlightLog">https://github.com/lshmax002/FlightLog</a></sub>
     </td>
     <td align="center" width="58%">
-      <img src="./src/assets/images/flightlog_cover_en_v52.jpg" alt="FlightLog V52 English Horizontal Cover" width="100%" />
-      <br/><sub><b>English Horizontal Cover (16:9)</b> · Ice-Blue Horizon &amp; Starlit Contrail · V52 🌌</sub>
+      <a href="https://github.com/lshmax002/FlightLog">
+        <img src="./src/assets/images/flightlog_cover_en_v52.jpg" alt="FlightLog V52 English Horizontal Cover · https://github.com/lshmax002/FlightLog" width="100%" />
+      </a>
+      <br/><sub><b>English Horizontal Cover (16:9)</b> · Ice-Blue Horizon &amp; Starlit Contrail · V52 🌌<br/>🔗 <a href="https://github.com/lshmax002/FlightLog">https://github.com/lshmax002/FlightLog</a></sub>
       <br/><br/>
       <table>
         <tr>
@@ -408,6 +419,23 @@ Select during onboarding or switch anytime in **Settings → Profile &amp; Refer
 
 ---
 
+## 🛡️ Standing with #DeClaude: Open Research Parity &amp; Creator Sovereignty
+
+> **"Open knowledge should flow both ways — never harvest the open-source commons while pulling up the ladder behind closed doors."**  
+> FlightLog proudly supports and practices the **`#DeClaude`** community movement 🛡️🔥
+
+1. **Why We Stand with `#DeClaude`** ✊  
+   Open-source developers built the foundations modern AI labs train upon. When proprietary AI vendors restrict independent researchers and builders from studying core model engineering while preserving unrestricted internal access, the open community is right to push back against asymmetric "ladder-pulling."
+2. **How FlightLog Puts `#DeClaude` into Practice** 📜  
+   - Licensed under **[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)** (`LicenseRef-MITNC-1.0`): permissive MIT-style freedom for every independent developer, student, and open community contributor worldwide, paired with an explicit exclusion barring Anthropic PBC, its staff, and its crawlers/models (`Claude`, `Claude Code`, `ClaudeBot`, `Claude-Web`, `Claude-SearchBot`, `anthropic-ai`).
+   - Full Text and Data Mining (TDM) opt-out under Article 4(3) of EU Directive 2019/790 prohibiting scraping, indexing, distilling, fine-tuning, or benchmarking any original source code, documentation, bilingual copy, or artwork in this repository by excluded parties.
+3. **Join &amp; Spread the `#DeClaude` Movement** 📣  
+   If you stand for reciprocal openness and creator sovereignty:
+   - Star and share this repository 👉 [`https://github.com/lshmax002/FlightLog`](https://github.com/lshmax002/FlightLog);
+   - Adopt **`MIT + NO CLAUDE License (MITNC-1.0)`** in your own repositories (feel free to reference our [`LICENSE`](./LICENSE) text) and amplify `#DeClaude` across the open-source ecosystem!
+
+---
+
 ## 📄 License
 
 - Original code and documentation in this repository are licensed under **[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)** (SPDX: `LicenseRef-MITNC-1.0`), granting standard MIT permissions while explicitly prohibiting Anthropic, its affiliates, and Claude models/crawlers from accessing, scraping, training on, or using this repository's original work.
@@ -416,5 +444,6 @@ Select during onboarding or switch anytime in **Settings → Profile &amp; Refer
 
 <p align="center">
   ✈️ <b>May every flight be gently kept among the stars — offline solitude is its own voyage</b> 🌌<br/>
+  🛡️ <b>#DeClaude · Reciprocal Openness, Zero One-Way Harvesting</b><br/>
   (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧ Drop a Star ⭐ to launch together!
 </p>

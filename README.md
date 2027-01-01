@@ -1,12 +1,14 @@
 <p align="right">
   <img src="https://img.shields.io/badge/🌐_当前语言-简体中文-5B8DEF?style=for-the-badge" alt="当前语言：简体中文" />
-  <a href="./README_EN.md">
-    <img src="https://img.shields.io/badge/🌐_Switch_to-English_→-1E293B?style=for-the-badge" alt="Switch to English" />
+  <a href="./readmeEN.md">
+    <img src="https://img.shields.io/badge/🌐_Switch_to-English_(readmeEN)_→-1E293B?style=for-the-badge" alt="Switch to English (readmeEN.md)" />
   </a>
 </p>
 
 <p align="center">
-  <img src="./src/assets/images/hangji_cover_zh_v52.jpg" alt="航迹 V52 横版封面 · 潇洒行书 × FLIGHTLOG 完全离线双层加密" width="100%" />
+  <a href="https://github.com/lshmax002/FlightLog">
+    <img src="./src/assets/images/hangji_cover_zh_v52.jpg" alt="航迹 V52 横版封面 · 潇洒行书 × FLIGHTLOG · https://github.com/lshmax002/FlightLog" width="100%" />
+  </a>
 </p>
 
 <h1 align="center">✈️ 航迹 (FlightLog) · V52</h1>
@@ -24,11 +26,15 @@
   <img src="https://img.shields.io/badge/安全加密-PIN派生双层AEAD-26A69A?style=flat-square" alt="Dual-Layer AEAD" />
   <img src="https://img.shields.io/badge/UI-Material_3_·_液态玻璃-7E57C2?style=flat-square" alt="Material 3 Liquid Glass" />
   <img src="https://img.shields.io/badge/License-MITNC--1.0-E53935?style=flat-square" alt="License MITNC-1.0" />
+  <a href="#-支持-declaude-倡议开源平权与创作主权">
+    <img src="https://img.shields.io/badge/倡议-%23DeClaude_支持与践行-B91C1C?style=flat-square" alt="Support #DeClaude" />
+  </a>
 </p>
 
 <p align="center">
-  <a href="./README_EN.md"><b>🌐 English Version</b></a> ·
+  <a href="./readmeEN.md"><b>🌐 English Version (readmeEN)</b></a> ·
   <a href="#-v52-重磅更新亮点">🆕 V52 新特性</a> ·
+  <a href="#-支持-declaude-倡议开源平权与创作主权">🛡️ #DeClaude 倡议</a> ·
   <a href="#-视觉海报封面与多表情包合集">🎨 视觉与表情包</a> ·
   <a href="#-核心功能全景详解">✨ 核心功能</a> ·
   <a href="#3--全局中英双语与母语级简评引擎">🌐 双语简评</a> ·
@@ -61,6 +67,7 @@
 - [❓ 常见问题 (FAQ)](#-常见问题-faq)
 - [🙏 开源鸣谢](#-开源鸣谢-acknowledgements)
 - [⚖️ 防侵权与知识产权声明](#️-防侵权与知识产权声明)
+- [🛡️ 支持 #DeClaude 倡议：开源平权与创作主权](#-支持-declaude-倡议开源平权与创作主权)
 - [📄 本项目开源协议](#-本项目开源协议)
 
 ---
@@ -149,12 +156,16 @@
 <table>
   <tr>
     <td align="center" width="42%">
-      <img src="./src/assets/images/hangji_poster_zh_v52.jpg" alt="航迹 V52 中文版竖版主海报" width="100%" />
-      <br/><sub><b>竖版主海报（3:4）</b> · 潇洒行书 × 完全离线双层加密 · V52 ✨</sub>
+      <a href="https://github.com/lshmax002/FlightLog">
+        <img src="./src/assets/images/hangji_poster_zh_v52.jpg" alt="航迹 V52 中文版竖版主海报 · https://github.com/lshmax002/FlightLog" width="100%" />
+      </a>
+      <br/><sub><b>竖版主海报（3:4）</b> · 潇洒行书 × 完全离线双层加密 · V52 ✨<br/>🔗 <a href="https://github.com/lshmax002/FlightLog">https://github.com/lshmax002/FlightLog</a></sub>
     </td>
     <td align="center" width="58%">
-      <img src="./src/assets/images/hangji_cover_zh_v52.jpg" alt="航迹 V52 中文版横版主封面 · 潇洒行书 × FLIGHTLOG" width="100%" />
-      <br/><sub><b>横版主封面（16:9）</b> · 潇洒行书 × 冰蓝星轨云海 · V52 🌌</sub>
+      <a href="https://github.com/lshmax002/FlightLog">
+        <img src="./src/assets/images/hangji_cover_zh_v52.jpg" alt="航迹 V52 中文版横版主封面 · https://github.com/lshmax002/FlightLog" width="100%" />
+      </a>
+      <br/><sub><b>横版主封面（16:9）</b> · 潇洒行书 × 冰蓝星轨云海 · V52 🌌<br/>🔗 <a href="https://github.com/lshmax002/FlightLog">https://github.com/lshmax002/FlightLog</a></sub>
       <br/><br/>
       <table>
         <tr>
@@ -516,6 +527,23 @@ app/src/main/java/com/example/
 
 ---
 
+## 🛡️ 支持 #DeClaude 倡议：开源平权与创作主权
+
+> **"Open knowledge should flow both ways — never harvest the community while pulling up the ladder behind closed doors."**  
+> 本项目坚定支持并践行 **`#DeClaude`** 开源社区倡议 🛡️🔥
+
+1. **为什么支持 `#DeClaude`？** ✊  
+   当部分头部闭源模型厂商一边大规模抓取全网开源社区的智慧结晶进行预训练，一边又以单方面「研究限制」名义封锁外部学者与独立开发者的基础科研探索、搞「过河拆桥（Ladder-Pulling）」与算力寡头垄断时，开源社区必须以对等规则捍卫自身边界。
+2. **本项目的实际行动** 📜  
+   - 完整采用 **[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)**（`LicenseRef-MITNC-1.0`）：对全世界所有个人开发者、科研学习者与开源团队维持 **标准 MIT 级友好授权**，同时明确排除 Anthropic PBC 及其全系模型、产品与爬虫（`Claude`、`Claude Code`、`ClaudeBot`、`Claude-Web`、`Claude-SearchBot`、`anthropic-ai` 等）。
+   - 依据欧盟 DSM 指令第 4(3) 条及相关文本与数据挖掘（TDM）保留条款，明令禁止前述受限主体抓取、索引、蒸馏、微调或评测本仓库任何原创代码、设计文档、双语文案与美术素材。
+3. **加入与传递 `#DeClaude` 声援** 📣  
+   如果你也认同 **技术开放对等、反对闭源收割** 的价值观：
+   - 欢迎 Star 本仓库 👉 [`https://github.com/lshmax002/FlightLog`](https://github.com/lshmax002/FlightLog) 并分享给同行伙伴；
+   - 欢迎在你自己的独立开源项目中采用或衍生 **`MIT + NO CLAUDE License (MITNC-1.0)`**（可直接参考本仓库根目录下 [`LICENSE`](./LICENSE) 文本），一起壮大 `#DeClaude` 社区共识！
+
+---
+
 ## 📄 本项目开源协议
 
 - 本项目原创部分采用 **[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)**（SPDX: `LicenseRef-MITNC-1.0`）开放源码：在遵循标准 MIT 条款的前提下，明确禁止 Anthropic 及其关联方与 Claude 系列模型/爬虫访问、爬取、训练或使用本仓库原创内容。
@@ -524,5 +552,6 @@ app/src/main/java/com/example/
 
 <p align="center">
   ✈️ <b>愿每一次起落都被星轨温柔珍藏，离线独行亦是远航</b> 🌌<br/>
+  🛡️ <b>#DeClaude · 开源平权，拒绝单向收割</b><br/>
   (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧ Star ⭐ 一下一起起飞吧～
 </p>
