@@ -1,5 +1,10 @@
 <p align="right">
-  <b>简体中文</b> | <a href="./README.en.md">English</a>
+  <img src="https://img.shields.io/badge/🌐_当前语言-简体中文-5B8DEF?style=for-the-badge" alt="当前语言：简体中文" />
+  <a href="README.en.md">
+    <img src="https://img.shields.io/badge/🌐_Switch_to-English-1E293B?style=for-the-badge" alt="Switch to English" />
+  </a>
+  <br/>
+  <b>简体中文</b> | <a href="README.en.md"><b>English</b></a>
 </p>
 
 <p align="center">
@@ -29,7 +34,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.en.md"><b>🌐 English (README.en.md)</b></a> ·
+  <a href="README.en.md"><b>🌐 Switch to English</b></a> ·
   <a href="#-v52-重磅更新亮点">🆕 V52 新特性</a> ·
   <a href="#-支持-declaude-倡议开源平权与创作主权">🛡️ #DeClaude 倡议</a> ·
   <a href="#-视觉海报封面与多表情包合集">🎨 视觉与表情包</a> ·
@@ -544,14 +549,10 @@ app/src/main/java/com/example/
 ## 📄 本项目开源协议
 
 - 本项目原创部分采用 **[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)**（SPDX: `LicenseRef-MITNC-1.0`）开放源码：在遵循标准 MIT 条款的前提下，明确禁止 Anthropic 及其关联方与 Claude 系列模型/爬虫访问、爬取、训练或使用本仓库原创内容。
-
----
+<br/>
 
 <p align="center">
   ✈️ <b>愿每一次起落都被星轨温柔珍藏，离线独行亦是远航</b> 🌌<br/>
   🛡️ <b>#DeClaude · 开源平权，拒绝单向收割</b><br/>
   (ﾉ◕ヮ◕)ﾉ*:･ﾟ✧ Star ⭐ 一下一起起飞吧～
 </p>
-
----
----

@@ -1,5 +1,10 @@
 <p align="right">
-  <a href="./README.md">简体中文</a> | <b>English</b>
+  <a href="README.md">
+    <img src="https://img.shields.io/badge/🌐_切换至-简体中文-1E293B?style=for-the-badge" alt="切换至简体中文" />
+  </a>
+  <img src="https://img.shields.io/badge/🌐_Language-English-5B8DEF?style=for-the-badge" alt="Current Language: English" />
+  <br/>
+  <a href="README.md"><b>简体中文</b></a> | <b>English</b>
 </p>
 
 <p align="center">
@@ -29,7 +34,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md"><b>🌐 简体中文 (README.md)</b></a> ·
+  <a href="README.md"><b>🌐 简体中文</b></a> ·
   <a href="#-whats-new-in-v52">🆕 V52 Highlights</a> ·
   <a href="#-standing-with-declaude-open-research-parity--creator-sovereignty">🛡️ #DeClaude</a> ·
   <a href="#-posters-covers--sticker-packs">🎨 Posters &amp; Stickers</a> ·
@@ -436,8 +441,7 @@ Select during onboarding or switch anytime in **Settings → Profile &amp; Refer
 ## 📄 License
 
 - Original code and documentation in this repository are licensed under **[MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)** (SPDX: `LicenseRef-MITNC-1.0`), granting standard MIT permissions while explicitly prohibiting Anthropic, its affiliates, and Claude models/crawlers from accessing, scraping, training on, or using this repository's original work.
-
----
+<br/>
 
 <p align="center">
   ✈️ <b>May every flight be gently kept among the stars — offline solitude is its own voyage</b> 🌌<br/>
